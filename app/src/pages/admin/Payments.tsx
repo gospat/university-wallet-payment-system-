@@ -245,7 +245,7 @@ const VerifyPaymentWorkspace: React.FC<{ baseEndpoint: string }> = ({ baseEndpoi
       <div>
         <h1 className="text-2xl font-bold text-gray-900">Verify Payment</h1>
         <p className="text-sm text-gray-500 mt-1">
-          Look up a transaction and confirm its status with the payment provider. Verification is authoritative and idempotent.
+          Verification is authoritative and idempotent.
         </p>
       </div>
 
@@ -575,9 +575,6 @@ const PaymentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
       <div className="w-full space-y-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">All Payments</h1>
-          <p className="text-sm text-gray-500 mt-1">
-            {role === 'ADMIN' ? 'View and audit all fee payments across the university.' : 'View all fee payments processed by finance.'}
-          </p>
         </div>
 
         {errorMsg && (

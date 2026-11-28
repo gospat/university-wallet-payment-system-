@@ -117,7 +117,6 @@ const PermissionsPage: React.FC = () => {
       <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Permissions</h1>
-          <p className="text-sm text-gray-500 mt-1">Reference of all system permissions and the roles they are assigned to.</p>
         </div>
       </div>
 

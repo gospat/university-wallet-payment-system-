@@ -175,7 +175,7 @@ const AcademicSessionsPage: React.FC = () => {
       <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Academic Sessions</h1>
-          <p className="text-sm text-gray-500 mt-1">Manage academic sessions (e.g. 2024/2025). Bursary role has read-only access.</p>
+          <p className="text-sm text-gray-500 mt-1">Bursary role has read-only access.</p>
         </div>
         <button onClick={openCreate} className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium text-sm">
           <Plus className="h-4 w-4" /> Create Session

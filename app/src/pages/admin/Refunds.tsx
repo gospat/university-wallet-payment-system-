@@ -36,15 +36,13 @@ const AdminRefundsPage: React.FC = () => {
               </div>
               <div className="min-w-0">
                 <h1 className="text-xl font-bold text-slate-900">Refunds Disabled</h1>
-                <p className="text-sm text-amber-700 mt-0.5">Platform policy is in effect</p>
               </div>
             </div>
 
             <div className="px-6 py-6 space-y-4">
               <p className="text-sm leading-relaxed text-slate-700">
-                Refunds are disabled per platform policy. For transaction reversals or account
-                corrections, please contact the university bursary office or process a manual
-                ledger adjustment.
+                For transaction reversals or account corrections, please contact the university
+                bursary office or process a manual ledger adjustment.
               </p>
               <p className="text-xs leading-relaxed text-slate-500">
                 Audit records of historical refunds remain viewable in the database and

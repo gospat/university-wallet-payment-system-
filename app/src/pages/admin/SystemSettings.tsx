@@ -279,7 +279,6 @@ const SystemSettingsPage: React.FC = () => {
             </div>
             <div>
               <h1 className="text-2xl font-bold text-gray-900">System Settings</h1>
-              <p className="text-sm text-gray-500">Configure university, payments, receipts, and session defaults</p>
             </div>
           </div>
         </div>
@@ -309,7 +308,6 @@ const SystemSettingsPage: React.FC = () => {
                 </div>
                 <div>
                   <h2 className="text-lg font-bold text-gray-900">University</h2>
-                  <p className="text-sm text-gray-500">Institution identity and contact details</p>
                 </div>
               </div>
               <div className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -415,7 +413,6 @@ const SystemSettingsPage: React.FC = () => {
                 </div>
                 <div>
                   <h2 className="text-lg font-bold text-gray-900">Payments</h2>
-                  <p className="text-sm text-gray-500">Payment processing thresholds and mode</p>
                 </div>
               </div>
               <div className="p-6 space-y-5">
@@ -477,7 +474,6 @@ const SystemSettingsPage: React.FC = () => {
                 </div>
                 <div>
                   <h2 className="text-lg font-bold text-gray-900">Receipts</h2>
-                  <p className="text-sm text-gray-500">Reference prefixes and receipt footer text</p>
                 </div>
               </div>
               <div className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -508,7 +504,6 @@ const SystemSettingsPage: React.FC = () => {
                       placeholder="Up to 500 chars; shown at bottom of every generated receipt"
                     />
                   </Field>
-                  <p className="text-xs text-gray-500 mt-1">Up to 500 chars; shown at bottom of every generated receipt</p>
                 </div>
               </div>
             </div>
@@ -520,7 +515,6 @@ const SystemSettingsPage: React.FC = () => {
                 </div>
                 <div>
                   <h2 className="text-lg font-bold text-gray-900">Receipt Bursar Signature</h2>
-                  <p className="text-sm text-gray-500">Printed signing block shown at the bottom of every receipt PDF</p>
                 </div>
               </div>
               <div className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -597,7 +591,6 @@ const SystemSettingsPage: React.FC = () => {
                 </div>
                 <div>
                   <h2 className="text-lg font-bold text-gray-900">Email Delivery &amp; Templates</h2>
-                  <p className="text-sm text-gray-500">Configure student credential email templates and monitor delivery status</p>
                 </div>
               </div>
               <div className="p-6 space-y-8">

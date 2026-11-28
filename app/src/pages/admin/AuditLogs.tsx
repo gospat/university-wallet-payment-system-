@@ -146,9 +146,6 @@ const AdminAuditLogs: React.FC = () => {
             <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
               <Info className="w-6 h-6 text-slate-500" /> Audit Logs
             </h1>
-            <p className="text-sm text-slate-500 mt-1">
-              System-wide audit trail of create/update/delete and financial actions across the platform.
-            </p>
           </div>
           <div className="flex items-center gap-2">
             <button

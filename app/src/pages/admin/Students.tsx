@@ -1246,14 +1246,14 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
               <input key="create-student-lastname" autoComplete="off" className={validInput(textReq(editorState.lastName))} value={editorState.lastName} onChange={(e) => patchEditor({ lastName: e.target.value })} placeholder="e.g. Okafor" />
             </Field>
             <div className="sm:col-span-2">
-              <Field label={students.fieldMiddleName} hint="Optional — will be omitted from receipts if blank.">
+              <Field label={students.fieldMiddleName} hint="Will be omitted from receipts if blank.">
                 <input key="create-student-middlename" autoComplete="off" className={validInput()} value={editorState.middleName} onChange={(e) => patchEditor({ middleName: e.target.value })} placeholder="e.g. Chinedu (optional)" />
               </Field>
             </div>
             <Field label={students.fieldEmail} required validity={emailValidity} forceValidation={editorValidityCheck > 0}>
               <input key="create-student-email" type="email" autoComplete="off" className={validInput(emailValidity)} value={editorState.email} onChange={(e) => patchEditor({ email: e.target.value })} placeholder="student.name@university.edu.ng" />
             </Field>
-            <Field label={students.fieldPhoneNumber} hint="Optional. Used for SMS notifications if configured.">
+            <Field label={students.fieldPhoneNumber} hint="Used for SMS notifications if configured.">
               <input key="create-student-phone" autoComplete="off" inputMode="tel" className={validInput()} value={editorState.phoneNumber} onChange={(e) => patchEditor({ phoneNumber: e.target.value })} placeholder="0801 234 5678" />
             </Field>
             <div className="sm:col-span-2">

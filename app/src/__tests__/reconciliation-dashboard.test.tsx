@@ -184,7 +184,7 @@ describe('Reconciliation Dashboard', () => {
     await flush();
     const title = container.querySelector('h1');
     expect(title?.textContent).toBe('Reconciliation');
-    expect(container.textContent).toContain('Compare internal payment records');
+    expect(container.textContent).toContain('System Records');
     expect(container.textContent).not.toContain('under construction');
   });
 

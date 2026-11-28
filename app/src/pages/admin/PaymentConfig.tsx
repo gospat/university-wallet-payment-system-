@@ -12,8 +12,8 @@ import { i18n } from '../../i18n/en';
 type AlertState = { isOpen: boolean; title: string; message: string; type: 'error' | 'success' };
 
 const GATEWAY_DESCRIPTIONS: Record<string, string> = {
-  PAYSTACK: 'Industry-leading African payments processor; wide coverage NG banks, cards, USSD',
-  ALATPAY: "WEMA Bank's ALAT Pay; direct bank integration with transparent settlement; supports Sandbox via apibox.alatpay.ng",
+  PAYSTACK: 'Wide coverage of NG banks, cards, and USSD',
+  ALATPAY: "WEMA Bank's ALAT Pay; direct bank integration; supports Sandbox via apibox.alatpay.ng",
 };
 
 const PaymentConfigPage: React.FC = () => {
@@ -111,7 +111,6 @@ const PaymentConfigPage: React.FC = () => {
             </div>
             <div>
               <h1 className="text-2xl font-bold text-gray-900">Payment Configuration</h1>
-              <p className="text-sm text-gray-500">Select active payment gateway for processing student payments</p>
             </div>
           </div>
         </div>

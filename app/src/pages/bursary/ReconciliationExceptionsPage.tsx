@@ -188,9 +188,6 @@ const ExceptionsPage: React.FC<ExceptionsPageProps> = ({ role, activePath }) => 
               <span className="font-black text-red-800 text-lg md:text-xl tracking-tight leading-none">
                 ⚠️ Exceptions Requiring Attention: {totalCount.toLocaleString()}
               </span>
-              <p className="text-xs text-red-700 mt-1 opacity-90">
-                Click category cards below to inspect offending rows. All totals computed server-side.
-              </p>
             </div>
           </div>
           <button
@@ -214,9 +211,6 @@ const ExceptionsPage: React.FC<ExceptionsPageProps> = ({ role, activePath }) => 
           </button>
           <div className="text-xs text-red-700 font-semibold tracking-widest mb-1">RECONCILIATION • EXCEPTIONS</div>
           <h1 className="text-2xl font-extrabold text-gray-900">Reconciliation Exception Report</h1>
-          <p className="text-sm text-gray-500 mt-1">
-            {EXCEPTION_KINDS.length} exception classes · Expand each card to view offending records with deep-links.
-          </p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -327,7 +321,6 @@ const ExceptionsPage: React.FC<ExceptionsPageProps> = ({ role, activePath }) => 
           <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-10 text-center">
             <ShieldAlert className="h-10 w-10 text-emerald-300 mx-auto mb-3" />
             <p className="text-lg font-semibold text-emerald-800">🎉 No exceptions match current filters</p>
-            <p className="text-sm text-gray-500 mt-1">Reconciliation is clean. Relax the date range or Kind filter to view historical issues.</p>
           </div>
         )}
 
@@ -403,7 +396,7 @@ const ExceptionsPage: React.FC<ExceptionsPageProps> = ({ role, activePath }) => 
                         {rows.length === 0 && (
                           <tr>
                             <td colSpan={7} className="p-8 text-center text-gray-500">
-                              No rows in this exception class — try expanding the date range filter above.
+                              Try expanding the date range filter.
                             </td>
                           </tr>
                         )}

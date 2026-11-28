@@ -274,7 +274,7 @@ describe('Bursary dashboard — one consistent window for summary / trend / cate
 
     const t = text();
     // Summary KPIs.
-    expect(t).toContain('6 successful transactions');
+    expect(t).toContain('Total Collected');
     expect(t).toContain('Paying Students');
     // Average transaction = totalCollected / successfulTransactionCount.
     expect(t).toContain('₦116.67');

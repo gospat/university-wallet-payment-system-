@@ -322,11 +322,6 @@ const BursaryDirectBillingPage: React.FC<{
             <h1 className="text-2xl font-semibold text-gray-900">
               {activeTab === 'bill' ? 'Bill a Student (Direct)' : 'Direct Bills Assigned'}
             </h1>
-            <p className="text-sm text-gray-500 mt-1">
-              {activeTab === 'bill'
-                ? 'Raise a targeted charge for a specific student by matric number. The bill appears immediately on their payment catalogue and invoices list.'
-                : 'All direct bills issued per-student with invoice status, amount and origin traceability.'}
-            </p>
           </div>
           <div className="flex items-center gap-2">
             <div className="flex rounded-lg border border-gray-200 bg-white p-1">
@@ -734,7 +729,7 @@ const BursaryDirectBillingPage: React.FC<{
                   {Math.min(page * pageSize, total)} of {total} direct bills
                 </div>
                 <div className="flex items-center gap-3">
-                  <span>Rows with an invoice reference will be populated when the underlying invoice engine materializes them.</span>
+                  <span>Invoice references appear when the invoice engine materializes them.</span>
                 </div>
               </div>
             </div>
@@ -749,9 +744,6 @@ const BursaryDirectBillingPage: React.FC<{
               <div className="flex items-start gap-3">
                 <div>
                   <h2 className="text-2xl font-bold leading-tight">Edit Direct Bill</h2>
-                  <p className="text-xs text-white/80 mt-0.5">
-                    Assignment #{editingAssignment.id} · Change amount, due date, or note for this specific student bill
-                  </p>
                 </div>
               </div>
               <div className="flex items-center gap-3">
@@ -866,7 +858,8 @@ const BursaryDirectBillingPage: React.FC<{
                   className="w-full rounded-md border border-gray-300 px-3 py-2.5 text-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 outline-none transition-all resize-y"
                 />
                 <p className="text-[11px] text-gray-500 mt-1.5 px-2">
-                  Optional. This note appears amber-highlighted on the student's Assigned Bills section (max 2000 chars).
+                  This note appears amber-highlighted on the student's Assigned Bills section (max
+                  2000 chars).
                 </p>
               </div>
 

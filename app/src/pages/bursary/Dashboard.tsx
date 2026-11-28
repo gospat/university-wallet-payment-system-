@@ -374,8 +374,6 @@ const BursaryDashboard: React.FC = () => {
             <h1 className="text-2xl font-black text-slate-900 tracking-tight">
               {user?.firstName} {user?.lastName}
             </h1>
-            <p className="text-slate-500 font-semibold mb-4">Financial Controller — Bursary Department</p>
-
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full md:w-2/3">
               <div className="flex items-center gap-2.5 text-sm text-slate-700 bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-100">
                 <ShieldCheck className="h-4 w-4 text-emerald-600 shrink-0" />
@@ -490,9 +488,6 @@ const BursaryDashboard: React.FC = () => {
                 <div className="mt-3 text-2xl font-black text-slate-900 tracking-tight">
                   {naira(cards.totalCollected ?? cards.totalRevenue ?? 0)}
                 </div>
-                <div className="mt-1 text-sm text-slate-500 font-medium">
-                  {cards.totalRevenueTransactions ?? cards.transactionsCount ?? 0} successful transactions
-                </div>
               </div>
               <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center ring-1 ring-emerald-100">
                 <Banknote className="h-5 w-5" />
@@ -515,9 +510,6 @@ const BursaryDashboard: React.FC = () => {
                 <div className="mt-3 text-2xl font-black text-slate-900 tracking-tight">
                   {(cards.receiptsIssued ?? 0).toLocaleString()}
                 </div>
-                <div className="mt-1 text-sm text-slate-500 font-medium">
-                  Official receipts printed
-                </div>
               </div>
               <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center ring-1 ring-indigo-100">
                 <Receipt className="h-5 w-5" />
@@ -533,9 +525,6 @@ const BursaryDashboard: React.FC = () => {
                 </div>
                 <div className="mt-3 text-2xl font-black text-slate-900 tracking-tight">
                   {(cards.uniquePayingStudents ?? 0).toLocaleString()}
-                </div>
-                <div className="mt-1 text-sm text-slate-500 font-medium">
-                  Unique students who paid
                 </div>
               </div>
               <div className="w-11 h-11 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center ring-1 ring-teal-100">
@@ -553,9 +542,6 @@ const BursaryDashboard: React.FC = () => {
                 <div className="mt-3 text-2xl font-black text-slate-900 tracking-tight">
                   {naira(cards.averageTransaction ?? 0)}
                 </div>
-                <div className="mt-1 text-sm text-slate-500 font-medium">
-                  Mean successful payment
-                </div>
               </div>
               <div className="w-11 h-11 rounded-xl bg-fuchsia-50 text-fuchsia-600 flex items-center justify-center ring-1 ring-fuchsia-100">
                 <BarChart3 className="h-5 w-5" />
@@ -572,9 +558,6 @@ const BursaryDashboard: React.FC = () => {
                 <div className="mt-3 text-2xl font-black text-slate-900 tracking-tight">
                   {(cards.totalStudents ?? 0).toLocaleString()}
                 </div>
-                <div className="mt-1 text-sm text-slate-500 font-medium">
-                  Registered students
-                </div>
               </div>
               <div className="w-11 h-11 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center ring-1 ring-sky-100">
                 <GraduationCap className="h-5 w-5" />
@@ -590,9 +573,6 @@ const BursaryDashboard: React.FC = () => {
                 </div>
                 <div className="mt-3 text-2xl font-black text-slate-900 tracking-tight">
                   {(cards.feesPublishedCount ?? 0).toLocaleString()}
-                </div>
-                <div className="mt-1 text-sm text-slate-500 font-medium">
-                  Active fee items in catalogue
                 </div>
               </div>
               <div className="w-11 h-11 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center ring-1 ring-orange-100">
@@ -611,10 +591,6 @@ const BursaryDashboard: React.FC = () => {
                 <h3 className="font-black text-lg text-slate-900 flex items-center gap-2">
                   <TrendingUp className="h-5 w-5 text-blue-600" /> Collections over time
                 </h3>
-                <p className="text-sm text-slate-500">
-                  {trend.unit === 'day' ? 'Daily' : trend.unit === 'week' ? 'Weekly' : 'Monthly'} fee revenue within the
-                  selected window.
-                </p>
               </div>
               <div className="text-right">
                 <div className="text-xs text-slate-500 uppercase tracking-wider font-bold">Total</div>
@@ -647,7 +623,6 @@ const BursaryDashboard: React.FC = () => {
                 <h3 className="font-black text-lg text-slate-900 flex items-center gap-2">
                   <Layers className="h-5 w-5 text-teal-600" /> Collections by category
                 </h3>
-                <p className="text-sm text-slate-500">Fee category breakdown of successful payments.</p>
               </div>
               <div className="text-right">
                 <div className="text-xs text-slate-500 uppercase tracking-wider font-bold">Grand</div>
@@ -679,7 +654,6 @@ const BursaryDashboard: React.FC = () => {
               <h3 className="font-black text-lg text-slate-900 flex items-center gap-2">
                 <History className="h-5 w-5 text-slate-600" /> Recent transactions
               </h3>
-              <p className="text-sm text-slate-500">Latest successful fee payments.</p>
             </div>
             <button
               onClick={() => exportCollections('csv')}
@@ -727,7 +701,6 @@ const BursaryDashboard: React.FC = () => {
                       <div className="flex flex-col items-center gap-2">
                         <Banknote className="h-9 w-9 text-slate-300" />
                         <p className="text-sm font-semibold text-slate-700">No recent fee payments</p>
-                        <p className="text-xs text-slate-500">Successful transactions will appear here.</p>
                       </div>
                     </td>
                   </tr>

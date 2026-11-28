@@ -133,15 +133,6 @@ const FeeForm: React.FC<FeeFormProps> = ({ open, kind, initial, categories, onCl
                 {kind === 'create' ? 'New Bill' : 'Edit Bill'}
               </span>
             </div>
-            <p className="text-[13px] text-white/80 mt-0.5 leading-relaxed">
-              {kind === 'create'
-                ? 'Publish a bill to the catalogue — it appears instantly for matching students to pay.'
-                : `Editing: ${initial?.name ?? ''}. Changes apply to the catalogue immediately after save.`}
-            </p>
-          </div>
-          <div className="hidden md:flex flex-col items-end text-[11px] text-white/80 leading-tight gap-1">
-            <div>STEP 1 OF 1</div>
-            <div>Fill basic fields · 3 easy sections</div>
           </div>
         </div>
         {/* Stepper */}
@@ -168,10 +159,6 @@ const FeeForm: React.FC<FeeFormProps> = ({ open, kind, initial, categories, onCl
   // ---------------- Footer actions (Cancel / Submit) ----------------
   const actions = (
     <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 pt-1 w-full">
-      <div className="flex items-center gap-2 text-xs text-gray-500 flex-1">
-        <span className="h-1.5 w-1.5 rounded-full bg-green-500 animate-pulse" />
-        Autosave-ready · {kind === 'create' ? 'creates immediately when you click Create Bill' : 'edits applied on Save'}
-      </div>
       <div className="flex items-center gap-2">
         <button type="button" onClick={onBack ?? onClose} className="px-5 py-2.5 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 shadow-sm transition">
           {onBack ? '← Back to Bills' : tC.cancel}
@@ -291,16 +278,8 @@ const FeeForm: React.FC<FeeFormProps> = ({ open, kind, initial, categories, onCl
               <p className="text-[11.5px] text-gray-500 mt-0.5">Narrow who sees this bill — leave blank for every student</p>
             </div>
           </div>
-          <span className="hidden md:inline-flex items-center rounded-full bg-gray-50 text-gray-600 border border-gray-200 px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider">Optional · 5 filters</span>
         </div>
         <div className="p-5 space-y-4">
-          <div className="rounded-xl border border-indigo-100 bg-gradient-to-br from-indigo-50 via-blue-50/60 to-white text-indigo-900 px-4 py-3.5 flex items-start gap-3">
-            <div className="h-7 w-7 shrink-0 rounded-md bg-white/90 border border-indigo-100 text-indigo-700 flex items-center justify-center text-base shadow-sm">🎯</div>
-            <div className="text-[12.5px] leading-relaxed">
-              <strong className="font-semibold text-indigo-900">Leave all scope filters blank</strong> to make this bill visible to every student.
-              Use the filters below to narrow it to a specific College, Department, Programme, or Student Type.
-            </div>
-          </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-5">
             <Field label={t.fieldCollege}>
               <input
@@ -368,7 +347,6 @@ const FeeForm: React.FC<FeeFormProps> = ({ open, kind, initial, categories, onCl
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <span className="hidden md:inline-flex items-center rounded-full bg-gray-50 text-gray-600 border border-gray-200 px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider">Optional · 6 fields</span>
             <div className="h-8 w-8 rounded-lg bg-gray-50 border border-gray-200 text-gray-500 flex items-center justify-center">
               {showAdvanced ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
             </div>
@@ -390,7 +368,7 @@ const FeeForm: React.FC<FeeFormProps> = ({ open, kind, initial, categories, onCl
               <textarea
                 rows={2}
                 className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition resize-none"
-                placeholder="Optional — explain what the bill covers (e.g. Academic gown + cap + scarf to be collected from faculty office)."
+                placeholder="Explain what the bill covers (e.g. Academic gown + cap + scarf to be collected from faculty office)."
                 value={form.description ?? ''}
                 onChange={(e) => setForm((f) => ({ ...f, description: e.target.value || undefined }))}
               />
@@ -853,7 +831,7 @@ const AssignmentWizardModal: React.FC<{
                 <textarea
                   rows={3}
                   className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition resize-none"
-                  placeholder="Optional — this note will appear on the generated invoice for the student to see."
+                  placeholder="This note will appear on the generated invoice for the student to see."
                   value={state.noteToStudent ?? ''}
                   onChange={(e) => setState((s) => ({ ...s, noteToStudent: e.target.value || undefined }))}
                 />

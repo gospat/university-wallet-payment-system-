@@ -185,7 +185,6 @@ const ExportCentrePage: React.FC<ExportCentrePageProps> = ({ role, activePath })
           </button>
           <div className="text-xs text-sky-700 font-semibold tracking-widest mb-1">ACCOUNTING • EXPORT CENTRE</div>
           <h1 className="text-2xl font-extrabold text-gray-900">Export Centre</h1>
-          <p className="text-sm text-gray-500 mt-1">All recent report exports: status, filters snapshot, download links. Rows persist for 60 days.</p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -232,7 +231,7 @@ const ExportCentrePage: React.FC<ExportCentrePageProps> = ({ role, activePath })
         {!Array.isArray(rows) || rows.length === 0 ? (
           <div className="p-10 text-center text-gray-500 text-sm">
             <FileText className="h-10 w-10 text-gray-300 mx-auto mb-2" />
-            No exports yet. Run any report and click <strong>Export Excel</strong> or <strong>Export PDF</strong> to populate this list.
+            No exports yet. Run any report and export it to populate this list.
           </div>
         ) : (
           <div className="overflow-x-auto">

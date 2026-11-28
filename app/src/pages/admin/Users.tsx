@@ -947,9 +947,6 @@ const UsersPage: React.FC = () => {
           <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
             <Shield className="h-6 w-6 text-gray-700" /> Users
           </h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Manage administrative and bursary user accounts.
-          </p>
         </div>
         <button
           onClick={openCreate}

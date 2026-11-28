@@ -266,11 +266,6 @@ const ReceiptsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
         <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Receipts</h1>
-            <p className="text-sm text-gray-500 mt-1">
-              {role === 'ADMIN'
-                ? 'Manage, download, and verify all generated fee receipts.'
-                : 'Manage and download finance-issued fee receipts.'}
-            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <div className="inline-flex rounded-xl border border-gray-200 bg-white overflow-hidden">
@@ -320,7 +315,6 @@ const ReceiptsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
               <div className="flex-1 space-y-4 w-full">
                 <div>
                   <h2 className="text-lg font-semibold text-gray-900">Verify Receipt Authenticity</h2>
-                  <p className="text-sm text-gray-500">Lookup any receipt by its verification token or receipt number.</p>
                 </div>
                 <div className="flex flex-col sm:flex-row gap-3">
                   <div className="flex-1">

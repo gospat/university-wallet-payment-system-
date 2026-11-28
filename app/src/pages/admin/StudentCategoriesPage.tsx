@@ -255,9 +255,7 @@ const StudentCategoriesPage: React.FC = () => {
       <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Student Categories</h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Manage the categories students can be classified under (e.g. Undergraduate, Postgraduate, Top-Up). Bursary role has read-only access.
-          </p>
+          <p className="text-sm text-gray-500 mt-1">Bursary role has read-only access.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button

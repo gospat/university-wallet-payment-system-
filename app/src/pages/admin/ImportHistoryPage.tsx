@@ -179,7 +179,7 @@ const ImportHistoryPage: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold text-gray-900">Import History</h2>
           <p className="text-sm text-gray-500 mt-1">
-            Background bulk-import runs. Open a run to inspect its rows, resend credentials, or download the credentials CSV.
+            Open a run to inspect its rows, resend credentials, or download the credentials CSV.
           </p>
         </div>
         <button

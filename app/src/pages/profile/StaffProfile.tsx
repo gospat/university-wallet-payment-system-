@@ -14,7 +14,6 @@ import {
   CheckCircle2,
   XCircle,
   Loader2,
-  Lock,
   Info,
 } from 'lucide-react';
 import PasswordInput, { scorePassword } from '../../components/ui/PasswordInput';
@@ -245,9 +244,6 @@ const StaffProfile: React.FC = () => {
             <UserCircle2 className={`h-6 w-6 ${role === 'BURSARY' ? 'text-amber-600' : 'text-gray-700'}`} />
             My Profile
           </h1>
-          <p className="text-gray-500 mt-1">
-            Your personal account details and password for the {roleFriendly} portal.
-          </p>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -259,13 +255,7 @@ const StaffProfile: React.FC = () => {
                   <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
                     <Mail className="h-5 w-5 text-blue-600" /> Account Information
                   </h2>
-                  <p className="text-sm text-gray-500 mt-1">
-                    Sourced from your authenticated session. These details are read-only.
-                  </p>
                 </div>
-                <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-medium text-gray-600">
-                  <Lock className="h-3.5 w-3.5" /> Read-only
-                </span>
               </header>
 
               {loading ? (

@@ -82,8 +82,7 @@ const AdminDashboard: React.FC = () => {
             {user?.firstName?.[0]}{user?.lastName?.[0]}
           </div>
           <div className="flex-1 text-center md:text-left z-10 w-full">
-            <h1 className="text-2xl font-bold text-gray-900">{user?.firstName} {user?.lastName}</h1>
-            <p className="text-gray-500 font-medium mb-4">System Administrator</p>
+            <h1 className="text-2xl font-bold text-gray-900 mb-4">{user?.firstName} {user?.lastName}</h1>
             
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 w-full md:w-2/3">
               <div className="flex items-center gap-2 text-sm text-gray-600 bg-gray-50 px-3 py-2 rounded-lg border border-gray-100">

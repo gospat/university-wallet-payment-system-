@@ -19,7 +19,7 @@ import {
   Wallet, ArrowRightLeft, Receipt, Landmark, BarChart3, PieChart,
   Users, FileText, AlertTriangle, Filter, LayoutGrid,
   ChevronRight, CircleDollarSign, Activity, Building2,
-  Loader2, Search, Lock, ExternalLink, CheckCircle2,
+  Loader2, Search, Lock, CheckCircle2,
 } from 'lucide-react';
 import {
   REPORT_LIBRARY,
@@ -99,7 +99,6 @@ type DashboardCardDef = {
   facetName: DashboardFacetName;
   accessor: (cards: any) => number | string | null | undefined;
   isMoney?: boolean;
-  microcopy: string;
 };
 
 const DashboardCardsDef: DashboardCardDef[] = [
@@ -113,7 +112,6 @@ const DashboardCardsDef: DashboardCardDef[] = [
     facetName: 'GROSS_ALL',
     accessor: (c) => c?.totalCollected,
     isMoney: true,
-    microcopy: 'Bells collections — non-void successful receipts',
   },
   {
     key: 'numSuccessfulPayments',
@@ -124,7 +122,6 @@ const DashboardCardsDef: DashboardCardDef[] = [
     permission: 'REPORTS_VIEW_COLLECTIONS',
     facetName: 'GROSS_ALL',
     accessor: (c) => c?.numSuccessfulPayments,
-    microcopy: 'Count of SUCCESS status txs',
   },
   {
     key: 'uniquePayers',
@@ -135,7 +132,6 @@ const DashboardCardsDef: DashboardCardDef[] = [
     permission: 'REPORTS_VIEW_COLLECTIONS',
     facetName: 'UNIQUE_PAYERS',
     accessor: (c) => c?.uniquePayers,
-    microcopy: 'Distinct student/staff payers',
   },
   {
     key: 'avgPayment',
@@ -147,7 +143,6 @@ const DashboardCardsDef: DashboardCardDef[] = [
     facetName: 'GROSS_ALL',
     accessor: (c) => c?.avgPayment,
     isMoney: true,
-    microcopy: 'Mean of successful payments',
   },
   {
     key: 'paystackCollected',
@@ -159,7 +154,6 @@ const DashboardCardsDef: DashboardCardDef[] = [
     facetName: 'BY_PAYSTACK',
     accessor: (c) => c?.paystackCollected,
     isMoney: true,
-    microcopy: 'Gross via Paystack gateway',
   },
   {
     key: 'alatpayCollected',
@@ -171,7 +165,6 @@ const DashboardCardsDef: DashboardCardDef[] = [
     facetName: 'BY_ALATPAY',
     accessor: (c) => c?.alatpayCollected,
     isMoney: true,
-    microcopy: 'Gross via ALATPay gateway',
   },
   {
     key: 'convenienceFee',
@@ -183,7 +176,6 @@ const DashboardCardsDef: DashboardCardDef[] = [
     facetName: 'BY_CONVENIENCE',
     accessor: (c) => c?.convenienceFee,
     isMoney: true,
-    microcopy: 'Convenience fees collected',
   },
   {
     key: 'serviceCharge',
@@ -195,7 +187,6 @@ const DashboardCardsDef: DashboardCardDef[] = [
     facetName: 'BY_SERVICE',
     accessor: (c) => c?.serviceCharge,
     isMoney: true,
-    microcopy: 'Service charges retained',
   },
   {
     key: 'gatewayFees',
@@ -207,7 +198,6 @@ const DashboardCardsDef: DashboardCardDef[] = [
     facetName: 'BY_GATEWAY',
     accessor: (c) => c?.gatewayFees,
     isMoney: true,
-    microcopy: 'Provider processing fees',
   },
   {
     key: 'refunds',
@@ -219,7 +209,6 @@ const DashboardCardsDef: DashboardCardDef[] = [
     facetName: 'BY_REFUND',
     accessor: (c) => c?.refunds,
     isMoney: true,
-    microcopy: 'Refunds issued this period',
   },
   {
     key: 'totalCharged',
@@ -231,7 +220,6 @@ const DashboardCardsDef: DashboardCardDef[] = [
     facetName: 'GROSS_ALL',
     accessor: (c) => c?.totalCharged,
     isMoney: true,
-    microcopy: 'Bells collections + fees + charges',
   },
   {
     key: 'netBellsCollection',
@@ -243,7 +231,6 @@ const DashboardCardsDef: DashboardCardDef[] = [
     facetName: 'BY_NET',
     accessor: (c) => c?.netBellsCollection,
     isMoney: true,
-    microcopy: 'Bells collections − refunds',
   },
   {
     key: 'settlementEvidenceAmount',
@@ -255,7 +242,6 @@ const DashboardCardsDef: DashboardCardDef[] = [
     facetName: 'RECONCILED',
     accessor: (c) => c?.settlementEvidenceAmount,
     isMoney: true,
-    microcopy: 'Authoritative gateway settlement evidence (unknown until settled)',
   },
   {
     key: 'fullySettledCount',
@@ -266,7 +252,6 @@ const DashboardCardsDef: DashboardCardDef[] = [
     permission: 'REPORTS_VIEW_RECONCILIATION',
     facetName: 'FULLY_SETTLED',
     accessor: (c) => c?.fullySettledCount,
-    microcopy: 'Settlement matched / settled (MATCHED, SETTLED)',
   },
   {
     key: 'partialSettlementCount',
@@ -277,7 +262,6 @@ const DashboardCardsDef: DashboardCardDef[] = [
     permission: 'REPORTS_VIEW_RECONCILIATION',
     facetName: 'PARTIALLY_SETTLED',
     accessor: (c) => c?.partialSettlementCount,
-    microcopy: 'Settlement matched in part only (PARTIALLY_MATCHED)',
   },
   {
     key: 'outstandingSettlementAmount',
@@ -289,7 +273,6 @@ const DashboardCardsDef: DashboardCardDef[] = [
     facetName: 'OUTSTANDING_SETTLEMENT',
     accessor: (c) => c?.outstandingSettlementAmount,
     isMoney: true,
-    microcopy: 'Expected settlement still awaiting authoritative settlement evidence',
   },
 ];
 
@@ -408,7 +391,6 @@ const ReportsCentre: React.FC<ReportsCentreProps> = ({ role, activePath }) => {
               {periodBadge}
             </span>
           </div>
-          <p className="text-sm text-gray-500 mt-1">Collections, revenue, accounting and reconciliation — all aggregated server-side with immutable audit trails.</p>
         </div>
       </div>
 
@@ -560,11 +542,7 @@ const ReportsCentre: React.FC<ReportsCentreProps> = ({ role, activePath }) => {
                   </div>
                 </div>
                 <div className="text-[11px] uppercase tracking-wider font-bold text-gray-500 mb-1">{cd.title}</div>
-                <div className={`text-xl md:text-2xl leading-snug ${cd.accent} mb-2`}>{display}</div>
-                <div className="text-[11px] text-gray-500 flex items-center justify-between">
-                  <span className="truncate pr-1">{cd.microcopy}</span>
-                  <ExternalLink className="h-3 w-3 shrink-0 opacity-60 group-hover:opacity-100" />
-                </div>
+                <div className={`text-xl md:text-2xl leading-snug ${cd.accent}`}>{display}</div>
               </button>
             );
           })}

@@ -263,9 +263,6 @@ const RolesPage: React.FC = () => {
       <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Roles &amp; Permissions</h1>
-          <p className="text-sm text-gray-500 mt-1">
-            ADMIN is a protected super-administrator. BURSARY permissions are configurable. STUDENT access is fixed.
-          </p>
         </div>
       </div>
 
@@ -278,14 +275,14 @@ const RolesPage: React.FC = () => {
         <div className="text-sm text-indigo-900 space-y-2">
           <p>
             <span className="font-semibold">Super Administrator</span> is an account-level flag on the
-            ADMIN role — not a distinct role. A Super Administrator has unrestricted full-system
-            access, and the ADMIN role baseline can only be changed by a Super Administrator.
+            ADMIN role, not a distinct role: it grants unrestricted full-system access, and the ADMIN
+            baseline can only be changed by a Super Administrator.
           </p>
           <p>
             <span className="font-semibold">Role permissions</span> are the shared baseline applied to
-            every user holding that role (edited below for a configurable role).{' '}
+            every user in that role (edited below).{' '}
             <span className="font-semibold">Individual user permissions</span> override or narrow that
-            baseline for a single user (inherited vs. custom) and are not edited here.
+            baseline for a single user and are not edited here.
           </p>
           <Link
             to="/admin/users"

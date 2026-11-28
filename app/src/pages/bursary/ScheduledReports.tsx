@@ -284,7 +284,6 @@ const ScheduledReportsPage: React.FC<ScheduledReportsPageProps> = ({ role, activ
           </button>
           <div className="text-xs text-indigo-700 font-semibold tracking-widest mb-1">ACCOUNTING • ADMIN ONLY</div>
           <h1 className="text-2xl font-extrabold text-gray-900">Scheduled Reports</h1>
-          <p className="text-sm text-gray-500 mt-1">Recurring bursary emails. BullMQ worker delivers on schedule to recipients.</p>
         </div>
         <button
           type="button"
@@ -351,7 +350,7 @@ const ScheduledReportsPage: React.FC<ScheduledReportsPageProps> = ({ role, activ
             {rows.length === 0 && !loading ? (
               <div className="p-10 text-center text-gray-500 text-sm">
                 <Calendar className="h-10 w-10 text-gray-300 mx-auto mb-2" />
-                No scheduled reports yet. Click <strong>New Schedule</strong> to automate email delivery.
+                No scheduled reports yet. Click <strong>New Schedule</strong> to create one.
               </div>
             ) : (
               <div className="overflow-x-auto">

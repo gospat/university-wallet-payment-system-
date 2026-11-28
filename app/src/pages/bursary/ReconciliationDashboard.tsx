@@ -250,9 +250,6 @@ const ReconciliationDashboardPage: React.FC<ReconciliationDashboardPageProps> = 
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-slate-900">Reconciliation</h1>
-            <p className="text-sm text-slate-500 mt-1">
-              Compare internal payment records with payment gateway records.
-            </p>
           </div>
           <div className="flex items-center gap-3">
             {canExport && (
