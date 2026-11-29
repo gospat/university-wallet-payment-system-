@@ -87,7 +87,6 @@ const AdminLogin: React.FC = () => {
                   <ShieldCheck className="h-8 w-8 text-green-400" />
                 </div>
                 <h1 className="text-2xl font-bold text-white">Administrative Access</h1>
-                <p className="text-gray-400 mt-2">Authorized Personnel Only</p>
               </div>
 
               {error && (

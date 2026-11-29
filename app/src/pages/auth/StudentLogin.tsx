@@ -86,7 +86,6 @@ const StudentLogin: React.FC = () => {
                   <User className="h-8 w-8 text-blue-600" />
                 </div>
                 <h1 className="text-3xl font-bold text-gray-900">Student Portal</h1>
-                <p className="text-gray-500 mt-2">Access your fees, invoices and receipts</p>
               </div>
 
               {error && (

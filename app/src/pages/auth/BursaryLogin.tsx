@@ -86,7 +86,6 @@ const BursaryLogin: React.FC = () => {
                   <Briefcase className="h-8 w-8 text-amber-600" />
                 </div>
                 <h1 className="text-2xl font-bold text-gray-900">Bursary Portal</h1>
-                <p className="text-gray-500 mt-2">Finance & Operations Access</p>
               </div>
 
               {error && (

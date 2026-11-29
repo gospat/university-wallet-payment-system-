@@ -1,6 +1,6 @@
 import React from 'react';
 import api from '../../services/api';
-import { CheckCircle2, XCircle, Loader2, ShieldCheck, Building2, GraduationCap, CalendarClock, Hash, ArrowLeft, QrCode, Banknote, Search, Link as LinkIcon, AlertTriangle } from 'lucide-react';
+import { CheckCircle2, XCircle, Loader2, Building2, GraduationCap, CalendarClock, Hash, ArrowLeft, QrCode, Banknote, Search, Link as LinkIcon, AlertTriangle } from 'lucide-react';
 import { i18n } from '../../i18n/en';
 
 type VerifyState =
@@ -90,9 +90,6 @@ const PublicVerifyReceiptPage: React.FC<{ initialToken?: string }> = ({ initialT
           <div className="bg-gradient-to-r from-[#0a3d91] via-[#114fb3] to-[#0a3d91] text-white p-6 sm:p-8">
             <div className="flex items-start justify-between gap-6">
               <div>
-                <div className="inline-flex items-center gap-2 rounded-full bg-white/15 backdrop-blur px-3 py-1 text-xs font-semibold tracking-wide mb-3 ring-1 ring-white/20">
-                  <ShieldCheck className="h-3.5 w-3.5" /> Public Receipt Verification
-                </div>
                 <h1 className="text-2xl sm:text-3xl font-black tracking-tight mb-2">
                   {brand.name || i18n.app.universityName || 'University Receipt Verification'}
                 </h1>
@@ -164,9 +161,7 @@ const PublicVerifyReceiptPage: React.FC<{ initialToken?: string }> = ({ initialT
                     <div>
                       <p className="font-semibold text-slate-800 mb-1">How to verify a receipt</p>
                       <p>
-                        Scan the QR code printed on any official University receipt, or paste the verification token
-                        above. The page will confirm the payment amount, student, fee type, date, and whether the receipt
-                        is still valid (not voided).
+                        Scan the QR code on an official receipt or paste its verification token above.
                       </p>
                     </div>
                   </div>
@@ -304,7 +299,6 @@ const PublicVerifyReceiptPage: React.FC<{ initialToken?: string }> = ({ initialT
 
           <div className="border-t border-slate-100 bg-slate-50/60 px-6 py-4 sm:px-8 sm:py-5 text-xs text-slate-500 flex flex-wrap items-center justify-between gap-3">
             <div>© {new Date().getFullYear()} {brand.name || 'University Payment Platform'}. All rights reserved.</div>
-            <div>Powered by the University Bursary payment system</div>
           </div>
         </div>
       </div>
