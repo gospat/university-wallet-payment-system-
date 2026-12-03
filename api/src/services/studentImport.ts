@@ -109,6 +109,8 @@ const COLUMN_ALIASES: Record<string, string> = {
   dept: 'department', 'department': 'department',
   programme: 'program', 'program': 'program', 'courseofstudy': 'program',
   programmeid: 'programmeId', 'programid': 'programmeId', 'programme_id': 'programmeId',
+  programmecode: 'programmeCode', 'programcode': 'programmeCode', 'programme_code': 'programmeCode',
+  collegecode: 'collegeCode', 'departmentcode': 'departmentCode',
   level: 'level', 'class': 'level', 'gradelevel': 'level',
   levelid: 'levelId', 'level_id': 'levelId',
   session: 'academicSession', 'academicsession': 'academicSession',
@@ -202,7 +204,16 @@ async function parseCsvOrXlsx(filePath: string, fileName: string): Promise<Recor
   } else if (ext === '.xlsx' || ext === '.xls') {
     const buf = await fs.promises.readFile(filePath);
     const wb = await XLSX.read(buf, { type: 'buffer', cellDates: true });
-    const sheet = wb.Sheets[wb.SheetNames[0]];
+    // Our professional workbook ships a "Guide" sheet before the data sheet, so
+    // reading SheetNames[0] would parse the instructions and fail. Prefer a
+    // sheet named "Template"; otherwise take the first non-Guide sheet; only
+    // fall back to the first sheet when nothing better exists.
+    const sheetName =
+      wb.SheetNames.find((n) => n.trim().toLowerCase() === 'template') ??
+      wb.SheetNames.find((n) => !/^(guide|instructions?)$/i.test(n.trim())) ??
+      wb.SheetNames[0];
+    const sheet = sheetName ? wb.Sheets[sheetName] : undefined;
+    if (!sheet) throw new AppError(i18n.errors.upload.unsupportedFormat, 400);
     rows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: true }) as any[];
   } else {
     throw new AppError(i18n.errors.upload.unsupportedFormat, 400);
@@ -321,6 +332,7 @@ async function validateRows(rawRows: Record<string, any>[]) {
     // college/department/program name strings if ANY are provided.
     const idBasedHierarchy =
       (r.programmeId !== undefined && r.programmeId !== null && String(r.programmeId).trim() !== '') ||
+      (r.programmeCode !== undefined && r.programmeCode !== null && String(r.programmeCode).trim() !== '') ||
       (r.levelId !== undefined && r.levelId !== null && String(r.levelId).trim() !== '') ||
       (r.academicSessionId !== undefined && r.academicSessionId !== null && String(r.academicSessionId).trim() !== '');
     if (!idBasedHierarchy) {

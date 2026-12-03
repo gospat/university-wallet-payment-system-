@@ -5,11 +5,37 @@ import { MAX_UPLOAD_ROWS, MAX_UPLOAD_COLUMNS } from './security';
 type CellValue = ExcelJS.CellValue;
 type SheetJsonRow = Record<string, CellValue | number | string | boolean | null | Date>;
 
+export interface SheetValidation {
+  /** A1 range the validation applies to, e.g. "F2:F5000" (absolute or relative). */
+  range: string;
+  /**
+   * Excel list source. Either an inline literal list (`'"A,B,C"'`) or a
+   * workbook defined-name reference (e.g. `ProgrammeCodes`). Passed straight
+   * through to `<formula1>`.
+   */
+  formulae: string[];
+  allowBlank?: boolean;
+  /** "stop" blocks invalid entries; "warning"/"information" are advisory. */
+  errorStyle?: 'stop' | 'warning' | 'information';
+  errorTitle?: string;
+  error?: string;
+  promptTitle?: string;
+  prompt?: string;
+}
+
+export interface DefinedName {
+  /** Workbook-scoped name, e.g. "ProgrammeCodes". */
+  name: string;
+  /** One or more locations, e.g. `"'Programme IDs'!$B$2:$B$50"`. */
+  ranges: string[];
+}
+
 export interface AoASheet {
   [key: string]: any;
   '!cols'?: Array<{ wch: number }>;
   '!merges'?: Array<{ s: { r: number; c: number }; e: { r: number; c: number } }>;
   '!freeze'?: { xSplit?: number; ySplit?: number };
+  '!validations'?: SheetValidation[];
   __rows?: CellValue[][];
   __header?: string[];
 }
@@ -17,6 +43,7 @@ export interface AoASheet {
 export interface Workbook {
   SheetNames: string[];
   Sheets: Record<string, AoASheet>;
+  __definedNames?: DefinedName[];
   __wb?: ExcelJS.Workbook;
 }
 
@@ -200,6 +227,37 @@ export async function write(
       const headerRow = ws.getRow(1);
       headerRow.font = { bold: true };
       headerRow.height = 24;
+    }
+    // Data validation (dropdown lists) — emitted as <dataValidations> so Excel
+    // and LibreOffice render an in-cell picker bound to the supplied range.
+    if (sheet['!validations']) {
+      // `dataValidations` is part of ExcelJS' runtime Worksheet API but is not
+      // in its TypeScript surface, hence the cast.
+      const dataValidations = (ws as any).dataValidations;
+      for (const v of sheet['!validations']) {
+        dataValidations.add(v.range, {
+          type: 'list',
+          allowBlank: v.allowBlank ?? true,
+          formulae: v.formulae,
+          showErrorMessage: true,
+          errorStyle: v.errorStyle ?? 'stop',
+          errorTitle: v.errorTitle,
+          error: v.error,
+          showInputMessage: Boolean(v.promptTitle || v.prompt),
+          promptTitle: v.promptTitle,
+          prompt: v.prompt,
+        } as any);
+      }
+    }
+  }
+  // Workbook-scoped defined names — required so a data-validation list can
+  // reference cells on ANOTHER sheet (Excel forbids a direct cross-sheet list
+  // formula, but allows a named range that points there).
+  if (wbIn.__definedNames) {
+    for (const dn of wbIn.__definedNames) {
+      for (const range of dn.ranges) {
+        wb.definedNames.add(range, dn.name);
+      }
     }
   }
   if (opts.type === 'buffer') {

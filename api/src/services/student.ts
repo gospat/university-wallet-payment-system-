@@ -141,6 +141,29 @@ async function resolveStudentCategoryInput(
 async function resolveProgrammeContext(
   input: Partial<CreateStudentInput>,
 ): Promise<{ program?: string | null; department?: string | null; college?: string | null }> {
+  // `programmeCode` (from the bulk-import template) takes precedence: it matches
+  // a Programme by its code — or by its name when no code is configured — and
+  // resolves the Department + College from the same record.
+  const rawCode = (input as any).programmeCode;
+  if (typeof rawCode === 'string' && rawCode.trim() !== '') {
+    const code = rawCode.trim();
+    const row = await prisma.programme.findFirst({
+      where: { OR: [{ code }, { name: code }] },
+      select: {
+        name: true,
+        department: {
+          select: { name: true, faculty: { select: { name: true } } },
+        },
+      },
+    });
+    if (row) {
+      return {
+        program: row.name,
+        department: row.department?.name ?? null,
+        college: row.department?.faculty?.name ?? null,
+      };
+    }
+  }
   if (input.programmeId !== undefined && input.programmeId !== null) {
     const idNum = Number(input.programmeId);
     if (!Number.isNaN(idNum) && idNum > 0) {
@@ -460,6 +483,10 @@ export class StudentService {
     // ---- defensive: if caller sent an id, it must resolve; otherwise 400 ----
     const pIdNum = input.programmeId !== undefined && input.programmeId !== null ? Number(input.programmeId) : NaN;
     if (!Number.isNaN(pIdNum) && pIdNum > 0 && !hierarchy.program) {
+      throw new AppError(i18n.errors.students.invalidProgrammeId, 400);
+    }
+    const pCode = (input as any).programmeCode;
+    if (typeof pCode === 'string' && pCode.trim() !== '' && !hierarchy.program) {
       throw new AppError(i18n.errors.students.invalidProgrammeId, 400);
     }
     const lIdNum = input.levelId !== undefined && input.levelId !== null ? Number(input.levelId) : NaN;

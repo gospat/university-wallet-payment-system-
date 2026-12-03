@@ -7,7 +7,7 @@ import api, { navCounters, NavCounters, downloadBlob, apiErrorMessage } from '..
 import type { AxiosRequestConfig } from 'axios';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { Copy, Download, Eye, EyeOff, RefreshCw, CheckCircle2, Loader2, XCircle, AlertTriangle, GraduationCap, ShieldAlert, Key, Lock, Send, Trash2 } from 'lucide-react';
+import { Copy, Download, Eye, EyeOff, RefreshCw, CheckCircle2, Loader2, XCircle, AlertTriangle, GraduationCap, ShieldAlert, Key, Lock, Send, Trash2, Upload, ArrowLeft, FileSpreadsheet, FileText, ChevronRight, Info } from 'lucide-react';
 import { programmesApi } from '../../services/academicApi';
 import { emailResendCredentialsApi } from '../../services/adminApi';
 import { studentCategoriesApi, StudentCategory } from '../../services/studentCategoriesApi';
@@ -421,6 +421,20 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
       accountStatus: s.accountStatus,
     });
     setEditorOpen('edit');
+  };
+
+  const closeEditor = () => {
+    setEditorOpen(null);
+    setEditingId(null);
+    setSearchParams({});
+    setEditorValidityCheck(0);
+    setShowPassword(false);
+  };
+
+  const closeBulk = () => {
+    setBulkOpen(false);
+    setSearchParams({});
+    resetBulk();
   };
 
   // Category options for the create/edit picker: all ACTIVE categories, plus the
@@ -897,6 +911,7 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
       showGlobalSearch
       navCounters={navCounts}
     >
+      {!editorOpen && !bulkOpen ? (
       <div className="w-full space-y-8">
         <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-6 mb-8">
           <div>
@@ -1128,6 +1143,7 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
           </>
         )}
       </div>
+      ) : null}
 
       {/* Alert (toast-ish modal) */}
       <Modal
@@ -1198,43 +1214,25 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
       </div>
       </Modal>
 
-      {/* Create / Edit */}
-      <Modal
-        isOpen={editorOpen !== null}
-        size="lg"
-        onClose={() => { setEditorOpen(null); setEditingId(null); setSearchParams({}); setEditorValidityCheck(0); setShowPassword(false); }}
-        title={editorOpen === 'create' ? students.createTitle : students.editTitle}
-        footer={
-          <div className="flex w-full flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            {editorOpen === 'create' && (
-              <div className="flex flex-wrap gap-1.5 items-center">
-                {requiredChecksCreate().map((c) => (
-                  <span key={c.field} className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] border ${c.ok ? 'bg-green-50 text-green-700 border-green-200' : editorValidityCheck > 0 ? 'bg-red-50 text-red-700 border-red-200' : 'bg-gray-50 text-gray-500 border-gray-200'}`}>
-                    {c.ok ? <CheckCircle2 className="w-3 h-3" /> : editorValidityCheck > 0 ? <XCircle className="w-3 h-3" /> : null}
-                    {c.field}
-                  </span>
-                ))}
-              </div>
-            )}
-            <div className="flex justify-end items-center gap-3 ml-auto">
+      {/* Create / Edit (full-page) */}
+      {editorOpen !== null && (
+        <div className="w-full space-y-6">
+          {/* Page header */}
+          <div className="flex items-start justify-between gap-4">
+            <div>
               <button
-                onClick={() => { setEditorOpen(null); setEditingId(null); setSearchParams({}); setEditorValidityCheck(0); setShowPassword(false); }}
-                className="px-4 py-2 text-gray-600 hover:text-gray-800 font-medium text-sm"
+                onClick={closeEditor}
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-600 hover:text-gray-900 mb-2"
               >
-                {students.cancelButton}
+                ← Back to students
               </button>
-              <button
-                onClick={submitEditor}
-                disabled={editorSubmitting || (editorOpen === 'create' && editorValidityCheck > 0 && !formReadyCreate)}
-                className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed text-white px-6 py-2 rounded-lg font-bold inline-flex items-center gap-2 text-sm"
-              >
-                {editorSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                {editorSubmitting ? students.submitting : (editorOpen === 'create' ? students.createSubmit : students.editSubmit)}
-              </button>
+              <h1 className="text-2xl font-bold text-gray-900">
+                {editorOpen === 'create' ? students.createTitle : students.editTitle}
+              </h1>
             </div>
           </div>
-        }
-      >
+          {/* Form body */}
+          <div className="bg-white border border-gray-200 rounded-2xl p-6">
         <div className="space-y-6">
           {/* SECTION 1: PERSONAL */}
           {sectionHead('Personal Information', <span className="text-lg">👤</span>, editorOpen === 'create' ? 'Core identifying details for the new student.' : 'Update student personal details.')}
@@ -1395,7 +1393,38 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
             </div>
           </div>
         </div>
-      </Modal>
+          </div>
+          {/* Action bar */}
+          <div className="flex w-full flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2">
+            {editorOpen === 'create' && (
+              <div className="flex flex-wrap gap-1.5 items-center">
+                {requiredChecksCreate().map((c) => (
+                  <span key={c.field} className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] border ${c.ok ? 'bg-green-50 text-green-700 border-green-200' : editorValidityCheck > 0 ? 'bg-red-50 text-red-700 border-red-200' : 'bg-gray-50 text-gray-500 border-gray-200'}`}>
+                    {c.ok ? <CheckCircle2 className="w-3 h-3" /> : editorValidityCheck > 0 ? <XCircle className="w-3 h-3" /> : null}
+                    {c.field}
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="flex justify-end items-center gap-3 ml-auto">
+              <button
+                onClick={closeEditor}
+                className="px-4 py-2 text-gray-600 hover:text-gray-800 font-medium text-sm"
+              >
+                {students.cancelButton}
+              </button>
+              <button
+                onClick={submitEditor}
+                disabled={editorSubmitting || (editorOpen === 'create' && editorValidityCheck > 0 && !formReadyCreate)}
+                className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed text-white px-6 py-2 rounded-lg font-bold inline-flex items-center gap-2 text-sm"
+              >
+                {editorSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                {editorSubmitting ? students.submitting : (editorOpen === 'create' ? students.createSubmit : students.editSubmit)}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Reset password */}
       <Modal
@@ -1588,136 +1617,114 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
         loading={confirm.loading}
       />
 
-      {/* Bulk Upload Wizard */}
-      <Modal
-        isOpen={bulkOpen}
-        onClose={() => { setBulkOpen(false); setSearchParams({}); }}
-        title={students.uploadTitle}
-        size="xl"
-        footer={
-          <div className="flex w-full flex-col-reverse md:flex-row md:items-center md:justify-between gap-4">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold ${bulkStep >= 1 ? 'bg-blue-100 text-blue-800 ring-1 ring-blue-200' : 'bg-gray-100 text-gray-500 ring-1 ring-gray-200'}`}>
-                {bulkStep > 1 ? '✓' : '1.'} {students.uploadStep1}
-              </span>
-              <span className="text-gray-300">→</span>
-              <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold ${bulkStep >= 2 ? 'bg-blue-100 text-blue-800 ring-1 ring-blue-200' : 'bg-gray-100 text-gray-500 ring-1 ring-gray-200'}`}>
-                {bulkStep > 2 ? '✓' : '2.'} {students.uploadStep2}
-              </span>
-              <span className="text-gray-300">→</span>
-              <span className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold ${bulkStep >= 3 ? 'bg-blue-100 text-blue-800 ring-1 ring-blue-200' : 'bg-gray-100 text-gray-500 ring-1 ring-gray-200'}`}>
-                3. {students.uploadStep3}
-              </span>
-            </div>
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => {
-                  if (bulkStep === 1) { setBulkOpen(false); setSearchParams({}); }
-                  else if (bulkStep === 2) { resetBulk(); }
-                  else { setBulkOpen(false); setSearchParams({}); loadStudents(); }
-                }}
-                className="px-4 py-2 text-gray-600 hover:text-gray-800 font-medium rounded-lg border border-gray-200 hover:bg-gray-50"
-              >
-                {bulkStep === 1 || bulkStep === 3 ? 'Close' : 'Start over'}
-              </button>
-              {bulkStep === 1 && (
-                <button
-                  onClick={submitBulkFile}
-                  disabled={!bulkFile || bulkUploading}
-                  className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 rounded-lg font-bold disabled:opacity-50 inline-flex items-center gap-2 shadow-sm"
-                >
-                  {bulkUploading ? students.uploadSubmitting : 'Upload and preview →'}
-                </button>
-              )}
-              {bulkStep === 2 && (
-                <button
-                  onClick={() => setBulkStep(3)}
-                  className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 rounded-lg font-bold shadow-sm"
-                >
-                  Continue →
-                </button>
-              )}
-              {bulkStep === 3 && !bulkRun && (
-                <button
-                  onClick={confirmBulk}
-                  disabled={bulkConfirming}
-                  className="bg-green-600 hover:bg-green-700 text-white px-6 py-2.5 rounded-lg font-bold disabled:opacity-50 inline-flex items-center gap-2 shadow-sm"
-                >
-                  {bulkConfirming ? students.uploadSubmitting : '✓ ' + students.uploadSubmit}
-                </button>
-              )}
-              {bulkStep === 3 && bulkRun && (
-                <button
-                  onClick={() => { setBulkOpen(false); setSearchParams({}); loadStudents(); }}
-                  className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 rounded-lg font-bold shadow-sm"
-                >
-                  Done →
-                </button>
-              )}
-            </div>
+      {/* Bulk Upload (full-page) */}
+      {bulkOpen && (
+        <div className="w-full space-y-6">
+          {/* Page header */}
+          <div>
+            <button
+              onClick={closeBulk}
+              className="mb-2 inline-flex items-center gap-1.5 text-sm font-medium text-gray-500 hover:text-gray-900"
+            >
+              <ArrowLeft className="h-4 w-4" /> Back to students
+            </button>
+            <h1 className="text-2xl font-bold text-gray-900">{students.uploadTitle}</h1>
+            <p className="mt-1 max-w-3xl text-sm text-gray-500">{students.uploadSubtitle}</p>
           </div>
-        }
-      >
-        <div className="space-y-6">
+
+          {/* Stepper */}
+          <ol className="flex flex-wrap items-center gap-x-2 gap-y-3">
+            {[students.uploadStep1, students.uploadStep2, students.uploadStep3].map((label, i) => {
+              const n = i + 1;
+              const done = bulkStep > n;
+              const active = bulkStep === n;
+              return (
+                <li key={label} className="flex items-center gap-2">
+                  <span
+                    className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
+                      done ? 'bg-emerald-600 text-white' : active ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-500 ring-1 ring-inset ring-gray-200'
+                    }`}
+                  >
+                    {done ? <CheckCircle2 className="h-4 w-4" /> : n}
+                  </span>
+                  <span className={`text-sm font-semibold ${active ? 'text-gray-900' : done ? 'text-emerald-700' : 'text-gray-400'}`}>{label}</span>
+                  {i < 2 && <ChevronRight className="mx-1 h-4 w-4 text-gray-300" />}
+                </li>
+              );
+            })}
+          </ol>
+
+          {/* Body */}
+          <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
           {bulkStep === 1 && (
-            <div className="space-y-6">
-              <div className="flex flex-col sm:flex-row gap-4 justify-between items-start sm:items-center rounded-2xl border border-blue-100 bg-blue-50/60 p-5">
-                <div className="flex-1">
-                  <h3 className="text-base font-bold text-gray-900 mb-1 flex items-center gap-2">
-                    📥 Before you start
-                  </h3>
-                  <p className="text-sm text-gray-700 max-w-2xl">
-                    Required columns: <span className="font-semibold">firstName, lastName, matricNumber, email, phoneNumber, programmeCode/ID</span>.
-                    Optional columns: college, department, programme, academicSession, password. College + Department are auto-populated from the selected Programme. Leave the password column blank to auto-generate temporary passwords for new students.
-                  </p>
+            <div className="space-y-8">
+              <section className="rounded-2xl border border-blue-100 bg-blue-50/50 p-5 sm:p-6">
+                <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+                  <div className="max-w-2xl">
+                    <h2 className="flex items-center gap-2 text-sm font-bold text-gray-900">
+                      <Info className="h-4 w-4 text-blue-600" /> {students.uploadTemplateTitle}
+                    </h2>
+                    <p className="mt-2 text-sm text-gray-600">{students.uploadTemplateDesc}</p>
+                    <ul className="mt-3 space-y-2 text-sm text-gray-700">
+                      <li className="flex gap-2.5"><span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-400" /><span>{students.uploadSheetGuide}</span></li>
+                      <li className="flex gap-2.5"><span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-400" /><span>{students.uploadSheetTemplate}</span></li>
+                      <li className="flex gap-2.5"><span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-400" /><span>{students.uploadSheetProgrammes}</span></li>
+                    </ul>
+                    <p className="mt-3 text-xs text-gray-500">{students.uploadRequiredHint}</p>
+                  </div>
+                  <div className="flex shrink-0 flex-col gap-2 sm:flex-row lg:flex-col">
+                    <button
+                      type="button"
+                      onClick={() => void downloadBlob('/admin/students/template.xlsx', 'students-import-template.xlsx')}
+                      className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-green-700"
+                    >
+                      <FileSpreadsheet className="h-4 w-4" /> {students.uploadDownloadXlsx}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void downloadBlob('/admin/students/template.csv', 'students-template.csv')}
+                      className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 shadow-sm hover:bg-gray-50"
+                    >
+                      <FileText className="h-4 w-4" /> {students.uploadDownloadCsv}
+                    </button>
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-2 shrink-0">
-                  <a
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      void downloadBlob('/admin/students/template.csv', 'students-template.csv');
-                    }}
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-blue-300 text-blue-700 rounded-lg text-sm font-semibold hover:bg-blue-50 shadow-sm"
-                  >
-                    📄 Download .CSV Template
-                  </a>
-                  <a
-                    href="#"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      void downloadBlob('/admin/students/template.xlsx', 'students-template.xlsx');
-                    }}
-                    className="inline-flex items-center gap-2 px-4 py-2 bg-green-50 border border-green-300 text-green-700 rounded-lg text-sm font-semibold hover:bg-green-100 shadow-sm"
-                  >
-                    📗 Download .XLSX Template (2 sheets)
-                  </a>
-                </div>
-              </div>
-              <label className="block">
+              </section>
+
+              <section>
+                <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-gray-900">
+                  <Upload className="h-4 w-4 text-blue-600" /> {students.uploadUploadTitle}
+                </h2>
                 <div
                   onDragOver={(e) => { e.preventDefault(); }}
                   onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) pickFile(f); }}
-                  className={`border-2 border-dashed rounded-3xl p-10 text-center cursor-pointer transition-colors ${
-                    bulkFile ? 'border-blue-400 bg-blue-50 shadow-inner' : 'border-gray-300 hover:border-blue-500 bg-gray-50 hover:bg-blue-50/40'
+                  className={`cursor-pointer rounded-2xl border-2 border-dashed p-8 text-center transition-colors sm:p-12 ${
+                    bulkFile ? 'border-blue-400 bg-blue-50' : 'border-gray-300 bg-gray-50 hover:border-blue-400 hover:bg-blue-50/40'
                   }`}
                   onClick={() => (document.getElementById('bulk-file-input') as HTMLInputElement | null)?.click()}
                 >
-                  <div className="text-6xl mb-4 select-none">{bulkFile ? '✅' : '☁️'}</div>
-                  <p className="text-lg font-semibold text-gray-800 mb-1">
+                  <div className={`mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full ${bulkFile ? 'bg-blue-600' : 'bg-white ring-1 ring-gray-200'}`}>
+                    {bulkFile ? <CheckCircle2 className="h-7 w-7 text-white" /> : <Upload className="h-7 w-7 text-gray-400" />}
+                  </div>
+                  <p className="text-base font-semibold text-gray-800">
                     {bulkFile ? 'File ready for upload' : students.uploadDropzone}
                   </p>
-                  <p className="text-xs text-gray-500 mb-5">{students.uploadSizeLimit} — CSV, XLSX, or XLS accepted.</p>
+                  <p className="mt-1 text-xs text-gray-500">{students.uploadSizeLimit}</p>
                   {bulkFile ? (
-                    <div className="inline-flex flex-col sm:flex-row sm:items-center gap-3 px-4 py-3 bg-white rounded-xl border border-blue-200 text-sm text-gray-800 shadow-sm">
+                    <div className="mt-5 inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-xl border border-blue-200 bg-white px-4 py-3 text-sm shadow-sm">
                       <span className="font-semibold text-gray-900">{bulkFile.name}</span>
-                      <span className="text-gray-400 hidden sm:inline">·</span>
+                      <span className="text-gray-300">·</span>
                       <span className="text-gray-600">{(bulkFile.size / 1024).toFixed(1)} KB</span>
-                      <span className="text-gray-400 hidden sm:inline">·</span>
-                      <span className="text-xs text-blue-600 font-medium">Ready — click "Upload and preview" below</span>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.preventDefault(); e.stopPropagation(); setBulkFile(null); }}
+                        className="ml-1 text-xs font-semibold text-red-600 hover:text-red-700"
+                      >
+                        Remove
+                      </button>
                     </div>
                   ) : (
-                    <div className="inline-flex items-center px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-semibold shadow-sm">
+                    <div className="mt-5 inline-flex items-center rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700">
                       Choose file
                     </div>
                   )}
@@ -1726,34 +1733,34 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
                     type="file"
                     accept=".csv,.xlsx,.xls"
                     className="hidden"
-                    onChange={(e) => { const f = e.target.files?.[0]; if (f) pickFile(f); }}
+                    onChange={(e) => { const f = e.target.files?.[0]; if (f) pickFile(f); e.target.value = ''; }}
                   />
                 </div>
-              </label>
+              </section>
             </div>
           )}
 
           {bulkStep === 2 && bulkStage && (
             <div className="space-y-6">
-              <div className="bg-blue-50 border border-blue-200 rounded-2xl p-5">
-                <p className="text-base font-bold text-blue-900 mb-3 flex items-center gap-2">
-                  📊 {students.uploadSummary}
-                  <span className="text-xs font-mono bg-white px-2 py-0.5 rounded-md border border-blue-200 text-blue-700">
+              <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5">
+                <p className="mb-3 flex flex-wrap items-center gap-2 text-base font-bold text-blue-900">
+                  {students.uploadSummary}
+                  <span className="rounded-md border border-blue-200 bg-white px-2 py-0.5 font-mono text-xs text-blue-700">
                     {bulkStage.uploadId}
                   </span>
                 </p>
-                <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                  <div className="bg-white rounded-xl px-3 py-3 border border-blue-100 text-center"><dt className="text-xs text-gray-500 uppercase tracking-wide mb-1">{students.uploadTotalRows}</dt><dd className="text-xl font-bold text-gray-900">{bulkStage.totalRows ?? 0}</dd></div>
-                  <div className="bg-white rounded-xl px-3 py-3 border border-green-100 text-center"><dt className="text-xs text-gray-500 uppercase tracking-wide mb-1">{students.uploadValidRows}</dt><dd className="text-xl font-bold text-green-700">{bulkStage.validCount ?? 0}</dd></div>
-                  <div className="bg-white rounded-xl px-3 py-3 border border-red-100 text-center"><dt className="text-xs text-gray-500 uppercase tracking-wide mb-1">{students.uploadProblemRows}</dt><dd className="text-xl font-bold text-red-700">{bulkStage.problemCount ?? 0}</dd></div>
-                  <div className="bg-white rounded-xl px-3 py-3 border border-blue-100"><dt className="text-xs text-gray-500 uppercase tracking-wide mb-1">{students.uploadMissingHeader}</dt><dd className="text-sm font-semibold text-gray-900">{(bulkStage.missingColumns ?? []).join(', ') || '—'}</dd></div>
-                  <div className="bg-white rounded-xl px-3 py-3 border border-blue-100"><dt className="text-xs text-gray-500 uppercase tracking-wide mb-1">{students.uploadWithinFileDupes}</dt><dd className="text-sm font-semibold text-gray-900">{bulkStage.withinFileDuplicateCount ?? 0}</dd></div>
-                  <div className="bg-white rounded-xl px-3 py-3 border border-blue-100"><dt className="text-xs text-gray-500 uppercase tracking-wide mb-1">{students.uploadDbDupes}</dt><dd className="text-sm font-semibold text-gray-900">{bulkStage.dbDuplicateCount ?? 0}</dd></div>
+                <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                  <div className="rounded-xl border border-blue-100 bg-white px-3 py-3 text-center"><dt className="mb-1 text-xs uppercase tracking-wide text-gray-500">{students.uploadTotalRows}</dt><dd className="text-xl font-bold text-gray-900">{bulkStage.totalRows ?? 0}</dd></div>
+                  <div className="rounded-xl border border-green-100 bg-white px-3 py-3 text-center"><dt className="mb-1 text-xs uppercase tracking-wide text-gray-500">{students.uploadValidRows}</dt><dd className="text-xl font-bold text-green-700">{bulkStage.validCount ?? 0}</dd></div>
+                  <div className="rounded-xl border border-red-100 bg-white px-3 py-3 text-center"><dt className="mb-1 text-xs uppercase tracking-wide text-gray-500">{students.uploadProblemRows}</dt><dd className="text-xl font-bold text-red-700">{bulkStage.problemCount ?? 0}</dd></div>
+                  <div className="rounded-xl border border-blue-100 bg-white px-3 py-3"><dt className="mb-1 text-xs uppercase tracking-wide text-gray-500">{students.uploadMissingHeader}</dt><dd className="text-sm font-semibold text-gray-900">{(bulkStage.missingColumns ?? []).join(', ') || '—'}</dd></div>
+                  <div className="rounded-xl border border-blue-100 bg-white px-3 py-3"><dt className="mb-1 text-xs uppercase tracking-wide text-gray-500">{students.uploadWithinFileDupes}</dt><dd className="text-sm font-semibold text-gray-900">{bulkStage.withinFileDuplicateCount ?? 0}</dd></div>
+                  <div className="rounded-xl border border-blue-100 bg-white px-3 py-3"><dt className="mb-1 text-xs uppercase tracking-wide text-gray-500">{students.uploadDbDupes}</dt><dd className="text-sm font-semibold text-gray-900">{bulkStage.dbDuplicateCount ?? 0}</dd></div>
                 </dl>
                 {(bulkStage.problemCount ?? 0) > 0 && (
                   <div className="mt-4">
-                    <button onClick={downloadErrorsCsv} className="text-sm font-semibold bg-white border border-red-200 text-red-700 hover:bg-red-50 px-3 py-2 rounded-lg shadow-sm inline-flex items-center gap-1.5">
-                      📥 {students.uploadErrorsCsv}
+                    <button onClick={downloadErrorsCsv} className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 shadow-sm hover:bg-red-50">
+                      <Download className="h-4 w-4" /> {students.uploadErrorsCsv}
                     </button>
                   </div>
                 )}
@@ -1761,13 +1768,13 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
 
               {bulkStage.preview?.validSample?.length > 0 && (
                 <div>
-                  <p className="text-sm font-bold text-gray-900 mb-2 flex items-center gap-2">✅ {students.uploadValidSample}</p>
-                  <div className="max-h-72 overflow-auto border border-gray-200 rounded-2xl shadow-sm">
-                    <table className="min-w-full text-xs divide-y divide-gray-200">
-                      <thead className="bg-gray-50 sticky top-0 z-10"><tr>{Object.keys(bulkStage.preview.validSample[0]).map((k) => <th key={k} className="px-4 py-2.5 text-left text-gray-700 whitespace-nowrap bg-gray-50">{k}</th>)}</tr></thead>
+                  <p className="mb-2 flex items-center gap-2 text-sm font-bold text-gray-900"><CheckCircle2 className="h-4 w-4 text-green-600" /> {students.uploadValidSample}</p>
+                  <div className="max-h-72 overflow-auto rounded-2xl border border-gray-200 shadow-sm">
+                    <table className="min-w-full divide-y divide-gray-200 text-xs">
+                      <thead className="sticky top-0 z-10 bg-gray-50"><tr>{Object.keys(bulkStage.preview.validSample[0]).map((k) => <th key={k} className="whitespace-nowrap bg-gray-50 px-4 py-2.5 text-left text-gray-700">{k}</th>)}</tr></thead>
                       <tbody className="divide-y divide-gray-100">
                         {bulkStage.preview.validSample.map((r: any, i: number) => (
-                          <tr key={i} className="hover:bg-gray-50">{Object.values(r).map((v, j) => <td key={j} className="px-4 py-2 whitespace-nowrap text-gray-800">{String(v ?? '')}</td>)}</tr>
+                          <tr key={i} className="hover:bg-gray-50">{Object.values(r).map((v, j) => <td key={j} className="whitespace-nowrap px-4 py-2 text-gray-800">{String(v ?? '')}</td>)}</tr>
                         ))}
                       </tbody>
                     </table>
@@ -1777,30 +1784,30 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
 
               {bulkStage.preview?.problemSample?.length > 0 && (
                 <div>
-                  <p className="text-sm font-bold text-red-700 mb-2 flex items-center gap-2">⚠️ {students.uploadProblemSample}</p>
-                  <div className="max-h-72 overflow-auto border border-red-100 rounded-2xl bg-red-50/20 shadow-sm">
-                    <table className="min-w-full text-xs divide-y divide-red-100">
-                      <thead className="bg-red-50 sticky top-0 z-10">
+                  <p className="mb-2 flex items-center gap-2 text-sm font-bold text-red-700"><AlertTriangle className="h-4 w-4" /> {students.uploadProblemSample}</p>
+                  <div className="max-h-72 overflow-auto rounded-2xl border border-red-100 bg-red-50/20 shadow-sm">
+                    <table className="min-w-full divide-y divide-red-100 text-xs">
+                      <thead className="sticky top-0 z-10 bg-red-50">
                         <tr>
-                          <th className="px-4 py-2.5 text-left text-gray-700 whitespace-nowrap bg-red-50">row</th>
-                          <th className="px-4 py-2.5 text-left text-gray-700 whitespace-nowrap bg-red-50">errors</th>
-                          <th className="px-4 py-2.5 text-left text-gray-700 whitespace-nowrap bg-red-50">record</th>
+                          <th className="whitespace-nowrap bg-red-50 px-4 py-2.5 text-left text-gray-700">row</th>
+                          <th className="whitespace-nowrap bg-red-50 px-4 py-2.5 text-left text-gray-700">errors</th>
+                          <th className="whitespace-nowrap bg-red-50 px-4 py-2.5 text-left text-gray-700">record</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-red-50">
                         {(bulkStage.preview.problemSample as any[]).map((pr: any, i: number) => (
                           <tr key={i} className="bg-red-50/40 hover:bg-red-50/60">
-                            <td className="px-4 py-2 whitespace-nowrap font-mono text-xs">{pr.row}</td>
-                            <td className="px-4 py-2 whitespace-nowrap text-red-700">
+                            <td className="whitespace-nowrap px-4 py-2 font-mono text-xs">{pr.row}</td>
+                            <td className="whitespace-nowrap px-4 py-2 text-red-700">
                               {(pr.errors ?? []).map((e: any, k: number) => (
-                                <span key={k} className="inline-block mr-2 text-xs bg-white rounded-md px-2 py-0.5 border border-red-200 my-0.5">
+                                <span key={k} className="my-0.5 mr-2 inline-block rounded-md border border-red-200 bg-white px-2 py-0.5 text-xs">
                                   <span className="font-bold">{e.code}</span>{e.message ? `: ${e.message}` : ''}
                                 </span>
                               ))}
                             </td>
-                            <td className="px-4 py-2 whitespace-nowrap text-gray-800">
+                            <td className="whitespace-nowrap px-4 py-2 text-gray-800">
                               {Object.entries(pr.record ?? {}).map(([kk, vv]) => (
-                                <span key={kk} className="inline-block mr-2 my-0.5 text-xs bg-white rounded-md px-2 py-0.5 border border-gray-200"><span className="text-gray-500">{kk}=</span>{String(vv ?? '')}</span>
+                                <span key={kk} className="my-0.5 mr-2 inline-block rounded-md border border-gray-200 bg-white px-2 py-0.5 text-xs"><span className="text-gray-500">{kk}=</span>{String(vv ?? '')}</span>
                               ))}
                             </td>
                           </tr>
@@ -1816,8 +1823,8 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
           {bulkStep === 3 && !bulkRun && (
             <div className="space-y-5">
               <div>
-                <p className="text-base font-bold text-gray-900 mb-1 flex items-center gap-2">⚖️ {students.uploadStrategyTitle}</p>
-                <p className="text-sm text-gray-600 mb-3">{students.uploadStrategyDesc}</p>
+                <p className="mb-1 flex items-center gap-2 text-base font-bold text-gray-900"><RefreshCw className="h-4 w-4 text-blue-600" /> {students.uploadStrategyTitle}</p>
+                <p className="mb-3 text-sm text-gray-600">{students.uploadStrategyDesc}</p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {(['SKIP', 'UPDATE', 'CANCEL'] as const).map((s) => {
                     const labelMap = { SKIP: students.uploadStrategySkip, UPDATE: students.uploadStrategyUpdate, CANCEL: students.uploadStrategyCancel };
@@ -1868,20 +1875,20 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
           {bulkStep === 3 && bulkRun && (
             <div className="space-y-5">
               {bulkRun.status === 'FAILED' ? (
-                <div className="bg-red-50 border-2 border-red-200 rounded-2xl p-5">
-                  <p className="text-base font-bold text-red-900 mb-2 flex items-center gap-2">⚠️ {students.uploadRunFailed}</p>
+                <div className="rounded-2xl border-2 border-red-200 bg-red-50 p-5">
+                  <p className="mb-2 flex items-center gap-2 text-base font-bold text-red-900"><AlertTriangle className="h-5 w-5" /> {students.uploadRunFailed}</p>
                   {bulkRunError && <p className="text-sm text-red-800">{bulkRunError}</p>}
                 </div>
               ) : bulkRun.status === 'COMPLETED' ? (
-                <div className="bg-green-50 border-2 border-green-200 rounded-2xl p-5">
-                  <p className="text-base font-bold text-green-900 mb-3 flex items-center gap-2">🎉 {students.uploadDone}</p>
+                <div className="rounded-2xl border-2 border-green-200 bg-green-50 p-5">
+                  <p className="mb-3 flex items-center gap-2 text-base font-bold text-green-900"><CheckCircle2 className="h-5 w-5" /> {students.uploadDone}</p>
                   <p className="text-sm text-green-800 font-medium">
                     {students.uploadDoneMessage(bulkRun.successCount, bulkRun.skippedCount, bulkRun.failCount)}
                   </p>
                 </div>
               ) : (
-                <div className="bg-blue-50 border-2 border-blue-200 rounded-2xl p-5">
-                  <p className="text-base font-bold text-blue-900 mb-1 flex items-center gap-2">⏳ {students.uploadQueued}</p>
+                <div className="rounded-2xl border-2 border-blue-200 bg-blue-50 p-5">
+                  <p className="mb-1 flex items-center gap-2 text-base font-bold text-blue-900"><Loader2 className="h-5 w-5 animate-spin" /> {students.uploadQueued}</p>
                   <p className="text-sm text-blue-800">{students.uploadQueuedHint}</p>
                 </div>
               )}
@@ -1926,8 +1933,63 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
               )}
             </div>
           )}
+          </div>
+
+          {/* Action bar */}
+          <div className="flex w-full flex-col-reverse gap-4 md:flex-row md:items-center md:justify-between">
+            <p className="text-sm text-gray-500">
+              Step {bulkStep} of 3 — {[students.uploadStep1, students.uploadStep2, students.uploadStep3][bulkStep - 1]}
+            </p>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => {
+                  if (bulkStep === 1) { closeBulk(); }
+                  else if (bulkStep === 2) { resetBulk(); }
+                  else { closeBulk(); loadStudents(); }
+                }}
+                className="rounded-lg border border-gray-200 px-4 py-2 font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-800"
+              >
+                {bulkStep === 1 || bulkStep === 3 ? 'Close' : 'Start over'}
+              </button>
+              {bulkStep === 1 && (
+                <button
+                  onClick={submitBulkFile}
+                  disabled={!bulkFile || bulkUploading}
+                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-2.5 font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {bulkUploading ? students.uploadSubmitting : 'Upload and preview'}
+                  {!bulkUploading && <ChevronRight className="h-4 w-4" />}
+                </button>
+              )}
+              {bulkStep === 2 && (
+                <button
+                  onClick={() => setBulkStep(3)}
+                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-2.5 font-bold text-white shadow-sm hover:bg-blue-700"
+                >
+                  Continue <ChevronRight className="h-4 w-4" />
+                </button>
+              )}
+              {bulkStep === 3 && !bulkRun && (
+                <button
+                  onClick={confirmBulk}
+                  disabled={bulkConfirming}
+                  className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-6 py-2.5 font-bold text-white shadow-sm hover:bg-green-700 disabled:opacity-50"
+                >
+                  {bulkConfirming ? students.uploadSubmitting : <><CheckCircle2 className="h-4 w-4" /> {students.uploadSubmit}</>}
+                </button>
+              )}
+              {bulkStep === 3 && bulkRun && (
+                <button
+                  onClick={() => { closeBulk(); loadStudents(); }}
+                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-2.5 font-bold text-white shadow-sm hover:bg-blue-700"
+                >
+                  Done <ChevronRight className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
         </div>
-      </Modal>
+      )}
     </PortalShell>
   );
 };

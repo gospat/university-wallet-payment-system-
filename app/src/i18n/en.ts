@@ -702,11 +702,25 @@ export const students = {
   fieldAddress: 'Residential Address',
   fieldAccountStatus: 'Account Status',
   uploadTitle: 'Bulk Upload Students',
+  uploadSubtitle:
+    'Import many students at once from a spreadsheet — download the template, fill it in, then upload it here.',
   uploadStep1: 'Upload File',
   uploadStep2: 'Review Preview',
   uploadStep3: 'Confirm Import',
-  uploadDropzone: 'Drop a CSV or Excel (.xlsx/.xls) file here, or click to browse',
-  uploadSizeLimit: 'Max 20 MB. Required columns: first name, last name, email, phone, matric, college, department, program, level, session.',
+  uploadDropzone: 'Drop your completed CSV or Excel file here, or click to browse',
+  uploadSizeLimit: 'Accepted formats: .xlsx, .xls, .csv — up to 20 MB.',
+  uploadTemplateTitle: 'Download the template',
+  uploadTemplateDesc: 'The Excel template contains three sheets:',
+  uploadSheetGuide: 'Guide — step-by-step instructions plus a full column reference.',
+  uploadSheetTemplate:
+    'Template — the sheet you fill in. Programme, college, department, session and student type are validated dropdowns.',
+  uploadSheetProgrammes:
+    'Programme IDs — every active programme with its department and college, so each student lands in the right place.',
+  uploadRequiredHint:
+    'Required: firstName, lastName, email, matricNumber, programmeCode. College and department are derived automatically from the selected programme.',
+  uploadDownloadXlsx: 'Download Excel template (.xlsx)',
+  uploadDownloadCsv: 'Download CSV template',
+  uploadUploadTitle: 'Upload your completed file',
   uploadInvalidType: 'Only CSV and Excel files (.xlsx, .xls) are allowed.',
   uploadParseError: 'Failed to parse file. Please check the format.',
   uploadSummary: 'Preview Summary',
