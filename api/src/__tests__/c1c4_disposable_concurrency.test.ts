@@ -214,7 +214,7 @@ describe('C1-C4 Disposable Concurrency Proofs (opt-in: C1C4_RUN_DISPOSABLE_PROOF
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         INDEX idx_webhook_txref_event (transaction_reference, event_type),
         INDEX idx_webhook_is_processed (is_processed)
-      ) ENGINE=InnoDB
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci
     `);
     // Map schema columns (@@map snake_case) → prisma field camelCase passthrough via
     // raw SQL inserts so we bypass any generated Prisma model.
