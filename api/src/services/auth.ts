@@ -6,6 +6,7 @@ import { AppError } from '../utils/AppError';
 import { randomHex } from '../utils/security';
 import { resolveEffectivePermissionsForUser } from './permissionResolver';
 import { i18n } from '../i18n/en';
+import { parseDurationToMs } from '../utils/duration';
 
 const MAX_FAILED_LOGIN_ATTEMPTS = 5;
 const LOCKOUT_MINUTES = 15;
@@ -32,10 +33,32 @@ export function computeLockoutState(
   return { failedLoginAttempts: newFailedCount, lockedUntil: lockUntil };
 }
 
-const ACCESS_EXPIRES_IN: string = process.env.JWT_ACCESS_EXPIRES_IN || '15m';
-const REFRESH_EXPIRES_IN: string = process.env.JWT_REFRESH_EXPIRES_IN || '7d';
-const ACCESS_EXPIRES_MS: number = 15 * 60 * 1000;
-const REFRESH_EXPIRES_MS: number = 7 * 24 * 60 * 60 * 1000;
+// ---------------------------------------------------------------------------
+// SESSION LIFETIMES — SINGLE SOURCE OF TRUTH (F1)
+// ---------------------------------------------------------------------------
+// The environment value is parsed ONCE into milliseconds. Every derived value —
+// the refresh-token DB `expiresAt`, the refresh cookie `maxAge` (via
+// `SessionTiming`), the API `expiresInMs` metadata, and the seconds handed to
+// `jsonwebtoken` — is computed from that one number, so the browser, the
+// database and the token can never disagree about how long a session lasts.
+//
+// Previously the string form (`JWT_*_EXPIRES_IN`) and the millisecond constants
+// were declared independently, so overriding the env var silently left the DB
+// row, cookie and API metadata on the old hard-coded value.
+const ACCESS_EXPIRES_MS: number = parseDurationToMs(
+  process.env.JWT_ACCESS_EXPIRES_IN || '15m',
+  'JWT_ACCESS_EXPIRES_IN',
+);
+const REFRESH_EXPIRES_MS: number = parseDurationToMs(
+  process.env.JWT_REFRESH_EXPIRES_IN || '7d',
+  'JWT_REFRESH_EXPIRES_IN',
+);
+
+// JWT `exp`/`iat` claims carry whole-second resolution, so the token lifetime is
+// the parsed millisecond value floored to seconds (identical to the rounding
+// `jsonwebtoken` applies to a string duration).
+const ACCESS_EXPIRES_SEC: number = Math.max(1, Math.floor(ACCESS_EXPIRES_MS / 1000));
+const REFRESH_EXPIRES_SEC: number = Math.max(1, Math.floor(REFRESH_EXPIRES_MS / 1000));
 
 export const SessionTiming = {
   ACCESS_EXPIRES_MS,
@@ -64,7 +87,7 @@ const signAccessToken = (id: number, role: Role, authVersion = 0) => {
   return jwt.sign(
     { id, role, type: 'access', ver: Number(authVersion) || 0 },
     process.env.JWT_SECRET as string,
-    { expiresIn: ACCESS_EXPIRES_IN as any, algorithm: 'HS256' }
+    { expiresIn: ACCESS_EXPIRES_SEC, algorithm: 'HS256' }
   );
 };
 
@@ -72,7 +95,7 @@ const signRefreshToken = (userId: number, jti: string) => {
   return jwt.sign(
     { userId, jti, type: 'refresh' },
     getRefreshSecret(),
-    { expiresIn: REFRESH_EXPIRES_IN as any, algorithm: 'HS256' }
+    { expiresIn: REFRESH_EXPIRES_SEC, algorithm: 'HS256' }
   );
 };
 
