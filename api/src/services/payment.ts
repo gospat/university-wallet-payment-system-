@@ -2031,19 +2031,16 @@ export class PaymentService {
       }
 
       // 7a. YEARLY-SEQUENCED Receipt counter: RCPT/<YYYY>/00001 (resets Jan 1)
-      //     Safety: NEVER issue two receipts for the same invoice or transaction.
-      //     If a receipt already exists for this invoiceId or transactionId, skip
-      //     creation, load the existing one and use it instead (guarantees matching).
-      let existingReceiptForTx: any = null;
-      if (latest.invoiceId) {
-        existingReceiptForTx = await tx.receipt.findFirst({
-          where: { OR: [{ invoiceId: latest.invoiceId }, { transactionId: latest.id }] },
-        });
-      } else {
-        existingReceiptForTx = await tx.receipt.findFirst({
-          where: { transactionId: latest.id },
-        });
-      }
+      //     Invariant: ONE successful payment transaction → AT MOST ONE receipt.
+      //     An invoice may legitimately have MULTIPLE receipts when several
+      //     successful transactions settle it (partial payments: e.g. ₦200k +
+      //     ₦300k against a ₦500k invoice). Receipt idempotency is therefore
+      //     keyed on transactionId ONLY — never on invoiceId — so a later partial
+      //     payment cannot silently reuse an earlier transaction's receipt.
+      //     Backed by the DB UNIQUE(receipts.transactionId) constraint.
+      const existingReceiptForTx: any = await tx.receipt.findFirst({
+        where: { transactionId: latest.id },
+      });
       let receiptRow: any;
       let receiptNumber: string | null = null;
       const convenienceFee = money(Number((amountBreakdown as any).convenienceFee ?? 0));

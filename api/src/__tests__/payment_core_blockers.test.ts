@@ -749,6 +749,56 @@ describe('Payment Core Blockers — FR Classification / Late Success / CAS Lock'
     expect((prisma.receipt.create as jest.Mock).mock.calls.length).toBe(1);
   });
 
+  it('TR2_6 [A3] 50 concurrent duplicate verifyPayment(SUCCESS) calls for the SAME provider payment → exactly ONE receipt and ONE ledger posting (1 payment = 1 financial effect).', async () => {
+    const m = setupBase();
+    const invCopy: any = { ...MOCK_INVOICE, amountPaid: 0 };
+    (prisma.invoice.findFirst as jest.Mock).mockResolvedValue(invCopy);
+    (prisma.invoice.update as jest.Mock).mockImplementation(async (opts: any) => {
+      invCopy.amountPaid = opts?.data?.amountPaid ?? invCopy.amountPaid;
+      return { ...invCopy };
+    });
+
+    let settled = false;
+    (prisma.receipt.findFirst as jest.Mock).mockImplementation(async () => (settled ? { id: 1, transactionId: 42 } : null));
+    (prisma.generalLedger.findFirst as jest.Mock).mockImplementation(async () => (settled ? { id: 1, transactionId: 42 } : null));
+    (prisma.receipt.create as jest.Mock).mockImplementation(async () => { settled = true; return { id: 1, receiptNumber: 'RCPT/2026/00001' }; });
+    (prisma.generalLedger.createMany as jest.Mock).mockResolvedValue({ count: 4 });
+
+    const row = makeTxRow();
+    let pendingCount = 0;
+    (prisma.transaction.updateMany as jest.Mock).mockImplementation(async () => {
+      pendingCount += 1;
+      // First caller wins the optimistic row lock (count=1); every subsequent
+      // caller is told "alreadyProcessed" (count=0). Mark settled so their
+      // isAlreadySettled check inside $transaction sees settlement already done.
+      if (pendingCount > 1) settled = true;
+      return { count: pendingCount === 1 ? 1 : 0 };
+    });
+    (prisma.transaction.findMany as jest.Mock).mockResolvedValue([row]);
+    (prisma.transaction.findFirst as jest.Mock).mockResolvedValue(row);
+    (prisma.transaction.findUnique as jest.Mock).mockResolvedValue(row);
+    const paidMinor = BREAKDOWN.totalAmount * 100;
+    m.providerVerify.mockResolvedValue({
+      providerReference: 'PAY-MOCK-REF',
+      paidAmountMinor: paidMinor,
+      paidAmountNaira: paidMinor / 100,
+      channel: 'card',
+      paidAt: new Date(),
+      providerStatus: 'success',
+      status: TransactionStatus.SUCCESS,
+      raw: {},
+    });
+    (prisma.transaction.update as jest.Mock).mockImplementation(async (_opts: any) => row);
+
+    const CALLS = 50;
+    await Promise.all(Array.from({ length: CALLS }, () => PaymentService.verifyPayment('PAY-MOCK-REF')));
+
+    // Exactly one receipt and one ledger posting must exist for the single payment.
+    expect((prisma.receipt.create as jest.Mock).mock.calls.length).toBe(1);
+    expect((prisma.generalLedger.createMany as jest.Mock).mock.calls.length).toBe(1);
+    expect((prisma.generalLedger.create as jest.Mock).mock.calls.length).toBe(0);
+  });
+
   // ================================================================
   // FR-3 INITIATE DEDUPE LOCK OWNERSHIP CAS — TR3_1
   // ================================================================

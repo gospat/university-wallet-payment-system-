@@ -15,11 +15,13 @@
 //   3. DB-layer UNIQUE constraint on `webhook_events.paystackEventId` is the
 //      ground-truth idempotency guard; BullMQ dedup prevents duplicate
 //      retries *during async* but DB wins if queue is offline.
-//   4. Insert a "received" row and return HTTP 200 within ~100ms.
+//   4. Insert a "received" row. Return HTTP 200 ONLY after durable acceptance;
+//      if the durable write fails, return HTTP 503 so Paystack retries (never
+//      acknowledge an event we failed to persist).
 //   5. Dispatch handling to BullMQ topic `paystack.webhook` with the eventId
 //      as `jobId`. If Redis is down, `dispatchJob` falls back to inline sync
 //      execution (still bounded 5 retries with exponential backoff per
-//      queue.ts TOPIC_DEFAULTS).
+//      queue.ts TOPIC_DEFAULTS). If dispatch ultimately fails, return HTTP 503.
 //   6. The actual business logic (verify txn -> confirm amount -> update
 //      invoice -> create receipt -> write ledger) lives in the handler
 //      registered at boot via `registerHandler('paystack.webhook', …)`.
@@ -145,12 +147,21 @@ router.post('/paystack', async (req: Request, res: Response) => {
       select: { id: true },
     });
   } catch (err) {
-    // Any prisma error here (schema mismatch, DB offline etc) — still return
-    // 200 because Paystack will retry and we want to avoid duplicate
-    // processing. The raw request is already logged via morgan.
+    // PERSISTENCE FAILURE → DO NOT acknowledge with 2xx.
+    // If we ack 200 without a durable webhook_event row, Paystack stops
+    // retrying and Bells loses a charge it never persisted. Mirror the
+    // hardened ALATPay behaviour: return HTTP 503 so Paystack retries.
+    // paystackEventId is deterministic, so retries are idempotent — the DB
+    // UNIQUE(paystackEventId) upsert becomes a no-op on the second delivery
+    // and no financial effect can be duplicated. Internal/database details
+    // are NOT exposed to the provider.
     // eslint-disable-next-line no-console
-    console.error('[webhook:paystack] prisma.upsert webhookEvent failed (still 200 to Paystack):', err);
-    return res.status(200).json({ status: 'ok', processed: false, reason: 'persistence_error_deferred_retry' });
+    console.error('[webhook:paystack] prisma.upsert webhookEvent FAILED — returning 503 for provider retry:', err);
+    return res.status(503).json({
+      status: 'error',
+      received: false,
+      reason: 'webhook_persistence_unavailable',
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -170,11 +181,19 @@ router.post('/paystack', async (req: Request, res: Response) => {
       },
     );
   } catch (err) {
-    // dispatchJob itself re-raises on FINAL sync-fallback failure. Mark the
-    // webhook_event as `processed=false` (which it already is) so the daily
-    // cron admin can manually re-trigger. Still return 200 per Paystack.
+    // dispatchJob re-raises on FINAL fallback failure (queue offline AND inline
+    // execution exhausted its retries). The webhook_event row is already durable
+    // (isProcessed=false), so we do NOT delete it. Return HTTP 503 so Paystack
+    // retries rather than stranding an unprocessed event. On retry the same
+    // deterministic paystackEventId is used → DB upsert is a no-op → dispatch is
+    // retried fresh with no risk of duplicate financial effects. Mirrors ALATPay.
     // eslint-disable-next-line no-console
-    console.error('[webhook:paystack] dispatchJob failed after final retries for event', paystackEventId, err);
+    console.error('[webhook:paystack] dispatchJob(paystack.webhook) FAILED after retries — returning 503 for provider retry. eventId=', paystackEventId, err);
+    return res.status(503).json({
+      status: 'error',
+      received: false,
+      reason: 'webhook_processing_unavailable',
+    });
   }
 
   return res.status(200).json({

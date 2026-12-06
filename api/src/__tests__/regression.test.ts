@@ -3539,5 +3539,101 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
       expect(permSeedSrc).toMatch(/bursaryHasRows[\s\S]{0,300}mustGrantBursaryDefaults[\s\S]{0,4000}counter\.upsert[\s\S]{0,300}SENTINEL_ID/);
     });
   });
+
+  // =========================================================================
+  // TR-50 — PRE-DEPLOYMENT HARDENING
+  //   A1: Paystack webhook must NOT acknowledge (2xx) an event it failed to
+  //       accept durably; it must return HTTP 503 so Paystack retries.
+  //   A2: Receipt idempotency invariant — ONE successful payment transaction
+  //       maps to AT MOST ONE receipt, enforced by UNIQUE(receipts.transactionId).
+  // =========================================================================
+  describe('TR-50 Pre-deployment hardening — Paystack 503 ack (A1) + receipt transaction uniqueness (A2)', () => {
+    const fs: typeof import('fs') = require('fs');
+    const path: typeof import('path') = require('path');
+
+    const paystackRegion = () => {
+      const src = getWebhooksSrc();
+      const start = src.indexOf("router.post('/paystack'");
+      const end = src.indexOf("router.post('/alatpay'");
+      return src.slice(start, end > 0 ? end : undefined);
+    };
+
+    it('TR-50.1 [A1] Paystack route returns HTTP 503 (never 200) when webhook_events persistence FAILS', () => {
+      const region = paystackRegion();
+      expect(region).toMatch(/res\.status\(503\)\.json\(\{\s*status:\s*'error'[\s\S]{0,80}?received:\s*false[\s\S]{0,80}?reason:\s*'webhook_persistence_unavailable'/);
+      // The legacy "acknowledge anyway / defer retry" reason must be gone.
+      expect(region).not.toMatch(/persistence_error_deferred_retry/);
+    });
+
+    it('TR-50.2 [A1] Paystack route returns HTTP 503 (never 200) when dispatch FAILS after retries', () => {
+      const region = paystackRegion();
+      expect(region).toMatch(/reason:\s*'webhook_processing_unavailable'/);
+      expect(region).toMatch(/res\.status\(503\)\.json\(\{\s*status:\s*'error'[\s\S]{0,120}?received:\s*false/);
+    });
+
+    it('TR-50.3 [A1] HMAC 403 fail-closed, missing-eventId ack, deterministic jobId and single success ack are preserved', () => {
+      const region = paystackRegion();
+      // Invalid signature stays fail-closed.
+      expect(region).toMatch(/res\.status\(403\)/);
+      // Unknown/missing event id is still acknowledged (Paystack guidance) without touching financial state.
+      expect(region).toMatch(/missingEventId/);
+      // Deterministic dedup key preserved.
+      expect(region).toMatch(/jobId:\s*[`'"]paystack-webhook:\$\{paystackEventId\}[`'"]/);
+      // Exactly one "received: true" success acknowledgement path exists.
+      const ackTrue = region.match(/received:\s*true/g) ?? [];
+      expect(ackTrue.length).toBe(1);
+      expect(region).toMatch(/res\.status\(200\)\.json\(\{[\s\S]{0,160}?received:\s*true/);
+    });
+
+    it('TR-50.4 [A2] receipt idempotency is keyed on transactionId ONLY (never invoiceId)', () => {
+      const paymentSrc = fs.readFileSync(path.join(__dirname, '..', 'services', 'payment.ts'), 'utf8');
+      expect(paymentSrc).toMatch(/AT MOST ONE receipt/);
+      expect(paymentSrc).toMatch(/existingReceiptForTx[\s\S]{0,140}?findFirst\(\{\s*where:\s*\{\s*transactionId:\s*latest\.id\s*\}/);
+      // The previous buggy invoice-OR-transaction lookup must be gone.
+      expect(paymentSrc).not.toMatch(/receipt\.findFirst\(\{\s*where:\s*\{\s*OR:\s*\[\s*\{\s*invoiceId/);
+    });
+
+    it('TR-50.5 [A2] schema enforces UNIQUE(receipts.transactionId)', () => {
+      const schemaSrc = getSchemaSrc();
+      const receiptBlock = schemaSrc.match(/model\s+Receipt\s*\{([\s\S]*?)\n\}/);
+      expect(receiptBlock).toBeTruthy();
+      expect(receiptBlock![1]).toMatch(/transactionId\s+Int\s+@unique/);
+    });
+
+    it('TR-50.6 [A2] additive migration adds UNIQUE(receipts.transactionId) idempotently and mutates NO financial rows', () => {
+      const migPath = path.join(__dirname, '..', '..', 'prisma', 'migrations', '20261020000014_receipt_transaction_unique', 'migration.sql');
+      let sql = '';
+      try { sql = fs.readFileSync(migPath, 'utf8'); } catch { sql = ''; }
+      expect(sql).toBeTruthy();
+      expect(sql).toMatch(/ADD UNIQUE INDEX `receipts_transactionId_key` \(`transactionId`\)/);
+      expect(sql).toMatch(/information_schema\.STATISTICS/);
+      // No destructive / financial-data statements of any kind.
+      expect(sql).not.toMatch(/\bDELETE\s+FROM\b/i);
+      expect(sql).not.toMatch(/\bUPDATE\s+`?receipts`?/i);
+      expect(sql).not.toMatch(/\bINSERT\s+INTO\b/i);
+      expect(sql).not.toMatch(/\bDROP\s+TABLE\b/i);
+      expect(sql).not.toMatch(/\bTRUNCATE\b/i);
+      // Prisma Migrate splits migration files on ';' — no comment line may contain one.
+      const commentSemicolons = sql.split('\n').filter((l) => l.trim().startsWith('--') && l.includes(';'));
+      expect(commentSemicolons).toEqual([]);
+    });
+
+    it('TR-50.7 [A2] pre-migration preflight script is present, read-only and covers the mandated safety checks', () => {
+      const precheckPath = path.join(__dirname, '..', '..', 'sql', '20261020000014_receipt_transaction_unique_precheck.sql');
+      let sql = '';
+      try { sql = fs.readFileSync(precheckPath, 'utf8'); } catch { sql = ''; }
+      expect(sql).toBeTruthy();
+      // Read-only: no mutation statements.
+      expect(sql).not.toMatch(/\bUPDATE\s+/i);
+      expect(sql).not.toMatch(/\bDELETE\s+FROM\b/i);
+      expect(sql).not.toMatch(/\bINSERT\s+INTO\b/i);
+      expect(sql).not.toMatch(/\bDROP\s+/i);
+      // Covers duplicate transactions, NULLs, orphans and partial-payment/financial consistency.
+      expect(sql).toMatch(/duplicate_transaction_id|duplicate transaction receipts/i);
+      expect(sql).toMatch(/transactionId IS NULL/);
+      expect(sql).toMatch(/LEFT JOIN `transactions`/);
+      expect(sql).toMatch(/amountPaid/);
+    });
+  });
 });
 
