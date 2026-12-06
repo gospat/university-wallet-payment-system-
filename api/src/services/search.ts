@@ -98,6 +98,9 @@ export class AdminSearchService {
       AND: [firstNameContains, lastNameContains],
     };
 
+    // E2: a search hit only needs per-student fee totals. Do NOT pull invoice or
+    // transaction history into Node — the totals are aggregated in the database
+    // (GROUP BY studentId) once the small, paged student hit list is known.
     const [studentsRaw, payments, receiptsRaw] = await Promise.all([
       prisma.user.findMany({
         where: {
@@ -123,16 +126,6 @@ export class AdminSearchService {
           department: true,
           program: true,
           level: true,
-          invoices: {
-            select: { amountDue: true, amountPaid: true },
-          },
-          transactions: {
-            where: { status: TransactionStatus.SUCCESS },
-            select: {
-              amount: true,
-              invoice: { select: { amountDue: true, amountPaid: true } },
-            },
-          },
         },
         take: limit,
         orderBy: { id: 'asc' },
@@ -161,16 +154,28 @@ export class AdminSearchService {
       }),
     ]);
 
+    // E2: database-side aggregation of the per-student fee totals for the (small)
+    // set of student hits — avoids transferring invoice history into the API.
+    const studentIds = studentsRaw.map((u: any) => Number(u.id));
+    const invoiceSums = studentIds.length
+      ? await prisma.invoice.groupBy({
+          by: ['studentId'],
+          where: { studentId: { in: studentIds } },
+          _sum: { amountDue: true, amountPaid: true },
+        })
+      : [];
+    const sumsByStudent = new Map<number, { totalFees: number; totalPaid: number }>();
+    for (const s of invoiceSums as any[]) {
+      sumsByStudent.set(Number(s.studentId), {
+        totalFees: Number(s._sum?.amountDue ?? 0),
+        totalPaid: Number(s._sum?.amountPaid ?? 0),
+      });
+    }
+
     const students: StudentSearchHit[] = studentsRaw.map((u: any) => {
-      const invoices = u.invoices ?? [];
-      const totalFees = invoices.reduce(
-        (acc: number, inv: any) => acc + Number(inv.amountDue ?? 0),
-        0,
-      );
-      const totalPaid = invoices.reduce(
-        (acc: number, inv: any) => acc + Number(inv.amountPaid ?? 0),
-        0,
-      );
+      const sums = sumsByStudent.get(Number(u.id)) ?? { totalFees: 0, totalPaid: 0 };
+      const totalFees = sums.totalFees;
+      const totalPaid = sums.totalPaid;
       const outstanding = +(totalFees - totalPaid).toFixed(2);
       return {
         id: u.id,

@@ -538,6 +538,9 @@ model Receipt {
 
   @@index([receiptNumber])
   @@index([studentId, paidAt])
+  // E3: leading-column index for date-ranged reporting (reports filter on
+  // receipt paidAt alone — the composite above cannot serve that as a range).
+  @@index([paidAt])
   @@map("receipts")
 }
 

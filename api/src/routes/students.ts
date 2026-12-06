@@ -468,11 +468,15 @@ router.get(
     const TERMINAL_STATUSES: ReadonlyArray<string> = ['PAID', 'CANCELLED', 'REFUNDED', 'REVERSED'];
     const TERMINAL_SETTLED: ReadonlyArray<string> = ['PAID'];
 
-    // --- GLOBAL exclusion set (used in general catalogue, never show direct-bill fee IDs) ---
-    const ALL_DIRECT_BILL_FEEIDS: Array<number> = (await (prisma as any).$queryRaw(
-      Prisma.sql`SELECT DISTINCT feeId FROM fee_assignments WHERE assignmentType = 'STUDENT'`
-    ) as Array<{ feeId: number }>).map((r: any) => Number(r.feeId));
-    const GLOBAL_DIRECT_BILL_EXCLUDE = new Set<number>(ALL_DIRECT_BILL_FEEIDS.filter(Boolean));
+    // --- GLOBAL direct-bill exclusion is enforced RELATIONALLY (E1) -------------
+    // The general catalogue must never expose a feeId that is ever used as a
+    // STUDENT (individual direct-bill) assignment — for ANY student. Previously
+    // this loaded EVERY system-wide STUDENT assignment feeId into Node and issued
+    // a giant `NOT IN (...)` list, which scales with the fee_assignments table and
+    // is rebuilt on every catalogue request. It is now expressed as a Prisma
+    // `none` relation filter, which Prisma compiles to a correlated SQL
+    // `NOT EXISTS` anti-join evaluated inside the database (see `catalogueWhere`
+    // below). The result set is identical (any STUDENT assignment, active or not).
 
     // --- PER FEE_ASSIGNMENT settlement detection ----------------------------
     // A STUDENT direct-bill FeeAssignment is CONSIDERED SETTLED (excluded from owing)
@@ -585,10 +589,15 @@ router.get(
 
     // General catalogue where: NEVER include any DIRECT_BILL feeId (for ANY student),
     // even if matches null college/dept/prog filters.
-    const catalogueExclude = Array.from(GLOBAL_DIRECT_BILL_EXCLUDE);
+    // E1: relational anti-join (`assignments.none`) -> SQL NOT EXISTS. No Node-side
+    // exclusion set is built; the database enforces the exclusion at query time.
+    const catalogueWhere: Prisma.FeeWhereInput = {
+      ...where,
+      assignments: { none: { assignmentType: 'STUDENT' as any } },
+    };
     const [rows, totalGlobal] = await Promise.all([
       prisma.fee.findMany({
-        where: { ...where, id: { notIn: catalogueExclude } },
+        where: catalogueWhere,
         select: {
           id: true, feeCode: true, name: true, description: true,
           categoryId: true, category: { select: { id: true, name: true, code: true } },
@@ -602,7 +611,7 @@ router.get(
         take: pageSize,
         orderBy: { [prismaSortField]: order as 'asc' | 'desc' },
       }),
-      prisma.fee.count({ where: { ...where, id: { notIn: catalogueExclude } } }),
+      prisma.fee.count({ where: catalogueWhere }),
     ]);
 
     const directFeeRows = directAssignments.map((da: any) => {

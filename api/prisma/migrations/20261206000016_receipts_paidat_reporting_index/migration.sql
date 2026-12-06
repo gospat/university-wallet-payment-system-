@@ -1,0 +1,48 @@
+-- ==============================================================
+-- 20261206000016_receipts_paidat_reporting_index
+-- Package E3 — reporting / database scalability.
+--
+-- Change: add ONE additive secondary index `receipts_paidAt_idx` on
+--         `receipts`.`paidAt`.
+--
+-- Why: every collection / revenue / settlement / gateway report filters the
+--      authoritative Bells financial date as `r.paidAt >= ? AND r.paidAt < ?`
+--      (see api/src/services/reports/aggregates.ts -> buildSuccessReceiptTxCtx).
+--      The only index currently touching `paidAt` is the composite
+--      `receipts_studentId_paidAt_idx`, whose LEADING column is `studentId`.
+--      A predicate on `paidAt` alone therefore cannot use it as a range and
+--      MySQL falls back to a full table scan of `receipts`.
+--
+-- Evidence (EXPLAIN ANALYZE, 200,000-row synthetic benchmark, local MySQL 9.1,
+--           report daily-collections inner query, 3-month window):
+--   BEFORE the index : "Table scan on r" reading all 200,000 receipts rows,
+--                      no range access available (plan type = ALL).
+--   AFTER  the index : "Index range scan on r using receipts_paidAt_idx" over
+--                      the ~24,660 rows inside the date window
+--                      (plan type = range, key_len = 6, Using index condition).
+--   Estimated plan cost dropped 94,288 -> 40,317 and the receipts access path
+--   dropped from a full 200,000-row scan to a bounded range scan.
+--
+-- Safety / DDL implications:
+--   * ADDITIVE only. No column, default, constraint or data change. No row
+--     rewrite is required to modify existing rows.
+--   * InnoDB builds a plain secondary index with ALGORITHM = INPLACE and
+--     LOCK = NONE by default, so concurrent reads and writes are NOT blocked
+--     while the index is built. The build is CPU / IO bound on `receipts` only.
+--   * Expected duration scales with the number of rows in `receipts` (seconds
+--     for tens of thousands of rows, low minutes for several million). It does
+--     not touch any other table.
+--   * Idempotent: guarded on information_schema, running it twice is a no-op.
+--
+-- Rollback: `ALTER TABLE receipts DROP INDEX receipts_paidAt_idx` (instant,
+--           additive-only, no data loss). Documented in the operational report.
+--           If the migration is recorded but must be re-run, use
+--           `prisma migrate resolve --rolled-back 20261206000016_receipts_paidat_reporting_index`.
+--
+-- Pre-deployment verification: api/sql/20261206000016_receipts_paidat_reporting_index_precheck.sql
+-- ==============================================================
+
+-- Add `receipts_paidAt_idx` when it is not already present.
+SET @paidat_idx_present = ( SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'receipts' AND INDEX_NAME = 'receipts_paidAt_idx' );
+SET @ddl = IF(@paidat_idx_present = 0, 'ALTER TABLE `receipts` ADD INDEX `receipts_paidAt_idx` (`paidAt`)', 'SELECT 1');
+PREPARE s FROM @ddl; EXECUTE s; DEALLOCATE PREPARE s;
