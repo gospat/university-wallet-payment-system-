@@ -20,6 +20,8 @@ import webhookRoutes from './routes/webhooks';
 import reconciliationRoutes from './routes/reconciliation';
 import dashboardRoutes from './routes/dashboard';
 import reportsRoutes from './routes/reports';
+// Register the canonical async report-export worker at boot (Package C1).
+import './queues/reportExportQueue';
 import path from 'path';
 import './config/redis';
 import prisma from './config/database';

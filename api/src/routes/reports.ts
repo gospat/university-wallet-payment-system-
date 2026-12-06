@@ -15,6 +15,7 @@ import {
 import {
   dispatchReportExport,
 } from '../services/reportExport';
+import { isValidCronExpression } from '../config/queue';
 type ReportType = string;
 type ReportExportFormat = 'XLSX' | 'PDF';
 type Role = string;
@@ -942,7 +943,7 @@ const validateCronCustom = (val: any, ctx: z.RefinementCtx) => {
           path: ['cronExpression'],
           message: 'CUSTOM_CRON requires exactly 5 fields: minute hour day-of-month month day-of-week',
         });
-      } else if (!CRON_5_FIELD_REGEX.test(trimmed)) {
+      } else if (!CRON_5_FIELD_REGEX.test(trimmed) || !isValidCronExpression(trimmed)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['cronExpression'],

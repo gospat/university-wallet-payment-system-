@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import { finished } from 'node:stream/promises';
 import { MAX_EXPORT_ROWS } from '../reports/aggregates';
 import { buildFiltersSummaryString } from './pdf';
 import { neutralizeSpreadsheetFormula } from '../../utils/security';
@@ -54,11 +56,11 @@ function isDateKey(k: string): boolean {
   return /(date|at|time)$/i.test(k);
 }
 
-export async function generateXlsxReport(
+async function buildXlsxWorkbook(
   reportName: string,
   sheets: XlsxSheetConfig[],
   opts?: { reportUuid?: string; reportType?: ReportType },
-): Promise<XlsxExportResult> {
+): Promise<{ workbook: any; totalRows: number; reportUuid: string }> {
   const reportUuid = opts?.reportUuid ?? '';
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'University Payment Platform';
@@ -189,6 +191,19 @@ export async function generateXlsxReport(
     }
   }
 
+  return { workbook, totalRows, reportUuid };
+}
+
+/**
+ * In-memory generation — used ONLY for the bounded synchronous path
+ * (≤ SYNC_ROWS_THRESHOLD rows). Returns a Buffer for the HTTP response.
+ */
+export async function generateXlsxReport(
+  reportName: string,
+  sheets: XlsxSheetConfig[],
+  opts?: { reportUuid?: string; reportType?: ReportType },
+): Promise<XlsxExportResult> {
+  const { workbook, totalRows, reportUuid } = await buildXlsxWorkbook(reportName, sheets, opts);
   // Standard Workbook.writeBuffer() — no StreamBuf/pipe API issues.
   const buffer: Buffer = await workbook.xlsx.writeBuffer();
   return {
@@ -197,6 +212,34 @@ export async function generateXlsxReport(
     fileSizeBytes: buffer.length,
     reportUuid,
   };
+}
+
+/**
+ * Memory-safe streaming generation (Package C3) — used by the background
+ * report-export worker for large datasets. ExcelJS streams the OOXML ZIP
+ * straight to the destination file instead of materialising the whole workbook
+ * (and its deflate buffer) in the Node heap, so a large export no longer risks
+ * an OOM on the worker thread. The destination directory is created by
+ * `storage.ts` before this is called.
+ */
+export async function generateXlsxReportToFile(
+  reportName: string,
+  sheets: XlsxSheetConfig[],
+  destPath: string,
+  opts?: { reportUuid?: string; reportType?: ReportType },
+): Promise<{ rowCount: number; fileSizeBytes: number; reportUuid: string }> {
+  const { workbook, totalRows, reportUuid } = await buildXlsxWorkbook(reportName, sheets, opts);
+  const stream = fs.createWriteStream(destPath);
+  try {
+    await workbook.xlsx.write(stream);
+    await finished(stream);
+  } catch (err) {
+    try { stream.destroy(); } catch { /* ignore */ }
+    try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch { /* ignore */ }
+    throw err;
+  }
+  const fileSizeBytes = fs.statSync(destPath).size;
+  return { rowCount: totalRows, fileSizeBytes, reportUuid };
 }
 
 export function xlsxContentType(): {
