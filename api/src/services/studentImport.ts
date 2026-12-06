@@ -2,7 +2,7 @@
 // Bulk Upload Service — Student CSV/XLSX import (7-step workflow §9-§11)
 //
 // Steps:
-//   1. UPLOAD    : POST upload/students  → multipart file → returns { uploadId, rawRecords }
+//   1. UPLOAD    : POST upload/students  → multipart file → returns { uploadId, summary }
 //   2. PARSE     : (handled inside #1 by parseCsvOrXlsx)
 //   3. VALIDATE  : column checks, type checks, email/phone regexes → invalidRows[]
 //   4. DUP DETECT: within-file duplicates + vs-DB duplicates → duplicates[]
@@ -11,10 +11,11 @@
 //                  → runs import, returns results.
 //   7. AUDIT LOG : StudentImport batch + per-student STUDENT_CREATED/STUDENT_UPDATED.
 //
-// This service uses NO global state. All "pending import" bookkeeping is
-// stored in a single in-memory LRU map keyed by `uploadId`. For production
-// horizontal scaling this would move to a Redis Hash, but the public API
-// stays identical.
+// Staging state is NOT process-local. A parsed + validated upload is persisted
+// durably in MySQL (see services/studentUploadStageStore.ts) keyed by
+// `uploadId`, so a follow-up preview/confirm request survives an API restart
+// and can be served by ANY instance. MySQL is authoritative for workflow
+// state only — never for financial state.
 // =============================================================================
 
 import path from 'path';
@@ -31,7 +32,17 @@ import { Prisma, EmailType } from '@prisma/client';
 import { loadStudentCategoryIndex, resolveFromIndex } from './studentCategory';
 import { buildCredentialsCsv } from './studentImportRunner';
 import { enqueueStudentImport } from '../queues/studentImportQueue';
-import { csvLineSafe, assertUploadWithinBounds, MAX_UPLOAD_ROWS } from '../utils/security';
+import {
+  csvLineSafe,
+  assertStudentImportWithinBounds,
+  MAX_STUDENT_IMPORT_ROWS,
+} from '../utils/security';
+import {
+  saveStage,
+  loadStage,
+  consumeStage,
+  deleteStage,
+} from './studentUploadStageStore';
 const JSON_DB_NULL = Prisma.JsonNull;
 // -----------------------------------------------------------------------------
 // Types
@@ -65,16 +76,15 @@ export interface ValidRow {
 export interface UploadStage {
   uploadId: string;
   fileName: string;
-  filePath?: string;
   actorId: number;
   createdAt: Date;
-  rawRecords: Record<string, any>[];
+  /** Raw parsed row count (bounded by MAX_STUDENT_IMPORT_ROWS). */
+  totalRecords: number;
   validRows: ValidRow[];
   problemRows: ProblemRow[];
   withinFileDuplicates: Array<{ keys: string[]; rows: number[]; record: Record<string, any> }>;
   dbDuplicates: Array<{ row: number; keys: string[]; existingUserId?: number; record: Record<string, any> }>;
   missingColumns: string[];
-  errorCsvPath?: string;
 }
 
 export interface UploadSummary {
@@ -137,31 +147,8 @@ const REQUIRED_COLUMNS: NormalizedKey[] = [
 ];
 
 // -----------------------------------------------------------------------------
-// In-memory stage LRU. Cap = 50 pending batches, TTL = 60 min.
+// Stage persistence lives in services/studentUploadStageStore.ts (MySQL).
 // -----------------------------------------------------------------------------
-const MAX_PENDING = 50;
-const STAGE_TTL_MS = 60 * 60 * 1000;
-const _stages = new Map<string, UploadStage>();
-
-function touchStage(stage: UploadStage) {
-  stage.createdAt = new Date();
-  _stages.delete(stage.uploadId);
-  _stages.set(stage.uploadId, stage);
-  if (_stages.size > MAX_PENDING) {
-    // Drop oldest
-    const oldest = _stages.keys().next().value;
-    if (oldest) _stages.delete(oldest);
-  }
-}
-export function getStage(uploadId: string): UploadStage | undefined {
-  const s = _stages.get(uploadId);
-  if (!s) return undefined;
-  if (Date.now() - s.createdAt.getTime() > STAGE_TTL_MS) {
-    _stages.delete(uploadId);
-    return undefined;
-  }
-  return s;
-}
 
 function normalizeKey(raw: string): string {
   const k = String(raw).trim().toLowerCase().replace(/[-\s_]+/g, '');
@@ -191,9 +178,11 @@ async function parseCsvOrXlsx(filePath: string, fileName: string): Promise<Recor
         header: true,
         skipEmptyLines: true,
         worker: false,
-        // Bound memory: never materialize more than the row cap (+1 to detect
-        // an over-limit file) so a 1,000,000-row CSV cannot exhaust the process.
-        preview: MAX_UPLOAD_ROWS + 1,
+        // Bound memory: never materialize more than the student row ceiling
+        // (+1 to detect an over-limit file) so a huge CSV cannot exhaust the
+        // process. The ceiling is the tighter student-import limit, not the
+        // generic 200k workbook cap.
+        preview: MAX_STUDENT_IMPORT_ROWS + 1,
         transformHeader: (h) => h,
         complete: (result) => {
           resolve(result.data as any[]);
@@ -201,7 +190,7 @@ async function parseCsvOrXlsx(filePath: string, fileName: string): Promise<Recor
         error: (err) => reject(err),
       });
     });
-  } else if (ext === '.xlsx' || ext === '.xls') {
+  } else if (ext === '.xlsx') {
     const buf = await fs.promises.readFile(filePath);
     const wb = await XLSX.read(buf, { type: 'buffer', cellDates: true });
     // Our professional workbook ships a "Guide" sheet before the data sheet, so
@@ -218,9 +207,9 @@ async function parseCsvOrXlsx(filePath: string, fileName: string): Promise<Recor
   } else {
     throw new AppError(i18n.errors.upload.unsupportedFormat, 400);
   }
-  // Enforce the row/column ceiling before any validation/DB work begins.
+  // Enforce the student row/column ceiling before any validation/DB work begins.
   const columnCount = rows.reduce((m, r) => Math.max(m, Object.keys(r ?? {}).length), 0);
-  assertUploadWithinBounds(rows.length, columnCount);
+  assertStudentImportWithinBounds(rows.length, columnCount);
   return rows;
 }
 
@@ -471,7 +460,17 @@ async function validateRows(rawRows: Record<string, any>[]) {
   return { validRows, problemRows, withinFileDupes, dbDupes, missingHeaders, rows };
 }
 
-function writeErrorCsv(_fileName: string, stage: UploadStage): string {
+/**
+ * Deterministic on-disk location for a stage's error report. Derived purely
+ * from the uploadId so it can be re-located after a restart (or on another
+ * instance sharing the tmp volume) without persisting a filesystem path in the
+ * database. purgeExpiredStages() removes this file when the stage expires.
+ */
+function errorCsvPathFor(uploadId: string): string {
+  return path.join(process.cwd(), 'tmp', 'uploads', `${uploadId}-errors.csv`);
+}
+
+function writeErrorCsv(stage: UploadStage): string {
   const rows: unknown[][] = [['row', 'error_codes', 'error_messages', ...Object.keys(stage.problemRows[0]?.record ?? {})]];
   for (const pr of stage.problemRows) {
     rows.push([
@@ -485,10 +484,21 @@ function writeErrorCsv(_fileName: string, stage: UploadStage): string {
   // beginning with = + - @ (or a DDE() payload) are neutralized (OWASP CSV
   // injection) instead of being exported as live formulas.
   const csv = rows.map((r) => csvLineSafe(r)).join('');
-  const outDir = path.join(process.cwd(), 'tmp', 'uploads');
-  fs.mkdirSync(outDir, { recursive: true });
-  const outPath = path.join(outDir, `${stage.uploadId}-errors.csv`);
+  const outPath = errorCsvPathFor(stage.uploadId);
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, csv, 'utf-8');
+  return outPath;
+}
+
+/**
+ * Resolve the error-CSV path for a loaded stage, regenerating the file when it
+ * is missing (e.g. tmp was cleaned or the request landed on another instance).
+ * Returns null when the stage has no problem rows.
+ */
+function ensureErrorCsv(stage: UploadStage): string | null {
+  if (!stage.problemRows.length) return null;
+  const outPath = errorCsvPathFor(stage.uploadId);
+  if (!fs.existsSync(outPath)) writeErrorCsv(stage);
   return outPath;
 }
 
@@ -507,26 +517,25 @@ export class BulkStudentUploadService {
     const stage: UploadStage = {
       uploadId,
       fileName: opts.fileName,
-      filePath: opts.filePath,
       actorId: opts.actorId,
       createdAt: new Date(),
-      rawRecords: raw,
+      totalRecords: raw.length,
       validRows: validated.validRows,
       problemRows: validated.problemRows,
       withinFileDuplicates: validated.withinFileDupes,
       dbDuplicates: validated.dbDupes,
       missingColumns: validated.missingHeaders,
     };
-    if (stage.problemRows.length) {
-      stage.errorCsvPath = writeErrorCsv(opts.fileName, stage);
-    }
-    touchStage(stage);
+    // Write the (deterministic) error report, then persist the stage durably in
+    // MySQL so preview/confirm survive a restart or land on another instance.
+    const errorCsvPath = ensureErrorCsv(stage);
+    await saveStage(stage);
 
     const summary: UploadSummary = {
       uploadId,
       fileName: stage.fileName,
       createdAt: stage.createdAt.toISOString(),
-      totalRecords: raw.length,
+      totalRecords: stage.totalRecords,
       validRecords: stage.validRows.length,
       invalidRecords: stage.problemRows.length,
       missingColumns: stage.missingColumns,
@@ -539,20 +548,20 @@ export class BulkStudentUploadService {
       preview: {
         validSample: stage.validRows.slice(0, 50),
         problemSample: stage.problemRows.slice(0, 50),
-        errorPreviewPath: stage.errorCsvPath ?? null,
+        errorPreviewPath: errorCsvPath,
       },
     };
   }
 
   static async preview(uploadId: string, actorId: number) {
-    const stage = getStage(uploadId);
+    const stage = await loadStage(uploadId);
     if (!stage) throw new AppError('Upload session expired or not found. Re-upload the file.', 404);
     if (stage.actorId !== actorId) throw new AppError('You did not start this upload', 403);
     const summary: UploadSummary = {
       uploadId,
       fileName: stage.fileName,
       createdAt: stage.createdAt.toISOString(),
-      totalRecords: stage.rawRecords.length,
+      totalRecords: stage.totalRecords,
       validRecords: stage.validRows.length,
       invalidRecords: stage.problemRows.length,
       missingColumns: stage.missingColumns,
@@ -565,7 +574,7 @@ export class BulkStudentUploadService {
       problemRecords: stage.problemRows,
       dbDuplicates: stage.dbDuplicates,
       withinFileDuplicates: stage.withinFileDuplicates,
-      errorCsvPath: stage.errorCsvPath ?? null,
+      errorCsvPath: ensureErrorCsv(stage),
     };
   }
 
@@ -590,7 +599,7 @@ export class BulkStudentUploadService {
     run: { importRunId: number; uuid: string; totalRows: number; status: 'PENDING'; sendCredentialEmails: boolean };
     summary: { total: number; valid: number; invalid: number; duplicateWithinFile: number; duplicateExistingDb: number };
   }> {
-    const stage = getStage(opts.uploadId);
+    const stage = await loadStage(opts.uploadId);
     if (!stage) throw new AppError('Upload session expired or not found. Re-upload the file.', 404);
     if (stage.actorId !== opts.actorId) throw new AppError('You did not start this upload', 403);
     if (!['SKIP', 'UPDATE', 'CANCEL'].includes(opts.strategy)) {
@@ -610,7 +619,7 @@ export class BulkStudentUploadService {
         importNumber: opts.uploadId,
         uploadedById: opts.actorId,
         fileName: stage.fileName,
-        totalRecords: stage.rawRecords.length,
+        totalRecords: stage.totalRecords,
         duplicateStrategy: strategy,
         errorReport: { missingHeaders: stage.missingColumns } as any,
       },
@@ -621,9 +630,12 @@ export class BulkStudentUploadService {
       data: {
         uuid: opts.uploadId,
         fileName: stage.fileName,
-        filePath: stage.filePath ?? '',
+        // The raw upload is removed from disk right after parsing and the
+        // runner rebuilds every row from ImportRow.payload, so no source path
+        // is persisted (durable staging never stored the file path either).
+        filePath: '',
         createdById: opts.actorId,
-        totalRows: stage.rawRecords.length,
+        totalRows: stage.totalRecords,
         strategy,
       },
       select: { id: true, uuid: true, totalRows: true, status: true },
@@ -672,7 +684,12 @@ export class BulkStudentUploadService {
       await prisma.importRow.createMany({ data: rowData.slice(i, i + 500), skipDuplicates: true });
     }
 
-    await enqueueStudentImport({
+    // D2: hand the run to the queue. If the queue is unavailable in production
+    // we must NOT run the entire import inside the payment API process — that
+    // would let an admin batch compete with payment traffic. Instead the fully
+    // persisted (retryable) run + rows are preserved and a controlled 503 is
+    // returned. In the test environment enqueue is a deliberate no-op.
+    const enqueueResult = await enqueueStudentImport({
       importRunId: run.id,
       strategy,
       actorId: opts.actorId,
@@ -681,6 +698,40 @@ export class BulkStudentUploadService {
       sendCredentialEmails,
       studentImportId: importBatch.id,
     });
+
+    if (!enqueueResult.queued && process.env.NODE_ENV !== 'test') {
+      // Preserve the run (and its rows) so the admin can see it and retry.
+      // The stage is deliberately NOT consumed, so a retry re-enqueues against
+      // the same run rather than losing the upload.
+      await prisma.importRun
+        .update({ where: { id: run.id }, data: { status: 'FAILED', finishedAt: new Date() } })
+        .catch(() => { /* best-effort; a PENDING run is still retryable */ });
+      await prisma.auditLog
+        .create({
+          data: {
+            action: i18n.auditActions.studentBulkImported,
+            entityType: 'STUDENT_IMPORT',
+            entityId: String(importBatch.id),
+            userId: opts.actorId,
+            oldValue: JSON_DB_NULL,
+            newValue: {
+              importNumber: importBatch.importNumber,
+              strategy,
+              queued: false,
+              reason: 'queue-unavailable',
+              totalRows: stage.totalRecords,
+              file: stage.fileName,
+            } as Prisma.InputJsonValue,
+            ipAddress: opts.ip,
+            userAgent: opts.userAgent,
+          },
+        })
+        .catch(() => { /* audit is best-effort */ });
+      throw new AppError(
+        'The import queue is temporarily unavailable. Your upload is saved — please retry in a moment.',
+        503,
+      );
+    }
 
     await prisma.auditLog.create({
       data: {
@@ -693,7 +744,7 @@ export class BulkStudentUploadService {
           importNumber: importBatch.importNumber,
           strategy,
           queued: true,
-          totalRows: stage.rawRecords.length,
+          totalRows: stage.totalRecords,
           file: stage.fileName,
         } as Prisma.InputJsonValue,
         ipAddress: opts.ip,
@@ -701,9 +752,9 @@ export class BulkStudentUploadService {
       },
     });
 
-    // The run is now fully persisted in the DB — the in-memory stage is no
-    // longer needed.
-    _stages.delete(opts.uploadId);
+    // The run is fully persisted and enqueued. Mark the stage consumed so a
+    // replayed confirm can never start the same import twice.
+    await consumeStage(opts.uploadId);
 
     return {
       importNumber: importBatch.importNumber,
@@ -716,7 +767,7 @@ export class BulkStudentUploadService {
         sendCredentialEmails,
       },
       summary: {
-        total: stage.rawRecords.length,
+        total: stage.totalRecords,
         valid: stage.validRows.length,
         invalid: stage.problemRows.length,
         duplicateWithinFile: stage.withinFileDuplicates.length,
@@ -861,7 +912,7 @@ export class BulkStudentUploadService {
     userAgent?: string;
     sendCredentialEmails?: boolean;
   }) {
-    const stage = getStage(opts.uploadId);
+    const stage = await loadStage(opts.uploadId);
     if (!stage) throw new AppError('Upload session expired or not found. Re-upload the file.', 404);
     if (stage.actorId !== opts.actorId) throw new AppError('You did not start this upload', 403);
     if (!['SKIP', 'UPDATE', 'CANCEL'].includes(opts.strategy)) {
@@ -869,11 +920,11 @@ export class BulkStudentUploadService {
     }
 
     if (opts.strategy === 'CANCEL') {
-      _stages.delete(opts.uploadId);
+      await deleteStage(opts.uploadId);
       return {
         cancelled: true,
         strategy: 'CANCEL',
-        summary: { cancelledRecords: stage.rawRecords.length },
+        summary: { cancelledRecords: stage.totalRecords },
       };
     }
 

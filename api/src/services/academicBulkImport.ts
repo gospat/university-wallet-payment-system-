@@ -25,7 +25,7 @@ export interface BulkResult {
   createdItems: Array<{ id: number; code: string; name: string }>;
 }
 
-const ALLOWED_EXT = new Set(['.csv', '.xlsx', '.xls']);
+const ALLOWED_EXT = new Set(['.csv', '.xlsx']);
 const UTF8_BOM = '\uFEFF';
 
 function normalizeKey(raw: string): string {
@@ -87,7 +87,7 @@ function parseIsActive(v: any): boolean {
 
 export async function parseCsvOrXlsx(filePath: string, fileName: string): Promise<Record<string, any>[]> {
   const ext = path.extname(fileName).toLowerCase();
-  if (!ALLOWED_EXT.has(ext)) throw new AppError('Unsupported file format. Please upload CSV, XLSX, or XLS.', 400);
+  if (!ALLOWED_EXT.has(ext)) throw new AppError('Unsupported file format. Please upload CSV or XLSX.', 400);
 
   let rows: Record<string, any>[];
   if (ext === '.csv') {
@@ -107,7 +107,7 @@ export async function parseCsvOrXlsx(filePath: string, fileName: string): Promis
         error: (err) => reject(err),
       });
     });
-  } else if (ext === '.xlsx' || ext === '.xls') {
+  } else if (ext === '.xlsx') {
     const buf = await fs.promises.readFile(filePath);
     const wb = await XLSX.read(buf, { type: 'buffer', cellDates: true });
     const sheetName = wb.SheetNames[0];
@@ -115,7 +115,7 @@ export async function parseCsvOrXlsx(filePath: string, fileName: string): Promis
     const rawRows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: true }) as any[];
     rows = rawRows.map(normalizeRow);
   } else {
-    throw new AppError('Unsupported file format. Please upload CSV, XLSX, or XLS.', 400);
+    throw new AppError('Unsupported file format. Please upload CSV or XLSX.', 400);
   }
 
   const columnCount = rows.reduce((m, r) => Math.max(m, Object.keys(r ?? {}).length), 0);

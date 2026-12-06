@@ -1076,7 +1076,7 @@ const UploadWizard: React.FC<{ role: 'ADMIN' | 'BURSARY'; }> = ({ role }) => {
                   <li>Leave <span className="font-mono">collegeCode / departmentCode / programmeCode</span> EMPTY for a GLOBAL fee (every student sees it).</li>
                   <li>Scope by College first if you need a Dept/Programme scoped fee (Dept lives under College; Programme lives under Dept).</li>
                   <li>Match fee categories by <span className="font-mono">categoryCode</span> (TUITION, ACCEPTANCE, LIBRARY, OTHER…) from the Categories tab.</li>
-                  <li>Accepted formats: UTF-8 CSV (.csv) or Excel (.xlsx, .xls). Amounts accept up to 2 decimal places, NGN only.</li>
+                  <li>Accepted formats: UTF-8 CSV (.csv) or Excel (.xlsx). Amounts accept up to 2 decimal places, NGN only.</li>
                 </ul>
               </div>
               <div className="shrink-0 flex flex-wrap gap-2">
@@ -1104,7 +1104,7 @@ const UploadWizard: React.FC<{ role: 'ADMIN' | 'BURSARY'; }> = ({ role }) => {
             </div>
           </div>
           <div>
-            <input ref={inputRef} type="file" className="hidden" accept=".csv,.xlsx,.xls" onChange={(e) => { const f = e.target.files?.[0]; if (f) onPickFile(f); }} disabled={!canImport || loading} />
+            <input ref={inputRef} type="file" className="hidden" accept=".csv,.xlsx" onChange={(e) => { const f = e.target.files?.[0]; if (f) onPickFile(f); }} disabled={!canImport || loading} />
             <button type="button" disabled={!canImport || loading} onClick={() => inputRef.current?.click()} className="w-full border-2 border-dashed border-gray-300 hover:border-blue-400 rounded-xl py-10 text-sm text-gray-600 disabled:opacity-60">
               <div className="font-semibold">{t.dropzone}</div>
               <div className="text-xs text-gray-500 mt-2 max-w-2xl mx-auto">{t.sizeLimit}</div>

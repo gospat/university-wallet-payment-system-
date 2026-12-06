@@ -6,9 +6,11 @@
 //   * a dedicated worker Redis connection + Worker
 //   * a graceful shutdown hook wired into server.ts
 //
-// If Redis is unavailable the enqueue silently falls back to running the
-// engine INLINE (still DB-progress-tracked) so an admin import never fails
-// just because the queue is down.
+// If Redis is unavailable, the enqueue does NOT run the engine inline. Running
+// an unbounded admin import inside the payment API process would let batch work
+// compete with payment traffic (D2). Instead the enqueue reports `queued:false`
+// and the caller preserves the fully persisted, retryable run and returns a
+// controlled response.
 // =============================================================================
 
 import { Queue, Worker } from 'bullmq';
@@ -87,19 +89,14 @@ export async function enqueueStudentImport(
       });
       return { jobId: String(data.importRunId), queued: true };
     }
+    try { console.warn('[studentImportQueue] queue unavailable — reporting retryable (no inline fallback)'); } catch { /* mute */ }
   } catch (err) {
-    try { console.warn('[studentImportQueue] enqueue failed, falling back inline:', (err as Error)?.message?.slice(0, 120)); } catch { /* mute */ }
+    try { console.warn('[studentImportQueue] enqueue failed:', (err as Error)?.message?.slice(0, 120)); } catch { /* mute */ }
   }
 
-  // Queue unavailable (or add() threw). NEVER crash the HTTP request — run the
-  // engine inline on the next tick. The run is still fully persisted and
-  // progress-tracked in the DB, so the admin UI keeps working while Redis is
-  // down.
-  setImmediate(() => {
-    runStudentImport({ ...data, onProgress: undefined }).catch((e) => {
-      try { console.warn('[studentImportQueue] inline fallback import failed:', (e as Error)?.message?.slice(0, 200)); } catch { /* mute */ }
-    });
-  });
+  // D2: NO inline fallback. The caller preserves the fully persisted run + rows
+  // and returns a controlled, retryable response instead of running the whole
+  // import inside the payment API process.
   return { jobId: null, queued: false };
 }
 

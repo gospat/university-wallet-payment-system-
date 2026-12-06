@@ -13,11 +13,22 @@
 --   invariant authoritative at the database level so that concurrent
 --   verifications cannot both create a receipt for the same transaction.
 --
--- Change
---   1. DROP the legacy NON-UNIQUE index `receipts_transactionId_idx` (when it
---      still exists) -- it is fully superseded by the new unique index.
---   2. ADD UNIQUE INDEX `receipts_transactionId_key` (`transactionId`) (when no
+-- Change (ORDER MATTERS -- see "Why ADD before DROP" below)
+--   1. ADD UNIQUE INDEX `receipts_transactionId_key` (`transactionId`) (when no
 --      single-column unique index on `transactionId` already exists).
+--   2. DROP the legacy NON-UNIQUE index `receipts_transactionId_idx` (when it
+--      still exists) -- it is fully superseded by the new unique index.
+--
+-- Why ADD before DROP
+--   `receipts_transactionId_fkey` (transactionId -> transactions.id) requires a
+--   backing index on `transactionId`. InnoDB binds the FK to an existing index
+--   and REFUSES to drop that index while it is the FK's only candidate, failing
+--   with ERROR 1553 "Cannot drop index ... needed in a foreign key constraint".
+--   The unique index must therefore be created FIRST so that a valid backing
+--   index always exists when the legacy index is dropped. The end state is
+--   identical either way, only the statement order changes. Verified on an
+--   isolated database -- the previous DROP-before-ADD order fails with 1553, the
+--   ADD-before-DROP order succeeds.
 --
 -- Safety
 --   * Additive intent: no column added, dropped, renamed or retyped, and no row
@@ -40,9 +51,6 @@
 --     (MySQL rejects it in the prepared-statement protocol, ERROR 1295).
 --
 -- Expected MySQL / InnoDB DDL implications (production, MySQL 8, InnoDB)
---   * DROP INDEX `receipts_transactionId_idx`:
---       ALGORITHM=INPLACE, LOCK=NONE -- metadata-only for a secondary index,
---       no table rebuild, typically sub-second, concurrent reads/writes allowed.
 --   * ADD UNIQUE INDEX `receipts_transactionId_key`:
 --       ALGORITHM=INPLACE, LOCK=NONE -- online DDL, the index is built while
 --       concurrent DML is permitted. InnoDB still validates the uniqueness of
@@ -50,6 +58,10 @@
 --       Duration scales with the number of rows in `receipts`, not row width.
 --       innodb_online_alter_log_max_size applies, so deploy in a low-traffic
 --       window and confirm the row count first.
+--   * DROP INDEX `receipts_transactionId_idx`:
+--       ALGORITHM=INPLACE, LOCK=NONE -- metadata-only for a secondary index,
+--       no table rebuild, typically sub-second, concurrent reads/writes allowed.
+--       Run only AFTER the unique index above exists (see "Why ADD before DROP").
 --   * No explicit ALGORITHM=/LOCK= clause is specified, so the server may fall
 --     back to a copy algorithm on older or edge configurations. Verify with the
 --     pre-deployment plan below before applying to production.
@@ -75,25 +87,10 @@
 -- ==============================================================
 
 -- ------------------------------------------------------------------
--- 1. Drop the legacy non-unique `receipts_transactionId_idx` when present.
--- ------------------------------------------------------------------
-SET @legacy_idx_present = (
-    SELECT COUNT(*)
-    FROM information_schema.STATISTICS
-    WHERE TABLE_SCHEMA = DATABASE()
-      AND TABLE_NAME = 'receipts'
-      AND INDEX_NAME = 'receipts_transactionId_idx'
-);
-SET @ddl = IF(@legacy_idx_present > 0,
-    'ALTER TABLE `receipts` DROP INDEX `receipts_transactionId_idx`',
-    'SELECT 1');
-PREPARE s FROM @ddl;
-EXECUTE s;
-DEALLOCATE PREPARE s;
-
--- ------------------------------------------------------------------
--- 2. Add UNIQUE `receipts_transactionId_key` when no single-column unique
---    index on `transactionId` already exists.
+-- 1. Add UNIQUE `receipts_transactionId_key` when no single-column unique
+--    index on `transactionId` already exists. MUST run before the DROP in
+--    step 2 so the foreign key `receipts_transactionId_fkey` always has a
+--    valid backing index (otherwise ERROR 1553).
 -- ------------------------------------------------------------------
 SET @txn_unique_present = (
     SELECT COUNT(*)
@@ -110,6 +107,24 @@ SET @txn_unique_present = (
 );
 SET @ddl = IF(@txn_unique_present = 0,
     'ALTER TABLE `receipts` ADD UNIQUE INDEX `receipts_transactionId_key` (`transactionId`)',
+    'SELECT 1');
+PREPARE s FROM @ddl;
+EXECUTE s;
+DEALLOCATE PREPARE s;
+
+-- ------------------------------------------------------------------
+-- 2. Drop the legacy non-unique `receipts_transactionId_idx` when present.
+--    Runs AFTER step 1, so `receipts_transactionId_key` now backs the FK.
+-- ------------------------------------------------------------------
+SET @legacy_idx_present = (
+    SELECT COUNT(*)
+    FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'receipts'
+      AND INDEX_NAME = 'receipts_transactionId_idx'
+);
+SET @ddl = IF(@legacy_idx_present > 0,
+    'ALTER TABLE `receipts` DROP INDEX `receipts_transactionId_idx`',
     'SELECT 1');
 PREPARE s FROM @ddl;
 EXECUTE s;
