@@ -1,3 +1,25 @@
+/*
+ * =============================================================================
+ * ⚠️  LEGACY / NOT THE PRODUCTION PROCESS MODEL — DO NOT USE FOR PRODUCTION
+ * =============================================================================
+ * Production for the Bells Payment Portal API is managed by systemd:
+ *
+ *     Unit:     bells-payment-api.service
+ *     Status:   systemctl status bells-payment-api
+ *     Logs:     journalctl -u bells-payment-api
+ *     Restart:  sudo systemctl restart bells-payment-api
+ *
+ * PM2 (this file) is retained ONLY for historical reference. `deploy.sh` no
+ * longer references PM2 and will not start or reload a PM2 process. Do not
+ * `pm2 start`/`pm2 reload` this file against production — doing so would run a
+ * second, unmanaged copy of the API that competes for DB/Redis and is invisible
+ * to systemd-based health checks and monitoring.
+ *
+ * Kept in-tree deliberately (not deleted) so the legacy deployment history is
+ * traceable. If you believe PM2 is still authoritative in some environment,
+ * stop and confirm before using this file.
+ * =============================================================================
+ */
 module.exports = {
   apps: [
     {
