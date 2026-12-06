@@ -684,51 +684,54 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
   // =========================================================================
   describe('TR-23 Receipt PDF + cross-platform Chromium discovery', () => {
     let receiptSrc: string | null = null;
+    let launcherSrc: string | null = null;
     let fs: typeof import('fs') | null = null;
     let path: typeof import('path') | null = null;
     beforeAll(() => {
       fs = require('fs');
       path = require('path');
       receiptSrc = fs!.readFileSync(path!.join(__dirname, '..', 'services', 'receipt.ts'), 'utf8');
+      // Package B1: the Chromium launch pipeline now lives in ONE shared module.
+      launcherSrc = fs!.readFileSync(path!.join(__dirname, '..', 'services', 'pdfLauncher.ts'), 'utf8');
     });
 
     it('TR-23.1 PUPPETEER_EXECUTABLE_PATH env override takes absolute precedence over filesystem autodiscovery', () => {
-      expect(receiptSrc).toMatch(/PUPPETEER_EXECUTABLE_PATH/);
-      expect(receiptSrc).toMatch(/process\.env\.PUPPETEER_EXECUTABLE_PATH/);
-      expect(receiptSrc).toMatch(/envOverride.*trim\(\)/);
-      expect(receiptSrc).toMatch(/snap\/bin\/chromium/);
-      expect(receiptSrc).toMatch(/chromium-browser/);
-      expect(receiptSrc).toMatch(/\/opt\/google\/chrome\/google-chrome/);
-      expect(receiptSrc).toMatch(/\/usr\/bin\/google-chrome-stable/);
+      expect(launcherSrc).toMatch(/PUPPETEER_EXECUTABLE_PATH/);
+      expect(launcherSrc).toMatch(/process\.env\.PUPPETEER_EXECUTABLE_PATH/);
+      expect(launcherSrc).toMatch(/envOverride.*trim\(\)/);
+      expect(launcherSrc).toMatch(/snap\/bin\/chromium/);
+      expect(launcherSrc).toMatch(/chromium-browser/);
+      expect(launcherSrc).toMatch(/\/opt\/google\/chrome\/google-chrome/);
+      expect(launcherSrc).toMatch(/\/usr\/bin\/google-chrome-stable/);
     });
 
     it('TR-23.2 /snap/bin/chromium present in linuxCandidates — works with current snap Chromium 155 on Ubuntu 24.04', () => {
       // Production ops confirmed: `sudo snap install chromium` → /snap/bin/chromium Chromium 155.0.8059.39
       // launch with {headless: true, args: ['--disable-dev-shm-usage']} → SUCCESS + PDF %PDF- OK.
-      expect(receiptSrc).toMatch(/'\/snap\/bin\/chromium'/);
+      expect(launcherSrc).toMatch(/'\/snap\/bin\/chromium'/);
     });
 
-    it('TR-23.3 Receipt Puppeteer launch args MUST NOT contain --no-sandbox', () => {
+    it('TR-23.3 Receive Puppeteer launch args MUST NOT contain --no-sandbox', () => {
       // PRODUCTION SECURITY REQUIREMENT (explicit user instruction):
       // DO NOT use --no-sandbox. DO NOT use --disable-setuid-sandbox.
       // No fallback branch that silently adds reduced-sandbox args on launch failure.
-      const launchCfg = receiptSrc!.slice(receiptSrc!.indexOf('const chromeArgs ='), receiptSrc!.indexOf('browser = await puppeteer.launch(launchOpts);') + 120);
+      const launchCfg = launcherSrc!.slice(launcherSrc!.indexOf('const chromeArgs ='), launcherSrc!.indexOf('browser = await puppeteer.launch(launchOpts);') + 120);
       expect(launchCfg).not.toMatch(/--no-sandbox/);
-      expect(receiptSrc!).not.toMatch(/fallbackArgs/);
-      expect(receiptSrc!).not.toMatch(/_sandboxMode/);
-      expect(receiptSrc!).not.toMatch(/_sandboxWarned/);
-      expect(receiptSrc!).not.toMatch(/_isSandboxRootError/);
+      expect(launcherSrc!).not.toMatch(/fallbackArgs/);
+      expect(launcherSrc!).not.toMatch(/_sandboxMode/);
+      expect(launcherSrc!).not.toMatch(/_sandboxWarned/);
+      expect(launcherSrc!).not.toMatch(/_isSandboxRootError/);
     });
 
     it('TR-23.4 Receipt Puppeteer launch args MUST NOT contain --disable-setuid-sandbox', () => {
       // The file may contain this token in comments/logs (e.g., "never add X").
       // So extract ONLY the real args construction: any const chromeArgs = [...] or similar
       // array literal that contains --disable-dev-shm-usage AND the actual launch call.
-      const argsBuildMatch = receiptSrc!.match(/(?:const|let)\s+chromeArgs\s*=\s*\[[\s\S]*?--disable-dev-shm-usage[\s\S]*?\]/);
+      const argsBuildMatch = launcherSrc!.match(/(?:const|let)\s+chromeArgs\s*=\s*\[[\s\S]*?--disable-dev-shm-usage[\s\S]*?\]/);
       expect(argsBuildMatch).not.toBeNull();
       expect(argsBuildMatch![0]).not.toContain('--disable-setuid-sandbox');
       // Also inline args: [...] usage anywhere near puppeteer.launch options
-      const inlineArgsMatch = receiptSrc!.match(/args\s*:\s*\[[\s\S]*?--disable-dev-shm-usage[\s\S]*?\]/);
+      const inlineArgsMatch = launcherSrc!.match(/args\s*:\s*\[[\s\S]*?--disable-dev-shm-usage[\s\S]*?\]/);
       if (inlineArgsMatch) {
         expect(inlineArgsMatch[0]).not.toContain('--disable-setuid-sandbox');
       }
@@ -737,15 +740,22 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
     it('TR-23.5 --disable-dev-shm-usage retained (container /dev/shm 64MB too small)', () => {
       // User confirmed: "Keep --disable-dev-shm-usage if needed".
       // This flag does NOT weaken user-namespace sandbox; only tweaks shared-memory path.
-      expect(receiptSrc!).toMatch(/--disable-dev-shm-usage/);
+      expect(launcherSrc!).toMatch(/--disable-dev-shm-usage/);
     });
 
     it('TR-23.6 Single puppeteer.launch call only — no reduced-sandbox fallback branch', () => {
       // Count both the launch call AND the Awaited<ReturnType<typeof puppeteer.launch>> type declaration (not a call).
-      const realLaunchCalls = receiptSrc!.match(/await\s+puppeteer\.launch\s*\(/g);
+      // Package B1: the ONE launch call now lives in the shared launcher.
+      const realLaunchCalls = launcherSrc!.match(/await\s+puppeteer\.launch\s*\(/g);
       expect(realLaunchCalls).toHaveLength(1);
-      // Also guard: a second launch-call pattern anywhere in the file is forbidden.
-      const fallbackTokens = receiptSrc!.match(/fallback.*launch|launchFallback|fallbackArgs/gi);
+      // Neither caller may construct its own launch call.
+      expect(receiptSrc!).not.toMatch(/await\s+puppeteer\.launch\s*\(/);
+      const fsMod: typeof import('fs') = require('fs');
+      const pathMod: typeof import('path') = require('path');
+      const reportPdfSrc = fsMod.readFileSync(pathMod.join(__dirname, '..', 'services', 'reportExport', 'pdf.ts'), 'utf8');
+      expect(reportPdfSrc).not.toMatch(/await\s+puppeteer\.launch\s*\(/);
+      // Also guard: a second launch-call pattern anywhere in the launcher is forbidden.
+      const fallbackTokens = launcherSrc!.match(/fallback.*launch|launchFallback|fallbackArgs/gi);
       expect(fallbackTokens).toBeNull();
     });
 
@@ -2324,13 +2334,19 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
       const fs: typeof import('fs') = require('fs');
       const path: typeof import('path') = require('path');
       const receiptSrc = fs.readFileSync(path.join(__dirname, '..', 'services', 'receipt.ts'), 'utf8');
-      // render() call + puppeteer PDF signature require present in any PDF test or render() body.
+      // Package B1: Chromium launch config lives in the shared hardened launcher.
+      const launcherSrc = fs.readFileSync(path.join(__dirname, '..', 'services', 'pdfLauncher.ts'), 'utf8');
+      // render() call + puppeteer PDF signature remain present in receipt.ts.
       expect(receiptSrc).toMatch(/pdf\(\s*\{/);
-      // Puppeteer executablePath MUST still be explicitly set (production sandbox rule).
-      expect(receiptSrc).toMatch(/executablePath/);
+      // Receipt rendering MUST delegate to the shared launcher (never its own
+      // puppeteer.launch) — this is what guarantees the sandbox stays enabled.
+      expect(receiptSrc).toMatch(/launchHardenedBrowser/);
+      // Puppeteer executablePath MUST still be explicitly set (production sandbox rule)
+      // — now validated (X_OK) inside the shared launcher.
+      expect(launcherSrc).toMatch(/executablePath/);
       // Extract ONLY the chromeArgs array literal items (not comments). The actual
       // chromeArgs = [ ... ]; array must not contain disabled-sandbox reduction flags.
-      const argsMatch = receiptSrc.match(/const\s+chromeArgs\s*=\s*\[([\s\S]*?)\];/);
+      const argsMatch = launcherSrc.match(/const\s+chromeArgs\s*=\s*\[([\s\S]*?)\];/);
       expect(argsMatch).toBeTruthy();
       const argsBody = argsMatch?.[1] ?? '';
       expect(argsBody).not.toMatch(/['"]--no-sandbox['"]/);

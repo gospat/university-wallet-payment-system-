@@ -39,6 +39,9 @@ import {
   releaseInvoiceOperationLockByToken,
   releaseInvoiceOperationLock,
 } from '../utils/invoiceLock';
+// Centralized secret-redaction policy (Package B2) — one source of truth shared
+// with the global error handler and every other log/diagnostic surface.
+import { SECRET_PATTERNS } from '../utils/redact';
 
 type ReqLike = any;
 
@@ -240,19 +243,6 @@ type SafeDiagnostic = {
   safeCode: string | null;
   sanitizedMessage: string;
 };
-
-const SECRET_PATTERNS = [
-  /sk[_-][A-Za-z0-9_-]{8,}/gi,
-  /pk[_-][A-Za-z0-9_-]{8,}/gi,
-  /Bearer\s+[A-Za-z0-9_\-.]{8,}/gi,
-  /Basic\s+[A-Za-z0-9+/=]{8,}/gi,
-  /Authorization:?\s*[^\s,;]{4,}/gi,
-  /(password|secret|token|apikey|api[_-]?key|webhook[_-]?secret|jwt[_-]?secret)\s*[:=]\s*[^\s,;&]{4,}/gi,
-  /(alatpay|paystack)\s*(secret|key|private)\s*[:=]\s*[A-Za-z0-9]{8,}/gi,
-  /[A-Za-z0-9]{32,}/g,
-  /https?:\/\/[^\s"'<>]*(token|key|secret|auth|password|access_token|signature)=[^\s"'<>]+/gi,
-  /cookie:?\s*[^\n]{8,}/gi,
-];
 
 const NETWORK_CODE_ALLOWLIST = new Set<string>([
   'ECONNRESET', 'ECONNREFUSED', 'ECONNABORTED',

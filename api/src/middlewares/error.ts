@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { AppError } from '../utils/AppError';
+import { redactErrorForLog } from '../utils/redact';
 
 export const globalErrorHandler = (
   err: AppError | any,
@@ -37,8 +38,9 @@ export const globalErrorHandler = (
       stack: err.stack,
     });
   } else {
-    // Production — NEVER expose stack, SQL, Prisma internals, env, secrets, paths
-    console.error('ERROR 💥', err);
+    // Production — NEVER expose stack, SQL, Prisma internals, env, secrets, paths.
+    // Log through the centralized redactor so no secret material reaches journald.
+    console.error('ERROR 💥', redactErrorForLog(err));
     if (err.isOperational) {
       sendJson({
         status: err.status,

@@ -34,6 +34,7 @@ import type { ReportColumnsCatalogKey, Column } from './catalog';
 import { EXPORT_COLUMN_CATALOG } from './catalog';
 import { AppError } from '../../utils/AppError';
 import { v4 as uuidv4 } from 'uuid';
+import { redactForLog } from '../../utils/redact';
 
 const prismaAny = prisma as any;
 
@@ -72,7 +73,8 @@ export type ExportResult = SyncExportResult | QueuedExportResult;
 // ----------------------------------------------------------------------------
 function auditWarn(step: string, err: unknown, reportUuid: string) {
   try {
-    const msg = String((err as any)?.message ?? err ?? 'unknown').slice(0, 220);
+    // Redacted (Package B2): stored/logged export errors must never leak secrets.
+    const msg = redactForLog((err as any)?.message ?? err ?? 'unknown', 220);
     // eslint-disable-next-line no-console
     console.warn(`[reportExport:audit:${step}] uuid=${reportUuid} err=${msg}`);
   } catch { /* noop */ }
@@ -348,7 +350,7 @@ export async function dispatchReportExport(ctx: ExportRequestCtx): Promise<Expor
     if (auditWasCreated) {
       await safeUpdateAuditStatus(reportUuid, {
         status: 'FAILED' as ReportExportStatus,
-        errorMessage: `fetchReportDataForExport failed: ${String(fetchErr?.message ?? fetchErr).slice(0, 1800)}`,
+        errorMessage: `fetchReportDataForExport failed: ${redactForLog(fetchErr?.message ?? fetchErr, 1000)}`,
       });
     }
     throw fetchErr;
@@ -473,7 +475,7 @@ export async function dispatchReportExport(ctx: ExportRequestCtx): Promise<Expor
     if (auditWasCreated) {
       await safeUpdateAuditStatus(reportUuid, {
         status: 'FAILED' as ReportExportStatus,
-        errorMessage: `generate${ctx.format} failed: ${String(genErr?.message ?? genErr).slice(0, 1800)}`,
+        errorMessage: `generate${ctx.format} failed: ${redactForLog(genErr?.message ?? genErr, 1000)}`,
       });
     }
     throw genErr;
