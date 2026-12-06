@@ -65,6 +65,96 @@ export function assertNoProhibitedChromiumArgs(args: readonly string[]): void {
   }
 }
 
+// -----------------------------------------------------------------------------
+// Package J — bounded PDF/render capacity.
+//
+// Chromium is expensive (CPU + RAM). Without a cap, N concurrent receipt/report
+// PDF requests would spawn N browsers and a burst could exhaust the host. This
+// process-local semaphore bounds (a) the number of CONCURRENT browser launches
+// and (b) the number of QUEUED waiters, and FAILS CLOSED with a clean HTTP 503
+// when the queue is saturated or the wait times out. It never mutates financial
+// state: receipt CREATION and receipt PDF RENDERING are separate concerns, so a
+// saturated PDF tier degrades PDF download only.
+//
+// SCOPE: process-local (per API worker). Total concurrent browsers across the
+// fleet = PDF_MAX_CONCURRENT x workerCount — size PDF_MAX_CONCURRENT with that
+// in mind (see PRODUCTION_GOVERNANCE.md, "PDF capacity").
+// -----------------------------------------------------------------------------
+function envPositiveInt(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw == null || raw.trim() === '') return fallback;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+/**
+ * Finite concurrency gate. `acquire()` resolves with an idempotent release
+ * function; it rejects with a 503 AppError immediately when the queue is full,
+ * or after `acquireTimeoutMs` when no slot frees up. Active + queued counts are
+ * strictly bounded (maxConcurrent + maxQueue), so memory cannot grow unbounded.
+ */
+export class BoundedSemaphore {
+  private active = 0;
+  private readonly waiters: Array<() => void> = [];
+  constructor(
+    readonly maxConcurrent: number,
+    readonly maxQueue: number,
+    readonly acquireTimeoutMs: number,
+  ) {}
+
+  get inFlight(): number { return this.active; }
+  get queued(): number { return this.waiters.length; }
+
+  async acquire(): Promise<() => void> {
+    if (this.active < this.maxConcurrent) {
+      this.active += 1;
+      return this.makeReleaser();
+    }
+    if (this.waiters.length >= this.maxQueue) {
+      throw new AppError(
+        'PDF rendering capacity reached — too many requests in progress. Please retry in a moment.',
+        503,
+      );
+    }
+    await new Promise<void>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout>;
+      const waiter = () => {
+        clearTimeout(timer);
+        this.active += 1;
+        resolve();
+      };
+      timer = setTimeout(() => {
+        const i = this.waiters.indexOf(waiter);
+        if (i !== -1) this.waiters.splice(i, 1);
+        reject(new AppError('PDF rendering is busy — timed out waiting for a free slot. Please retry shortly.', 503));
+      }, this.acquireTimeoutMs);
+      // Do not hold the event loop open solely for a queued render.
+      if (typeof (timer as any).unref === 'function') (timer as any).unref();
+      this.waiters.push(waiter);
+    });
+    return this.makeReleaser();
+  }
+
+  private makeReleaser(): () => void {
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      // Always free the slot first; a handed-off waiter immediately re-takes it,
+      // so `active` is never over/under counted.
+      this.active = Math.max(0, this.active - 1);
+      const next = this.waiters.shift();
+      if (next) next();
+    };
+  }
+}
+
+export const pdfRenderLimiter = new BoundedSemaphore(
+  envPositiveInt('PDF_MAX_CONCURRENT', 4),
+  envPositiveInt('PDF_MAX_QUEUE', 50),
+  envPositiveInt('PDF_ACQUIRE_TIMEOUT_MS', 30_000),
+);
+
 function ensureSandboxHomeRedirected() {
   if (_sandboxHomeRedirected) return;
   try {
@@ -287,11 +377,22 @@ export async function launchHardenedBrowser(): Promise<HardenedBrowser> {
   ensureSandboxHomeRedirected();
   const executablePath = resolveChromiumExecutable();
   const puppeteer = await loadPuppeteer();
+  // Package J — take a bounded render slot BEFORE spawning Chromium so a request
+  // burst can never create unbounded browsers. Fails closed with HTTP 503.
+  const releaseSlot = await pdfRenderLimiter.acquire();
   const userDataDir = `/tmp/uni-pdf-${process.pid}-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
-  fs.mkdirSync(userDataDir, { recursive: true });
-  fs.mkdirSync('/tmp/uni-wallet-crashpad', { recursive: true });
+  try {
+    fs.mkdirSync(userDataDir, { recursive: true });
+    fs.mkdirSync('/tmp/uni-wallet-crashpad', { recursive: true });
+  } catch (err) {
+    releaseSlot();
+    throw err;
+  }
+  let slotReleased = false;
   const cleanup = () => {
     try { fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 3 }); } catch (_) { /* ignore */ }
+    // Release the render slot exactly once, on BOTH the success and failure paths.
+    if (!slotReleased) { slotReleased = true; releaseSlot(); }
   };
 
   // IMPORTANT: Chromium user-namespace sandbox MUST remain enabled.
