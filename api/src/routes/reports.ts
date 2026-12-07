@@ -1003,9 +1003,9 @@ router.post('/scheduled',
     });
     // Best-effort: schedule BullMQ recurring job
     try {
-      const { scheduleRecurring } = await import('../config/queue');
+      const { scheduleRecurring, makeScheduledReportJobId } = await import('../config/queue');
       if (typeof scheduleRecurring === 'function') {
-        await scheduleRecurring(`scheduled-report:${created.id}`, created.frequency, created.cronExpression || undefined, {
+        await scheduleRecurring(makeScheduledReportJobId(created.id), created.frequency, created.cronExpression || undefined, {
           scheduledReportId: created.id,
         });
       }
@@ -1039,11 +1039,11 @@ router.patch('/scheduled/:id',
     }
     const updated = await prismaAny.scheduledReport.update({ where: { id }, data: patchData });
     try {
-      const { scheduleRecurring } = await import('../config/queue');
+      const { scheduleRecurring, makeScheduledReportJobId } = await import('../config/queue');
       if (typeof scheduleRecurring === 'function') {
         if (updated.isActive) {
           await scheduleRecurring(
-            `scheduled-report:${updated.id}`,
+            makeScheduledReportJobId(updated.id),
             updated.frequency,
             updated.cronExpression || undefined,
             { scheduledReportId: updated.id },

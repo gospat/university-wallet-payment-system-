@@ -4,7 +4,8 @@ import { createBullmqProducerConnection, createBullmqWorkerConnection } from '..
 import prisma from '../config/database';
 import { dispatchReportExport, SyncExportResult } from '../services/reportExport';
 import { dispatchEmail } from './emailQueue';
-import { computeNextRunAt } from '../config/queue';
+import { computeNextRunAt, makeScheduledReportJobId } from '../config/queue';
+import { redactForLog } from '../utils/redact';
 import { buildFiltersSummaryString } from '../services/reportExport/pdf';
 import type {
   ScheduledReport, ReportType, ReportExportFormat, User,
@@ -218,7 +219,7 @@ async function sendReportEmails(params: {
       });
     } catch (emailErr: any) {
       try {
-        console.warn('[reportsScheduler] single-recipient email failed for scheduledReportId=', scheduledReportId, 'to=', to, ':', (emailErr as Error)?.message?.slice(0, 120));
+        console.warn('[reportsScheduler] single-recipient email failed for scheduledReportId=', scheduledReportId, 'to=', to, ':', redactForLog((emailErr as Error)?.message ?? emailErr, 120));
       } catch { /* swallow */ }
     }
   }
@@ -424,7 +425,7 @@ export async function processScheduledJob(scheduledReportId: number): Promise<vo
   }
   const res = await runScheduledReport(scheduledReportId);
   if (!res.ok && process.env.NODE_ENV !== 'test') {
-    try { console.warn('[reportsScheduler] scheduled job failed id=', scheduledReportId, ':', res.error?.slice(0, 120)); } catch { /* swallow */ }
+    try { console.warn('[reportsScheduler] scheduled job failed id=', scheduledReportId, ':', redactForLog(res.error, 120)); } catch { /* swallow */ }
   }
 }
 
@@ -453,7 +454,7 @@ function createSchedulerWorker(): Worker | null {
       attempts: 1,
     } as any);
     worker.on('failed', (job, err) => {
-      try { console.error('[reportsScheduler] worker failed jobId=', job?.id, ':', err?.message?.slice(0, 120) ?? String(err).slice(0, 120)); } catch { /* swallow */ }
+      try { console.error('[reportsScheduler] worker failed jobId=', job?.id, ':', redactForLog((err as Error)?.message ?? err, 120)); } catch { /* swallow */ }
     });
     _reportsSchedulerWorker = worker;
     return worker;
@@ -462,8 +463,32 @@ function createSchedulerWorker(): Worker | null {
   }
 }
 
-let _workerRef = createSchedulerWorker();
-void _workerRef;
+/**
+ * Explicit production bootstrap. MUST be called from server.ts at boot.
+ *
+ * Previously the worker was created only at MODULE IMPORT time and this module
+ * was never imported by the production boot path, so the scheduled-report
+ * consumer NEVER STARTED in production — scheduled reports silently did not
+ * run until the first HTTP request (which still did not start it). This
+ * function is idempotent and safe to call once from server.ts bootstrap().
+ *
+ * Returns the Worker (or null when workers are disabled, e.g. under Jest or
+ * QUEUE_DISABLE_WORKERS=true).
+ */
+let _schedulerBootstrapped = false;
+export function bootstrapReportsScheduler(): Worker | null {
+  if (_schedulerBootstrapped) return _reportsSchedulerWorker;
+  _schedulerBootstrapped = true;
+  const worker = createSchedulerWorker();
+  // Re-register every active schedule's repeat job (best-effort; needs Redis).
+  void resyncAllScheduledJobs();
+  return worker;
+}
+
+/** Test-only: assert the boot path actually started the consumer. */
+export function isReportsSchedulerWorkerRunning(): boolean {
+  return _reportsSchedulerWorker !== null;
+}
 
 export async function resyncAllScheduledJobs(): Promise<void> {
   try {
@@ -475,7 +500,7 @@ export async function resyncAllScheduledJobs(): Promise<void> {
     for (const row of rows) {
       try {
         await scheduleRecurring(
-          `scheduled-report:${row.id}`,
+          makeScheduledReportJobId(row.id),
           row.frequency,
           row.cronExpression || undefined,
           { scheduledReportId: row.id },

@@ -368,7 +368,11 @@ async function enqueueReportExport(
   estRowCount: number,
   auditWasCreated: boolean,
 ): Promise<QueuedExportResult> {
-  const jobId = `report-export:${ctx.reportType}:${ctx.generatedBy.id}:${Date.now()}`;
+  // BullMQ v5 rejects any custom job id containing ':' unless it splits into
+  // exactly 3 parts (`a:b:c`). The previous `report-export:${type}:${id}:${ts}`
+  // id had 4 parts, so `queue.add()` THREW on a real Redis and the export failed
+  // with a 503 — the async path never actually worked. Colon-free id instead.
+  const jobId = `report-export-${String(ctx.reportType).replace(/[^A-Za-z0-9_-]/g, '-')}-${ctx.generatedBy.id}-${Date.now()}`;
   try {
     const { dispatchJob } = await import('../../config/queue');
     await dispatchJob(

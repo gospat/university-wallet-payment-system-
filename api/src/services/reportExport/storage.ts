@@ -16,7 +16,29 @@ import path from 'node:path';
 //   • file name derived from the SERVER-GENERATED reportUuid only, sanitised to
 //     [A-Za-z0-9_-] with no path separators (path-traversal safe by construction)
 //   • directory created lazily with recursive:true
+//
+// ── SINGLE-HOST ASSUMPTION (finding #10) ─────────────────────────────────────
+// Artifacts are written to the LOCAL filesystem of the API instance that ran the
+// export job. They are therefore INSTANCE-LOCAL and NOT horizontally durable:
+//   • a second API instance cannot read an artifact produced by this one;
+//   • a redeploy/instance replacement that drops the local disk loses artifacts
+//     recorded as COMPLETED (the download endpoint then answers 202, not a lie).
+// The product currently runs as a SINGLE API host, so this is acceptable here —
+// but the code must NOT claim otherwise. Do not describe queued artifacts as
+// "durable across instances".
+//
+// FUTURE SHARED/OBJECT STORAGE (NOT implemented — requires approval; no large
+// infrastructure change is introduced now): put an object/shared-storage backend
+// behind the same four functions below (resolve dir/path, url, delete) so the
+// worker writes and the download endpoint reads from a medium both instances can
+// see (e.g. S3-compatible object storage or an NFS/EBS shared mount), keyed by
+// the same server-generated reportUuid. Everything else stays unchanged.
 // =============================================================================
+
+/** True only when export artifacts are visible to MORE THAN ONE API instance. */
+export function isReportStorageShared(): boolean {
+  return false;
+}
 
 const DEFAULT_DIR = path.resolve(__dirname, '..', '..', '..', 'tmp', 'reports');
 

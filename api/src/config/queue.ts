@@ -20,6 +20,7 @@ import { Job, Queue, Worker, Processor } from 'bullmq';
 import Redis from 'ioredis';
 import { CronExpressionParser } from 'cron-parser';
 import { createBullmqProducerConnection, createBullmqWorkerConnection } from './redis';
+import { redactErrorForLog, redactForLog } from '../utils/redact';
 
 export type JobTopic =
   | 'paystack.webhook'
@@ -228,7 +229,7 @@ async function runWithRetries<P>(
   // eslint-disable-next-line no-console
   console.error(
     `[queue:degraded] FAILED topic=${topic} jobId=${jobId ?? 'n/a'} attempts=${attempts} — final error:`,
-    lastErr,
+    redactErrorForLog(lastErr),
     '\n  payload keys =',
     payloadKeys.join(',') || '(none)',
   );
@@ -281,7 +282,7 @@ function ensureWorker<P>(topic: string, handler: Handler<P>): Worker | null {
     // eslint-disable-next-line no-console
     console.error(
       `[queue:bullmq] FAILED topic=${topic} jobId=${job?.id ?? 'n/a'} attempts=${job?.attemptsMade ?? 0}:`,
-      err?.message ?? err,
+      redactForLog((err as Error)?.message ?? err, 300),
     );
   });
   _workerByTopic.set(topic, w);
@@ -361,7 +362,7 @@ export async function dispatchJob<P = unknown>(
       }
       if (!_degradedLogIssued) {
         // eslint-disable-next-line no-console
-        console.warn('[queue] BullMQ enqueue failed — falling back to sync inline execution:', (bullErr as Error)?.message);
+        console.warn('[queue] BullMQ enqueue failed — falling back to sync inline execution:', redactForLog((bullErr as Error)?.message ?? bullErr, 200));
         _degradedLogIssued = true;
       }
       // fall through → sync execution below
@@ -467,6 +468,17 @@ export function computeNextRunAt(
   }
 }
 
+/**
+ * BullMQ v5 forbids ':' in custom job ids (the ONLY exception is the legacy
+ * 3-part `a:b:c` repeatable-job form). The previous `scheduled-report:${id}`
+ * id therefore THREW at enqueue time on a real Redis. This produces a
+ * colon-free, stable, per-schedule id instead.
+ */
+export function makeScheduledReportJobId(scheduledReportId: number | string): string {
+  const safe = String(scheduledReportId ?? '').replace(/[^A-Za-z0-9_-]/g, '-');
+  return `scheduled-report-${safe}`;
+}
+
 export async function scheduleRecurring(
   jobId: string,
   frequency: string,
@@ -480,14 +492,20 @@ export async function scheduleRecurring(
   try {
     const q = ensureQueue('report.scheduled');
     if (!q) return;
+    // BullMQ-safe id (no colon).
+    const safeJobId = makeScheduledReportJobId(jobId);
     try {
-      await q.remove(jobId);
+      await q.remove(safeJobId);
     } catch {
       /* ignore remove errors (job may not exist) */
     }
     await q.add('report.scheduled.tick', payload, {
-      jobId,
-      repeat: { pattern: cron },
+      jobId: safeJobId,
+      // EXPLICIT timezone so the BullMQ repeat schedule and the stored
+      // `nextRunAt` (computeNextRunAt, same REPORT_SCHEDULE_TZ) denote the SAME
+      // Lagos wall-clock instant. Without `tz`, BullMQ evaluates the cron in the
+      // server process timezone and the two drift apart.
+      repeat: { pattern: cron, tz: REPORT_SCHEDULE_TZ },
       removeOnComplete: 1000,
       removeOnFail: 5000,
     } as any);

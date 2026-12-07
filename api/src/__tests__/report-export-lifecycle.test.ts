@@ -143,6 +143,7 @@ jest.mock('../services/reports/aggregates', () => {
   return {
     __esModule: true,
     MAX_EXPORT_ROWS: 250000,
+    AGGREGATE_MAX_PAGE_SIZE: 500,
     paymentRegister,
     dashboardSummaryCards: jest.fn(async () => ({})),
     dailyCollections: listFn,
@@ -230,7 +231,7 @@ describe('Package C1/C2 — large export is queued on the canonical topic', () =
     const res = await request(app).post(EXPORT_URL).send({});
     expect(res.status).toBe(202);
     expect(res.body.status).toBe('queued');
-    expect(String(res.body.data?.jobId)).toContain('report-export:PAYMENT_REGISTER:7');
+    expect(String(res.body.data?.jobId)).toContain('report-export-PAYMENT_REGISTER-7');
 
     // Canonical topic (NOT the previous 'reports.export' typo) + no sync fallback.
     expect(dispatchMock).toHaveBeenCalledTimes(1);
@@ -247,7 +248,7 @@ describe('Package C1/C2 — large export is queued on the canonical topic', () =
     const rec = onlyRecord();
     expect(rec.status).toBe('QUEUED');
     expect(Number(rec.rowCount)).toBe(6000);
-    expect(String(rec.jobId)).toContain('report-export:PAYMENT_REGISTER:7');
+    expect(String(rec.jobId)).toContain('report-export-PAYMENT_REGISTER-7');
   });
 });
 

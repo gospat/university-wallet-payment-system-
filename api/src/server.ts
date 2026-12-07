@@ -8,7 +8,9 @@ import { seedPermissions } from './services/permissionSeed';
 import { shutdownQueue } from './config/queue';
 import { shutdownEmailQueue } from './queues/emailQueue';
 import { shutdownStudentImportQueue } from './queues/studentImportQueue';
+import { bootstrapReportsScheduler, shutdownReportsSchedulerQueue } from './queues/reportsSchedulerQueue';
 import { connectRedis, shutdownProducerRedis } from './config/redis';
+import { redactErrorForLog, redactForLog } from './utils/redact';
 import {
   runProductionGuardrails,
   printStartupGuardrailBanners,
@@ -241,9 +243,30 @@ async function bootstrap() {
     await seedPermissions();
     console.log('Permissions seed applied (idempotent)');
   } catch (err) {
-    console.warn('Permissions seed skipped:', err instanceof Error ? err.message : String(err));
+    console.warn('Permissions seed skipped:', redactForLog(err instanceof Error ? err.message : String(err), 200));
   }
   scheduleTmpUploadPurge();
+
+  // ---------------------------------------------------------------------------
+  // Scheduled-report consumer bootstrap (independent-review #5).
+  //
+  // The report.scheduled BullMQ worker is created HERE, explicitly, from the
+  // production boot path. It is NOT created as an import-time side effect of a
+  // module the server never imported (the previous defect). Runs after the
+  // Redis connect attempt above so the worker/producer clients have a chance
+  // to be ready. Idempotent; resyncs every active schedule's repeat job.
+  // ---------------------------------------------------------------------------
+  try {
+    const worker = bootstrapReportsScheduler();
+    console.log(
+      worker
+        ? '[startup] Scheduled-report consumer: started (report.scheduled worker registered) + schedules resynced.'
+        : '[startup] Scheduled-report consumer: NOT started (workers disabled or test env) — schedules will not auto-run.',
+    );
+  } catch (schedErr) {
+    console.warn('[startup] Scheduled-report consumer bootstrap failed:', redactErrorForLog(schedErr));
+  }
+
   httpServer = http.createServer(app);
   const alatpayNativeModalMode = process.env.ALATPAY_USE_POPUP_CHECKOUT === 'true';
   console.log(
@@ -309,19 +332,20 @@ async function performGracefulShutdown(signal: 'SIGTERM' | 'SIGINT'): Promise<vo
     }
 
     // Step 2: close both worker pools first (stop polling for jobs)
-    try { await shutdownQueue(); } catch (e) { try { console.warn('[shutdown] shutdownQueue:', (e as Error).message); } catch {} }
-    try { await shutdownEmailQueue(); } catch (e) { try { console.warn('[shutdown] shutdownEmailQueue:', (e as Error).message); } catch {} }
-    try { await shutdownStudentImportQueue(); } catch (e) { try { console.warn('[shutdown] shutdownStudentImportQueue:', (e as Error).message); } catch {} }
+    try { await shutdownQueue(); } catch (e) { try { console.warn('[shutdown] shutdownQueue:', redactErrorForLog(e)); } catch {} }
+    try { await shutdownEmailQueue(); } catch (e) { try { console.warn('[shutdown] shutdownEmailQueue:', redactErrorForLog(e)); } catch {} }
+    try { await shutdownStudentImportQueue(); } catch (e) { try { console.warn('[shutdown] shutdownStudentImportQueue:', redactErrorForLog(e)); } catch {} }
+    try { await shutdownReportsSchedulerQueue(); } catch (e) { try { console.warn('[shutdown] shutdownReportsSchedulerQueue:', redactErrorForLog(e)); } catch {} }
 
     // Step 3: close the shared singleton producer Redis (used outside queues,
     // e.g. rate-limiter store)
-    try { await shutdownProducerRedis(); } catch (e) { try { console.warn('[shutdown] shutdownProducerRedis:', (e as Error).message); } catch {} }
+    try { await shutdownProducerRedis(); } catch (e) { try { console.warn('[shutdown] shutdownProducerRedis:', redactErrorForLog(e)); } catch {} }
 
     console.log('[shutdown] clean exit code=0');
     clearTimeout(forceTimer);
     process.exit(0);
   } catch (rootErr) {
-    console.error('[shutdown] fatal during drain — force-exit code=143:', rootErr instanceof Error ? rootErr.message : String(rootErr));
+    console.error('[shutdown] fatal during drain — force-exit code=143:', redactErrorForLog(rootErr));
     clearTimeout(forceTimer);
     process.exit(143);
   }
@@ -360,7 +384,7 @@ process.on('unhandledRejection', (err) => {
       console.warn('[runtime] Redis is not running — queue/emails will use sync degraded mode (no further warnings will be logged).');
     }
   } else {
-    console.error('Unhandled Rejection', err);
+    console.error('Unhandled Rejection', redactErrorForLog(err));
     process.exit(1);
   }
 });
