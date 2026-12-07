@@ -10,6 +10,12 @@ import { redactErrorForLog, redactForLog } from '../utils/redact';
 //   • the Chromium user-namespace sandbox is ALWAYS enabled — the prohibited
 //     switches below can never be introduced by a future caller;
 //   • PUPPETEER_EXECUTABLE_PATH is validated (X_OK) before use;
+//   • the browser process explicitly inherits the launcher environment
+//     (CHROME_DEVEL_SANDBOX, PUPPETEER_EXECUTABLE_PATH, …) — no sandbox-weakening
+//     setting is ever injected; CHROME_DEVEL_SANDBOX is preserved when the host
+//     provides it (finding #12);
+//   • TLS certificate verification is NOT disabled unless an operator explicitly
+//     opts in via PDF_IGNORE_HTTPS_ERRORS=1 (finding #12);
 //   • each render gets an isolated, cleaned-up --user-data-dir;
 //   • the browser is always closed (callers use closeBrowserSafe in finally);
 //   • a bounded protocolTimeout prevents a hung render from wedging a worker.
@@ -85,6 +91,15 @@ function envPositiveInt(name: string, fallback: number): number {
   if (raw == null || raw.trim() === '') return fallback;
   const n = Number.parseInt(raw, 10);
   return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+function envFlag(name: string, fallback: boolean): boolean {
+  const raw = process.env[name];
+  if (raw == null || raw.trim() === '') return fallback;
+  const v = raw.trim().toLowerCase();
+  if (['1', 'true', 'yes', 'on'].includes(v)) return true;
+  if (['0', 'false', 'no', 'off'].includes(v)) return false;
+  return fallback;
 }
 
 /**
@@ -448,15 +463,37 @@ export async function launchHardenedBrowser(): Promise<HardenedBrowser> {
   // as well and is the mode the ops team manually validated on 2026-10-08.
   const headlessMode = executablePath?.includes('chrome-headless-shell') ? ('shell' as const) : true;
 
+  // Finding #12 — TLS/certificate verification is NOT weakened by default.
+  // `ignoreHTTPSErrors` makes the browser silently accept invalid/expired
+  // certificates (functionally equivalent to the PROHIBITED
+  // `--ignore-certificate-errors` switch). PDFs are rendered from local, trusted
+  // templates, so this protection is not needed and MUST stay enabled unless an
+  // operator deliberately opts in via PDF_IGNORE_HTTPS_ERRORS=1 (never in the
+  // checked-in production configuration).
+  const ignoreHttpsErrors = envFlag('PDF_IGNORE_HTTPS_ERRORS', false);
+
+  // Finding #12 — the Chromium process MUST receive the production launcher
+  // environment. In particular CHROME_DEVEL_SANDBOX (the deployed SUID-helper
+  // sandbox path, when the host sets it) and PUPPETEER_EXECUTABLE_PATH must
+  // reach the browser process. We forward process.env EXPLICITLY — rather than
+  // relying on Puppeteer's implicit inheritance — so this guarantee is provable
+  // and testable. Nothing here can enable a sandbox-weakening mode of any kind;
+  // prohibited switches are already rejected by assertNoProhibitedChromiumArgs.
+  const browserEnv: Record<string, string> = { ...(process.env as Record<string, string>) };
+  if (process.env.CHROME_DEVEL_SANDBOX) {
+    browserEnv.CHROME_DEVEL_SANDBOX = process.env.CHROME_DEVEL_SANDBOX;
+  }
+
   // SINGLE STRICT LAUNCH — no fallback to reduced sandbox modes of any kind.
   // If sandbox launch fails, throw so logs contain the real (redacted) error and
   // the user sees a generic 500 "Failed to … PDF".
   const launchOpts: any = {
     headless: headlessMode,
     executablePath: executablePath ?? undefined,
-    ignoreHTTPSErrors: true,
+    ignoreHTTPSErrors: ignoreHttpsErrors,
     protocolTimeout: 60000,
     args: chromeArgs,
+    env: browserEnv,
   };
   let browser: any = null;
   try {
