@@ -8,25 +8,30 @@
 // captures `req.rawBody` via its `verify` hook, so we use that here.
 //
 // Flow (belt + suspenders — two layers of idempotency):
-//   1. Return 403 immediately if `x-paystack-signature` HMAC-SHA512 mismatch.
-//   2. Extract paystackEventId (eventId on the outer envelope) — used as
-//      BOTH the queue `jobId` for BullMQ dedup AND the primary lookup key
-//      in `webhook_events` table.
+//   1. Return 403 immediately if the webhook signature does not verify. BOTH
+//      the modern `Paystack-Signature` (`t=...,v1=...` HMAC-SHA512 over
+//      `${t}.${rawBody}`) and the legacy `x-paystack-signature` (HMAC-SHA512
+//      over the raw body) are accepted. Modern is preferred; legacy is retained
+//      for backward compatibility during the migration window.
+//   2. Derive a DETERMINISTIC server-side event identity from the VERIFIED raw
+//      body: `derivePaystackWebhookEventId(rawBody)`. The documented Paystack
+//      envelope is `{ event, data }` and carries NO standard top-level id, so
+//      we MUST NOT require one (requiring it silently discarded legitimate
+//      `charge.success` events). The key is used as BOTH the BullMQ `jobId`
+//      (dedup) and the primary lookup key in `webhook_events`.
 //   3. DB-layer UNIQUE constraint on `webhook_events.paystackEventId` is the
 //      ground-truth idempotency guard; BullMQ dedup prevents duplicate
 //      retries *during async* but DB wins if queue is offline.
 //   4. Insert a "received" row. Return HTTP 200 ONLY after durable acceptance;
 //      if the durable write fails, return HTTP 503 so Paystack retries (never
 //      acknowledge an event we failed to persist).
-//   5. Dispatch handling to BullMQ topic `paystack.webhook` with the eventId
-//      as `jobId`. If Redis is down, `dispatchJob` falls back to inline sync
-//      execution (still bounded 5 retries with exponential backoff per
-//      queue.ts TOPIC_DEFAULTS). If dispatch ultimately fails, return HTTP 503.
+//   5. Dispatch handling to BullMQ topic `paystack.webhook` with a
+//      BullMQ-safe job id derived from the same identity. If Redis is down,
+//      `dispatchJob` falls back to inline sync execution. If dispatch
+//      ultimately fails, return HTTP 503.
 //   6. The actual business logic (verify txn -> confirm amount -> update
 //      invoice -> create receipt -> write ledger) lives in the handler
 //      registered at boot via `registerHandler('paystack.webhook', …)`.
-//      That handler is implemented in Releases 3 (Task 13) so this scaffold
-//      is 100% structurally correct but a no-op for real payloads today.
 //
 // Supported event types (§24, §37):
 //   charge.success   — payment confirmed by Paystack (TR-12.2)
@@ -42,7 +47,12 @@
 import { Router, Request, Response } from 'express';
 import prisma from '../config/database';
 import { dispatchJob, registerHandler } from '../config/queue';
-import { verifyPaystackHmac } from '../utils/paystack';
+import {
+  derivePaystackWebhookEventId,
+  makePaystackWebhookJobId,
+  verifyPaystackWebhookSignature,
+} from '../utils/paystack';
+import { redactErrorForLog, redactForLog } from '../utils/redact';
 import {
   verifyAlatpayHmac,
   isAlatpayWhitelistedIp,
@@ -66,11 +76,11 @@ const router = Router();
 type PaystackWebhookEvent = {
   event?: string;
   data?: any;
-  // Paystack event envelope; the "id" field on the outermost object (the
-  // event id, NOT the transaction id) is what guarantees uniqueness per
-  // webhook delivery. We trust this over the internal data.reference for
-  // idempotency because a single charge.success can be re-broadcast as many
-  // webhook events during Paystack retries.
+  // NOTE: the documented Paystack envelope is `{ event, data }` and carries NO
+  // standard top-level event/delivery id. We therefore do NOT rely on any
+  // client-supplied `id`; the idempotency key is derived server-side from the
+  // signature-VERIFIED raw body (derivePaystackWebhookEventId). A top-level
+  // `id`, when present, is ignored for identity purposes.
   id?: string | number;
 };
 
@@ -86,16 +96,12 @@ function safePayload(raw: any): any {
   }
 }
 
-function extractEventId(body: PaystackWebhookEvent): string | null {
-  const id = body?.id;
-  if (id === null || id === undefined) return null;
-  const s = String(id).trim();
-  return s.length === 0 ? null : s;
-}
-
 router.post('/paystack', async (req: Request, res: Response) => {
   // ---------------------------------------------------------------------------
-  // Step 1 — HMAC verification (§24 #2 + §25). MUST fail fast before parsing.
+  // Step 1 — Signature verification (§24 #2 + §25). MUST fail fast before
+  // parsing. Dual scheme: modern `Paystack-Signature` preferred, legacy
+  // `x-paystack-signature` retained until production is independently verified
+  // to use the modern scheme.
   // ---------------------------------------------------------------------------
   const rawBody: Buffer | string =
     (req as any).rawBody instanceof Buffer
@@ -105,27 +111,33 @@ router.post('/paystack', async (req: Request, res: Response) => {
       : typeof (req as any).rawBody === 'string'
       ? (req as any).rawBody
       : '';
-  const signature = req.header('x-paystack-signature');
-  if (!rawBody || !verifyPaystackHmac(rawBody, signature)) {
+  const sigResult = rawBody
+    ? verifyPaystackWebhookSignature({
+        rawBody,
+        modernHeader: req.header('paystack-signature'),
+        legacyHeader: req.header('x-paystack-signature'),
+      })
+    : { ok: false, scheme: 'none' as const };
+  if (!sigResult.ok) {
     return res.status(403).json({ status: 'fail', message: i18n.errors.webhook.invalidSignature });
   }
 
   // ---------------------------------------------------------------------------
-  // Step 2 — Read & validate envelope
+  // Step 2 — Read envelope + derive DETERMINISTIC server-side event identity.
+  //
+  // The Paystack envelope `{ event, data }` has NO standard top-level id, so we
+  // derive the idempotency key from the signature-VERIFIED raw bytes:
+  //   ps_wh_v1_<sha256(rawBody)>.
+  // Properties: byte-identical retry → same key (idempotent); changed payload
+  // → different key (processed); client cannot poison the key without first
+  // breaking the HMAC. This REPLACES the previous (invalid) requirement for a
+  // non-standard top-level `body.id`, which silently ACKed (HTTP 200) and
+  // discarded legitimate financial events when absent.
   // ---------------------------------------------------------------------------
   const body: PaystackWebhookEvent = req.body ?? {};
   const eventType = String(body.event ?? '').trim() || 'unknown';
-  const paystackEventId = extractEventId(body);
+  const paystackEventId = derivePaystackWebhookEventId(rawBody);
   const dataRef = typeof body?.data?.reference === 'string' ? body.data.reference : undefined;
-
-  if (!paystackEventId) {
-    // Per webhook_events schema: paystackEventId is NOT nullable UNIQUE.
-    // But we still ack 200 because the alternative is Paystack hammering us.
-    // Log it instead so bursary/admin can investigate in audit logs.
-    // eslint-disable-next-line no-console
-    console.warn('[webhook:paystack] missing event id — ignored, returned 200 to avoid retries.');
-    return res.status(200).json({ status: 'ok', processed: false, reason: i18n.errors.webhook.missingEventId });
-  }
 
   // ---------------------------------------------------------------------------
   // Step 3 — Ground-truth idempotency via DB UNIQUE(paystackEventId).
@@ -156,7 +168,9 @@ router.post('/paystack', async (req: Request, res: Response) => {
     // and no financial effect can be duplicated. Internal/database details
     // are NOT exposed to the provider.
     // eslint-disable-next-line no-console
-    console.error('[webhook:paystack] prisma.upsert webhookEvent FAILED — returning 503 for provider retry:', err);
+    console.error('[webhook:paystack] prisma.upsert webhookEvent FAILED — returning 503 for provider retry', {
+      error: redactErrorForLog(err),
+    });
     return res.status(503).json({
       status: 'error',
       received: false,
@@ -172,9 +186,11 @@ router.post('/paystack', async (req: Request, res: Response) => {
       'paystack.webhook',
       { paystackEventId, eventType, receivedAt: new Date().toISOString() },
       {
-        // Belt: paystackEventId as jobId prevents BullMQ from re-enqueuing
-        // the same event while the DB layer is the authoritative suspenders.
-        jobId: `paystack-webhook:${paystackEventId}`,
+        // Belt: a BullMQ-safe job id derived from the SAME deterministic
+        // identity prevents duplicate enqueue while the DB layer is the
+        // authoritative suspenders. BullMQ v5 forbids ':' in custom ids, so we
+        // must NOT embed the raw id directly.
+        jobId: makePaystackWebhookJobId(paystackEventId),
         deduplicate: true,
         priority: 'high',
         retries: 4,
@@ -187,8 +203,12 @@ router.post('/paystack', async (req: Request, res: Response) => {
     // retries rather than stranding an unprocessed event. On retry the same
     // deterministic paystackEventId is used → DB upsert is a no-op → dispatch is
     // retried fresh with no risk of duplicate financial effects. Mirrors ALATPay.
+    const safe = redactErrorForLog(err);
     // eslint-disable-next-line no-console
-    console.error('[webhook:paystack] dispatchJob(paystack.webhook) FAILED after retries — returning 503 for provider retry. eventId=', paystackEventId, err);
+    console.error('[webhook:paystack] dispatchJob(paystack.webhook) FAILED after retries — returning 503 for provider retry', {
+      eventId: paystackEventId,
+      error: safe,
+    });
     return res.status(503).json({
       status: 'error',
       received: false,
@@ -304,7 +324,8 @@ registerHandler('paystack.webhook', async (payload, _ctx) => {
                 paystackRefundReference: paystackRefundReference ?? undefined,
               });
             } catch (e) {
-              failureReason = (e as Error)?.stack?.slice(0, 1000) ?? (e as Error)?.message ?? 'refund.processed finalize failed';
+              const redacted = redactErrorForLog(e);
+              failureReason = redacted.stack ?? redacted.message ?? 'refund.processed finalize failed';
               newProcessed = false;
               // Note: webhook event marked not processed at the end; the
               // updateMany fallback still marks PAID to avoid infinite
@@ -363,7 +384,8 @@ registerHandler('paystack.webhook', async (payload, _ctx) => {
         newProcessed = true;
     }
   } catch (err) {
-    failureReason = (err as Error)?.stack?.slice(0, 1000) ?? (err as Error)?.message ?? 'unknown';
+    const redacted = redactErrorForLog(err);
+    failureReason = redacted.stack ?? redacted.message ?? 'unknown';
     newProcessed = false;
   }
 
@@ -383,7 +405,7 @@ registerHandler('paystack.webhook', async (payload, _ctx) => {
       const ref = updatedEvent.transactionReference ?? paystackRef ?? paystackEventId;
       void AdminNotificationService.emitWebhookFail3(ref);
     } catch (notifErr) {
-      console.warn('[webhook:handler] emitWebhookFail3 failed:', (notifErr as Error)?.message);
+      console.warn('[webhook:handler] emitWebhookFail3 failed:', redactForLog((notifErr as Error)?.message ?? notifErr, 300));
     }
   }
 
@@ -516,7 +538,9 @@ router.post('/alatpay', async (req: Request, res: Response) => {
     // missing (derive no longer generates synthetic fallback secrets — fail
     // closed). 503 so provider retries with the same payload → safe.
     // eslint-disable-next-line no-console
-    console.error('[webhook:alatpay] deriveAlatpayWebhookEventId failed (secret missing/config):', err);
+    console.error('[webhook:alatpay] deriveAlatpayWebhookEventId failed (secret missing/config)', {
+      error: redactErrorForLog(err),
+    });
     return res.status(503).json({
       status: 'error',
       received: false,
@@ -592,7 +616,9 @@ router.post('/alatpay', async (req: Request, res: Response) => {
     // Return HTTP 503 so ALATPay retries; deterministic alatpayEventId means
     // retries are idempotent and will use the same event key.
     // eslint-disable-next-line no-console
-    console.error('[webhook:alatpay] prisma.upsert webhookEvent FAILED — returning 503 for provider retry:', err);
+    console.error('[webhook:alatpay] prisma.upsert webhookEvent FAILED — returning 503 for provider retry', {
+      error: redactErrorForLog(err),
+    });
     return res.status(503).json({
       status: 'error',
       received: false,
@@ -646,7 +672,10 @@ router.post('/alatpay', async (req: Request, res: Response) => {
     // can occur because of idempotent keys AND handler's verifyPayment
     // authoritativeness.
     // eslint-disable-next-line no-console
-    console.error('[webhook:alatpay] dispatchJob(alatpay.webhook) FAILED after retries. Returning 503 for provider retry. eventId=', alatpayEventId, err);
+    console.error('[webhook:alatpay] dispatchJob(alatpay.webhook) FAILED after retries. Returning 503 for provider retry.', {
+      eventId: alatpayEventId,
+      error: redactErrorForLog(err),
+    });
     return res.status(503).json({
       status: 'error',
       received: false,
@@ -855,7 +884,8 @@ registerHandler('alatpay.webhook', async (payload, _ctx) => {
         newProcessed = true;
     }
   } catch (err) {
-    failureReason = (err as Error)?.stack?.slice(0, 1000) ?? (err as Error)?.message ?? 'unknown';
+    const redacted = redactErrorForLog(err);
+    failureReason = redacted.stack ?? redacted.message ?? 'unknown';
     newProcessed = false;
   }
 
@@ -877,7 +907,7 @@ registerHandler('alatpay.webhook', async (payload, _ctx) => {
       const ref = updatedEvent.transactionReference ?? ('id' in locate ? locate.reference : null) ?? alatpayEventId;
       void AdminNotificationService.emitWebhookFail3(ref);
     } catch (notifErr) {
-      console.warn('[webhook:alatpay handler] emitWebhookFail3 failed:', (notifErr as Error)?.message);
+      console.warn('[webhook:alatpay handler] emitWebhookFail3 failed:', redactForLog((notifErr as Error)?.message ?? notifErr, 300));
     }
   }
 
@@ -938,7 +968,7 @@ registerHandler('alatpay.recon.schedule', async (_payload, ctx) => {
       `[alatpay.recon.schedule] scanned=${scanned} enqueued=${totalEnqueued} skippedNoFinalId=${skippedNoId} attempt=${ctx.attempt}`,
     );
   } catch (err) {
-    console.error('[alatpay.recon.schedule] failed:', (err as Error)?.message);
+    console.error('[alatpay.recon.schedule] failed:', redactForLog((err as Error)?.message ?? err, 300));
   }
 });
 
@@ -1000,7 +1030,7 @@ registerHandler('alatpay.recon', async (payload, ctx) => {
       });
     } catch { /* ignore */ }
   } catch (err) {
-    console.error(`[alatpay.recon] tx=${txId} error attempt=${ctx.attempt}:`, (err as Error)?.message);
+    console.error(`[alatpay.recon] tx=${txId} error attempt=${ctx.attempt}:`, redactForLog((err as Error)?.message ?? err, 300));
     throw err; // allow BullMQ retry (topic: 3 retries + backoff)
   }
 });
