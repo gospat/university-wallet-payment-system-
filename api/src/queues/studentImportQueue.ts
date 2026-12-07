@@ -17,6 +17,7 @@ import { Queue, Worker } from 'bullmq';
 import Redis from 'ioredis';
 import { createBullmqProducerConnection, createBullmqWorkerConnection } from '../config/redis';
 import { runStudentImport } from '../services/studentImportRunner';
+import { redactForLog } from '../utils/redact';
 
 let _importQueue: Queue | null = null;
 let _importProducerRedis: InstanceType<typeof Redis> | null = null;
@@ -91,7 +92,7 @@ export async function enqueueStudentImport(
     }
     try { console.warn('[studentImportQueue] queue unavailable — reporting retryable (no inline fallback)'); } catch { /* mute */ }
   } catch (err) {
-    try { console.warn('[studentImportQueue] enqueue failed:', (err as Error)?.message?.slice(0, 120)); } catch { /* mute */ }
+    try { console.warn('[studentImportQueue] enqueue failed:', redactForLog((err as Error)?.message ?? err, 300)); } catch { /* mute */ }
   }
 
   // D2: NO inline fallback. The caller preserves the fully persisted run + rows
@@ -133,7 +134,7 @@ function createWorker(): Worker | null {
       },
     } as any);
     worker.on('failed', (job, err) => {
-      try { console.error('[studentImportQueue] worker failed jobId=', job?.id, ':', err?.message?.slice(0, 120) ?? String(err).slice(0, 120)); } catch { /* mute */ }
+      try { console.error('[studentImportQueue] worker failed jobId=', job?.id, ':', redactForLog(err?.message ?? err, 300)); } catch { /* mute */ }
     });
     _importWorker = worker;
     return worker;

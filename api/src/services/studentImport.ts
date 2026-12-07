@@ -503,6 +503,159 @@ function ensureErrorCsv(stage: UploadStage): string | null {
 }
 
 // -----------------------------------------------------------------------------
+// Finding #3 — idempotent retry contract.
+//
+// A queue-unavailable 503 intentionally PRESERVES the fully-persisted run so an
+// admin can retry. That means a second startImport() for the same `uploadId`
+// must REUSE the existing batch / run / rows instead of re-inserting them:
+// `StudentImport.importNumber` and `ImportRun.uuid` are both UNIQUE (= uploadId),
+// so a naive re-create crashes on a duplicate key. These helpers make the
+// transition find-or-create (unique-constraint backed, so it is concurrency-safe
+// even when two retries race: exactly one INSERT wins, the loser re-reads it).
+// -----------------------------------------------------------------------------
+
+function isUniqueConstraintViolation(err: unknown): boolean {
+  return Boolean(err && typeof err === 'object' && (err as { code?: string }).code === 'P2002');
+}
+
+function buildImportRow(
+  importRunId: number,
+  record: Record<string, any>,
+  rowNumber: number,
+  status: 'PENDING' | 'FAILED',
+  errorMessage: string | null,
+): Prisma.ImportRowCreateManyInput {
+  return {
+    importRunId,
+    rowNumber,
+    firstName: String(record.firstName ?? ''),
+    lastName: String(record.lastName ?? ''),
+    email: (record.email ?? null) as string | null,
+    matricNumber: String(record.matricNumber ?? ''),
+    status,
+    errorMessage,
+    // Persist the full normalised record so the runner can rebuild the create
+    // input faithfully (including studentCategoryId).
+    payload: JSON.parse(JSON.stringify(record ?? {})) as Prisma.InputJsonValue,
+  };
+}
+
+/**
+ * Deterministic ImportRow set for a stage. A row can appear in validRows,
+ * dbDuplicates AND problemRows; we build validRows + dbDuplicates as PENDING
+ * first, then let problemRows override — EXCEPT a DUP_EXISTING_DB-only row,
+ * which must stay PENDING so the SKIP/UPDATE strategy is honoured by the runner.
+ * Exported (module-internal) so the idempotency test can assert row stability.
+ */
+export function buildStageImportRows(importRunId: number, stage: UploadStage): Prisma.ImportRowCreateManyInput[] {
+  const byRow = new Map<number, Prisma.ImportRowCreateManyInput>();
+  for (const vr of stage.validRows) byRow.set(vr.row, buildImportRow(importRunId, vr.record, vr.row, 'PENDING', null));
+  for (const dup of stage.dbDuplicates) {
+    if (!byRow.has(dup.row)) byRow.set(dup.row, buildImportRow(importRunId, dup.record, dup.row, 'PENDING', null));
+  }
+  for (const problem of stage.problemRows) {
+    const codes = problem.errors.map((e) => e.code);
+    const onlyDupExistingDb = codes.length > 0 && codes.every((c) => c === 'DUP_EXISTING_DB');
+    if (onlyDupExistingDb) continue;
+    const message = problem.errors.map((e) => `${e.code}: ${e.message}`).join(' | ');
+    byRow.set(problem.row, buildImportRow(importRunId, problem.record, problem.row, 'FAILED', message.slice(0, 2000) || 'Invalid row'));
+  }
+  return [...byRow.values()];
+}
+
+/** Find-or-create the audited StudentImport batch keyed by importNumber=uploadId. */
+async function findOrCreateImportBatch(
+  uploadId: string,
+  actorId: number,
+  stage: UploadStage,
+  strategy: 'SKIP' | 'UPDATE',
+): Promise<{ id: number; importNumber: string; reused: boolean }> {
+  const existing = await prisma.studentImport.findUnique({
+    where: { importNumber: uploadId },
+    select: { id: true, importNumber: true },
+  });
+  if (existing) return { ...existing, reused: true };
+  try {
+    const created = await prisma.studentImport.create({
+      data: {
+        importNumber: uploadId,
+        uploadedById: actorId,
+        fileName: stage.fileName,
+        totalRecords: stage.totalRecords,
+        duplicateStrategy: strategy,
+        errorReport: { missingHeaders: stage.missingColumns } as any,
+      },
+      select: { id: true, importNumber: true },
+    });
+    return { ...created, reused: false };
+  } catch (err) {
+    if (isUniqueConstraintViolation(err)) {
+      const raced = await prisma.studentImport.findUnique({
+        where: { importNumber: uploadId },
+        select: { id: true, importNumber: true },
+      });
+      if (raced) return { ...raced, reused: true };
+    }
+    throw err;
+  }
+}
+
+/** Find-or-create the ImportRun keyed by uuid=uploadId. */
+async function findOrCreateImportRun(
+  uploadId: string,
+  actorId: number,
+  stage: UploadStage,
+  strategy: 'SKIP' | 'UPDATE',
+): Promise<{ id: number; uuid: string; totalRows: number; status: string; created: boolean }> {
+  const existing = await prisma.importRun.findUnique({
+    where: { uuid: uploadId },
+    select: { id: true, uuid: true, totalRows: true, status: true },
+  });
+  if (existing) return { ...existing, created: false };
+  try {
+    const created = await prisma.importRun.create({
+      data: {
+        uuid: uploadId,
+        fileName: stage.fileName,
+        // The raw upload is removed from disk right after parsing and the
+        // runner rebuilds every row from ImportRow.payload, so no source path
+        // is persisted (durable staging never stored the file path either).
+        filePath: '',
+        createdById: actorId,
+        totalRows: stage.totalRecords,
+        strategy,
+      },
+      select: { id: true, uuid: true, totalRows: true, status: true },
+    });
+    return { ...created, created: true };
+  } catch (err) {
+    if (isUniqueConstraintViolation(err)) {
+      const raced = await prisma.importRun.findUnique({
+        where: { uuid: uploadId },
+        select: { id: true, uuid: true, totalRows: true, status: true },
+      });
+      if (raced) return { ...raced, created: false };
+    }
+    throw err;
+  }
+}
+
+/**
+ * Idempotently persist the stage's ImportRows for a run. The
+ * @@unique([importRunId, rowNumber]) constraint + skipDuplicates make a repeated
+ * call (a retry, or two racing retries) a no-op rather than a duplicate insert.
+ */
+async function ensureImportRows(importRunId: number, stage: UploadStage): Promise<void> {
+  const existing = await prisma.importRow.count({ where: { importRunId } });
+  if (existing > 0) return;
+  const rowData = buildStageImportRows(importRunId, stage);
+  // Insert in 500-row slices so each INSERT statement stays small (target: 7,000 rows).
+  for (let i = 0; i < rowData.length; i += 500) {
+    await prisma.importRow.createMany({ data: rowData.slice(i, i + 500), skipDuplicates: true });
+  }
+}
+
+// -----------------------------------------------------------------------------
 // Public API
 // -----------------------------------------------------------------------------
 
@@ -614,74 +767,24 @@ export class BulkStudentUploadService {
     const strategy: 'SKIP' | 'UPDATE' = opts.strategy;
     const sendCredentialEmails = Boolean(opts.sendCredentialEmails);
 
-    const importBatch = await prisma.studentImport.create({
-      data: {
-        importNumber: opts.uploadId,
-        uploadedById: opts.actorId,
-        fileName: stage.fileName,
-        totalRecords: stage.totalRecords,
-        duplicateStrategy: strategy,
-        errorReport: { missingHeaders: stage.missingColumns } as any,
-      },
-      select: { id: true, importNumber: true },
-    });
+    // Finding #3: find-or-create so a retry after a queue-unavailable 503 (or
+    // two racing retries) reuses the SAME durable StudentImport + ImportRun +
+    // ImportRows instead of violating the UNIQUE importNumber / uuid constraints
+    // and crashing. The unique constraints make this concurrency-safe.
+    const importBatch = await findOrCreateImportBatch(opts.uploadId, opts.actorId, stage, strategy);
+    const run = await findOrCreateImportRun(opts.uploadId, opts.actorId, stage, strategy);
 
-    const run = await prisma.importRun.create({
-      data: {
-        uuid: opts.uploadId,
-        fileName: stage.fileName,
-        // The raw upload is removed from disk right after parsing and the
-        // runner rebuilds every row from ImportRow.payload, so no source path
-        // is persisted (durable staging never stored the file path either).
-        filePath: '',
-        createdById: opts.actorId,
-        totalRows: stage.totalRecords,
-        strategy,
-      },
-      select: { id: true, uuid: true, totalRows: true, status: true },
-    });
+    // Rows are idempotent: ensureImportRows is a no-op when the run already has
+    // rows, and createMany+skipDuplicates covers a partial-crash re-run.
+    await ensureImportRows(run.id, stage);
 
-    const buildRow = (
-      record: Record<string, any>,
-      rowNumber: number,
-      status: 'PENDING' | 'FAILED',
-      errorMessage: string | null,
-    ): Prisma.ImportRowCreateManyInput => ({
-      importRunId: run.id,
-      rowNumber,
-      firstName: String(record.firstName ?? ''),
-      lastName: String(record.lastName ?? ''),
-      email: (record.email ?? null) as string | null,
-      matricNumber: String(record.matricNumber ?? ''),
-      status,
-      errorMessage,
-      // Persist the full normalised record so the runner can rebuild the
-      // create input faithfully (including studentCategoryId).
-      payload: JSON.parse(JSON.stringify(record ?? {})) as Prisma.InputJsonValue,
-    });
-
-    // A row can appear in validRows, dbDuplicates AND problemRows. Build the
-    // map with validRows + dbDuplicates as PENDING first, then let problemRows
-    // override — EXCEPT a DUP_EXISTING_DB-only row, which must stay PENDING so
-    // the SKIP/UPDATE strategy is honoured by the runner.
-    const byRow = new Map<number, Prisma.ImportRowCreateManyInput>();
-    for (const vr of stage.validRows) byRow.set(vr.row, buildRow(vr.record, vr.row, 'PENDING', null));
-    for (const dup of stage.dbDuplicates) {
-      if (!byRow.has(dup.row)) byRow.set(dup.row, buildRow(dup.record, dup.row, 'PENDING', null));
-    }
-    for (const problem of stage.problemRows) {
-      const codes = problem.errors.map((e) => e.code);
-      const onlyDupExistingDb = codes.length > 0 && codes.every((c) => c === 'DUP_EXISTING_DB');
-      if (onlyDupExistingDb) continue;
-      const message = problem.errors.map((e) => `${e.code}: ${e.message}`).join(' | ');
-      byRow.set(problem.row, buildRow(problem.record, problem.row, 'FAILED', message.slice(0, 2000) || 'Invalid row'));
-    }
-
-    // Insert in 500-row slices so each INSERT statement stays small (7,000 rows
-    // is the target).
-    const rowData = [...byRow.values()];
-    for (let i = 0; i < rowData.length; i += 500) {
-      await prisma.importRow.createMany({ data: rowData.slice(i, i + 500), skipDuplicates: true });
+    // When re-enqueueing an EXISTING run that a prior failed enqueue marked
+    // FAILED, reset it to PENDING so its state reflects "queued, not started".
+    // The runner flips it to PROCESSING once the worker picks it up.
+    if (run.status !== 'PENDING') {
+      await prisma.importRun
+        .update({ where: { id: run.id }, data: { status: 'PENDING', finishedAt: null } })
+        .catch(() => { /* best-effort; the runner still works PENDING rows */ });
     }
 
     // D2: hand the run to the queue. If the queue is unavailable in production
@@ -702,7 +805,7 @@ export class BulkStudentUploadService {
     if (!enqueueResult.queued && process.env.NODE_ENV !== 'test') {
       // Preserve the run (and its rows) so the admin can see it and retry.
       // The stage is deliberately NOT consumed, so a retry re-enqueues against
-      // the same run rather than losing the upload.
+      // the same run (find-or-create above) rather than losing the upload.
       await prisma.importRun
         .update({ where: { id: run.id }, data: { status: 'FAILED', finishedAt: new Date() } })
         .catch(() => { /* best-effort; a PENDING run is still retryable */ });
