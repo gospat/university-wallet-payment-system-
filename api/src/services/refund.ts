@@ -4,6 +4,7 @@ import { AppError } from '../utils/AppError';
 import { i18n } from '../i18n/en';
 import { PaystackService, computePaymentBreakdown } from './paystack';
 import { AdminNotificationService } from './adminNotification';
+import { redactForLog } from '../utils/redact';
 import {
   TransactionStatus,
   TransactionType,
@@ -209,7 +210,7 @@ export class RefundService {
         },
       });
     } catch (notifErr) {
-      console.warn('[refund:requestRefund] emitRefundRequested failed:', (notifErr as Error)?.message);
+      console.warn('[refund:requestRefund] emitRefundRequested failed:', redactForLog((notifErr as Error)?.message ?? notifErr, 300));
     }
 
     return created;

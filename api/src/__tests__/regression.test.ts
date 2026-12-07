@@ -1558,7 +1558,7 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
       expect(handlerFindUniqs.length).toBeGreaterThanOrEqual(1);
     });
 
-    it('TR-30.10 [REQ 10] Existing Paystack webhook idempotency unchanged: paystackEventId upsert + BullMQ jobId dedup. No ALAT changes touched Paystack.', () => {
+    it('TR-30.10 [REQ 10] Existing Paystack webhook idempotency: paystackEventId upsert (deterministic server-side id) + BullMQ-safe jobId dedup. No ALAT changes touched Paystack.', () => {
       const whsrc = getWebhooksSrc();
       // Paystack upsert (first upsert in file is the paystack one)
       const psUpsertIdx = whsrc.indexOf('prisma.webhookEvent.upsert');
@@ -1574,8 +1574,9 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
       const psHandlerIdx = secondLiteral !== -1 ? secondLiteral : firstLiteral;
       const psHandler = whsrc.slice(psHandlerIdx, psHandlerIdx + 2000);
       expect(psHandler).toMatch(/findUnique\(\{\s*where:\s*\{\s*paystackEventId\s*\},?\s*\}\)/);
-      // Paystack dispatchJob uses paystackEventId for jobId (unchanged)
-      expect(whsrc).toMatch(/jobId:\s*[`'"]paystack-webhook:\$\{paystackEventId\}[`'"]/);
+      // Paystack dispatchJob uses a BullMQ-SAFE jobId derived from the same
+      // deterministic identity (BullMQ v5 forbids ':' in custom ids).
+      expect(whsrc).toMatch(/jobId:\s*makePaystackWebhookJobId\(paystackEventId\)/);
       // No mention of deriveAlatpayWebhookEventId in the Paystack-specific ROUTE HANDLER region (between Paystack handler start and ALAT handler start; imports excluded explicitly):
       const psStart = whsrc.indexOf("router.post('/paystack'");
       const alatStart = whsrc.indexOf("router.post('/alatpay'");
@@ -2022,9 +2023,9 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
       expect(handler).toMatch(/findUnique\(\{\s*where:\s*\{\s*alatpayEventId\s*\}/);
       // 4) Handler isProcessed short-circuit → no double processing even when N jobs for same event.
       expect(handler).toMatch(/if\s*\(\s*row\.isProcessed\s*&&\s*!forceReprocess\s*\)\s*return;/);
-      // Paystack route untouched: still retains exact old format
+      // Paystack route uses the same BullMQ-safe job-id helper (no colon).
       const psRoute = whsrc.slice(whsrc.indexOf("router.post('/paystack'"), whsrc.indexOf("router.post('/paystack'") + 7000);
-      expect(psRoute).toMatch(/jobId:\s*`paystack-webhook:\$\{paystackEventId\}`/);
+      expect(psRoute).toMatch(/jobId:\s*makePaystackWebhookJobId\(paystackEventId\)/);
     });
   });
 
@@ -3587,14 +3588,20 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
       expect(region).toMatch(/res\.status\(503\)\.json\(\{\s*status:\s*'error'[\s\S]{0,120}?received:\s*false/);
     });
 
-    it('TR-50.3 [A1] HMAC 403 fail-closed, missing-eventId ack, deterministic jobId and single success ack are preserved', () => {
+    it('TR-50.3 [A1] HMAC 403 fail-closed, deterministic server-side identity, BullMQ-safe jobId and single success ack are preserved', () => {
       const region = paystackRegion();
       // Invalid signature stays fail-closed.
       expect(region).toMatch(/res\.status\(403\)/);
-      // Unknown/missing event id is still acknowledged (Paystack guidance) without touching financial state.
-      expect(region).toMatch(/missingEventId/);
-      // Deterministic dedup key preserved.
-      expect(region).toMatch(/jobId:\s*[`'"]paystack-webhook:\$\{paystackEventId\}[`'"]/);
+      // P0 fix: there is NO "missing event id → ack 200 and discard" path any
+      // more. A signature-verified event WITHOUT a top-level id MUST be
+      // processed; identity is derived server-side from the verified raw body.
+      expect(region).not.toMatch(/missingEventId/);
+      expect(region).toMatch(/derivePaystackWebhookEventId\(rawBody\)/);
+      // Dual signature scheme: modern preferred, legacy retained.
+      expect(region).toMatch(/verifyPaystackWebhookSignature\(/);
+      expect(region).toMatch(/x-paystack-signature/);
+      // Deterministic dedup key preserved, BullMQ-safe (no colon).
+      expect(region).toMatch(/jobId:\s*makePaystackWebhookJobId\(paystackEventId\)/);
       // Exactly one "received: true" success acknowledgement path exists.
       const ackTrue = region.match(/received:\s*true/g) ?? [];
       expect(ackTrue.length).toBe(1);

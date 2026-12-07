@@ -182,6 +182,10 @@ jest.mock('../config/database', () => {
 // which is exactly the single-use guarantee the challenge claim relies on.
 jest.mock('../config/redis', () => {
   const store = new Map<string, string>();
+  // rate-limit-redis drives its store through ioredis' `call()` (SCRIPT LOAD +
+  // EVALSHA) — provide a faithful-enough double so RedisStore construction and
+  // the bounded auth limiters (finding #7) work at import time.
+  const rlCounters = new Map<string, { count: number; expiresAt: number }>();
   const client: any = {
     status: 'ready',
     set: jest.fn(async (key: string, value: string, _ex?: string, _ttl?: number, mode?: string) => {
@@ -194,6 +198,29 @@ jest.mock('../config/redis', () => {
     expire: jest.fn(async () => 1),
     quit: jest.fn(async () => 'OK'),
     disconnect: jest.fn(),
+    call: jest.fn(async (...argsIn: string[]) => {
+      const args = argsIn.map((x) => String(x));
+      const cmd0 = String(args[0] ?? '').toUpperCase();
+      if (cmd0 === 'SCRIPT') return 'mock-sha';
+      if (cmd0 === 'EVALSHA' || cmd0 === 'EVAL') {
+        const nKeys = Number(args[2] ?? 0);
+        if (!nKeys) return [0, 60000];
+        const key = String(args[3] ?? '');
+        const resetOnChange = String(args[4] ?? '0') === '1';
+        const windowMs = Number(args[5] ?? 60_000);
+        const now = Date.now();
+        const cur = rlCounters.get(key);
+        if (!cur || cur.expiresAt <= now) {
+          rlCounters.set(key, { count: 1, expiresAt: now + windowMs });
+          return [1, windowMs];
+        }
+        cur.count += 1;
+        if (resetOnChange) cur.expiresAt = now + windowMs;
+        return [cur.count, Math.max(1, cur.expiresAt - now)];
+      }
+      if (cmd0 === 'DEL') return 1;
+      return null;
+    }),
   };
   return {
     __esModule: true,

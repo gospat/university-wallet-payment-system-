@@ -1,6 +1,7 @@
 import { AccessMode, Role } from '@prisma/client';
 import prisma from '../config/database';
 import { PERMISSION_DEFS, RBAC_ADMIN_INIT_SENTINEL_ID } from './permissionSeed';
+import { redactForLog } from '../utils/redact';
 
 // ---------------------------------------------------------------------------
 // AUTHORITATIVE PERMISSION RESOLVER (single source of truth)
@@ -91,7 +92,7 @@ async function readAdminBaselineMarker(): Promise<AdminBaselineMarker> {
   } catch (e) {
     console.warn(
       '[permissionResolver] ADMIN baseline sentinel lookup failed; honouring the stored ADMIN baseline literally (no full-registry escalation).',
-      (e as Error)?.message?.slice(0, 180),
+      redactForLog((e as Error)?.message ?? e, 300),
     );
     return 'unknown';
   }
@@ -150,7 +151,7 @@ export async function getRolePermissions(role: Role | null | undefined): Promise
   } catch (e) {
     console.warn(
       '[permissionResolver] role permission lookup failed; failing closed (no permissions).',
-      (e as Error)?.message?.slice(0, 180),
+      redactForLog((e as Error)?.message ?? e, 300),
     );
     return [];
   }
@@ -187,7 +188,7 @@ async function loadUserAccessProfile(userId: number): Promise<AccessProfileLooku
   } catch (e) {
     console.warn(
       '[permissionResolver] individual access profile lookup failed; failing closed (no permissions).',
-      (e as Error)?.message?.slice(0, 180),
+      redactForLog((e as Error)?.message ?? e, 300),
     );
     return { status: 'error' };
   }

@@ -72,14 +72,17 @@ app.set('trust proxy', Number.isFinite(trustProxyHops) && trustProxyHops >= 1 ? 
 //       generalLimiter       — broad read-only traffic across /api/v1
 //       webhookLimiter       — provider callbacks must never be dropped by our throttling
 //       publicReceiptLimiter — anonymous read-only receipt verification
-//   bounded (buildBoundedRateLimitStore; strictly BOUNDED local fallback):
+//   bounded (buildBoundedRateLimitStore; strictly BOUNDED local fallback, FAIL CLOSED
+//   if that fallback itself errors — passOnStoreError:false):
 //       authLimiter, authChangePwLimiter, resetPasswordLimiter,
 //       paymentLimiter, adminMutationLimiter, reportsExportLimiter
 //
 // The four dedicated limiters in routes/auth.ts (forgot by IP, forgot by email,
-// reset by IP, MFA challenge by IP) are intentionally STORE-LESS: they already
-// use the native in-process MemoryStore, so they are bounded by construction
-// and can never fail open.
+// reset by IP, MFA challenge by IP) are ALSO security-sensitive and now use
+// `buildBoundedRateLimitStore(<dedicated prefix>)` — shared Redis across workers
+// when available, degrading to the strictly-bounded process-local fallback on a
+// Redis outage (finding #7). They no longer rely on a store-less in-process
+// MemoryStore.
 //
 // `buildRateLimitStore` is re-exported here for the existing startup / ioredis
 // contract regression suites that introspect it via `require('../app')`.
@@ -214,7 +217,11 @@ export const authLimiter = rateLimit({
   message: 'Too many auth attempts, please try again later.',
   standardHeaders: true,
   legacyHeaders: false,
-  passOnStoreError: true,
+  // SECURITY (finding #7): FAIL CLOSED. The store is the strictly-bounded
+  // fallback composite, which degrades to bounded local counting on a Redis
+  // outage; the only way it can throw is if the local fallback itself fails, in
+  // which case the request MUST be denied rather than allowed unfettered.
+  passOnStoreError: false,
 });
 
 // Password change: short window strict limit to stop forced rotations.
@@ -225,7 +232,8 @@ export const authChangePwLimiter = rateLimit({
   message: 'Too many password change attempts, please try again in an hour.',
   standardHeaders: true,
   legacyHeaders: false,
-  passOnStoreError: true,
+  // SECURITY (finding #7): fail closed — bounded fallback, deny if it errors.
+  passOnStoreError: false,
 });
 
 // Password reset redemption: the reset token is a signed, 128-bit, single-use,
@@ -242,7 +250,8 @@ export const resetPasswordLimiter = rateLimit({
   message: 'Too many password reset attempts, please try again later.',
   standardHeaders: true,
   legacyHeaders: false,
-  passOnStoreError: true,
+  // SECURITY (finding #7): fail closed — bounded fallback, deny if it errors.
+  passOnStoreError: false,
 });
 
 // Payment initiation / verification: per-IP 15/15 mins = 1/min avg (blocks carder enumeration).
@@ -253,7 +262,8 @@ export const paymentLimiter = rateLimit({
   message: 'Too many payment requests, please try again later.',
   standardHeaders: true,
   legacyHeaders: false,
-  passOnStoreError: true,
+  // SECURITY (finding #7): fail closed — bounded fallback, deny if it errors.
+  passOnStoreError: false,
 });
 
 // Admin mutations (POST/PATCH/DELETE) and bulk uploads.
@@ -264,7 +274,8 @@ export const adminMutationLimiter = rateLimit({
   message: 'Too many admin mutation requests, please try again later.',
   standardHeaders: true,
   legacyHeaders: false,
-  passOnStoreError: true,
+  // SECURITY (finding #7): fail closed — bounded fallback, deny if it errors.
+  passOnStoreError: false,
 });
 
 // Webhooks: providers may call frequently, keep generous.
@@ -319,7 +330,8 @@ export const reportsExportLimiter = rateLimit({
   message: 'Too many report export requests, please try again later.',
   standardHeaders: true,
   legacyHeaders: false,
-  passOnStoreError: true,
+  // SECURITY (finding #7): fail closed — bounded fallback, deny if it errors.
+  passOnStoreError: false,
 });
 app.use(/^\/api\/v1\/reports\/.*\/?(export|download)$/i, reportsExportLimiter);
 

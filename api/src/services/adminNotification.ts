@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../config/database';
+import { redactForLog } from '../utils/redact';
 
 export type AdminNotificationType =
   | 'LARGE_PAYMENT'
@@ -37,7 +38,7 @@ export class AdminNotificationService {
       });
       return row;
     } catch (err) {
-      console.warn('[AdminNotification] create failed:', (err as Error)?.message);
+      console.warn('[AdminNotification] create failed:', redactForLog((err as Error)?.message ?? err, 300));
       return null;
     }
   }

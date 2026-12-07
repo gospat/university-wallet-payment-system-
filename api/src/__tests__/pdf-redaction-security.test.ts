@@ -207,7 +207,10 @@ describe('B2 — Centralized secret redaction (utils/redact.ts)', () => {
 
   it('B2.14 payment service imports SECRET_PATTERNS from utils/redact (no local duplicate)', () => {
     const payment = readSrc('services/payment.ts');
-    expect(payment).toMatch(/import\s*\{\s*SECRET_PATTERNS\s*\}\s*from\s*'\.\.\/utils\/redact'/);
+    // SECRET_PATTERNS must be imported from the central redactor. Other named
+    // imports from the same module (e.g. redactForLog, added by finding #8) are
+    // permitted — only a LOCAL redefinition is forbidden.
+    expect(payment).toMatch(/import\s*\{[^}]*\bSECRET_PATTERNS\b[^}]*\}\s*from\s*'\.\.\/utils\/redact'/);
     // No second local definition of the array.
     const localDefs = payment.match(/const\s+SECRET_PATTERNS\s*=\s*\[/g);
     expect(localDefs).toBeNull();

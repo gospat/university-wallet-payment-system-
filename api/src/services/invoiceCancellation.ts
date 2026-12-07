@@ -9,6 +9,7 @@ import {
   releaseInvoiceOperationLockByToken,
   releaseInvoiceOperationLock,
 } from '../utils/invoiceLock';
+import { redactForLog } from '../utils/redact';
 
 const JSON_DB_NULL = Prisma.JsonNull;
 
@@ -332,7 +333,7 @@ export class InvoiceCancellationService {
           '[invoiceCancellation.ts:cancelInvoice] Safe CAS invoice lock release failed for invId='
             + String(invoiceId)
             + '; allowing TTL auto-expiry (ownerless release intentionally skipped). Details: '
-            + String((err as Error)?.message ?? err).slice(0, 160),
+            + redactForLog((err as Error)?.message ?? err, 160),
         );
       }
     }

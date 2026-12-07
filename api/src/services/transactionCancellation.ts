@@ -17,6 +17,7 @@ import {
 } from '../utils/invoiceLock';
 import { getPaymentProvider } from '../services/payment/providerFactory';
 import { VerifyResult } from '../services/payment/types';
+import { redactForLog } from '../utils/redact';
 
 const JSON_DB_NULL = Prisma.JsonNull;
 
@@ -934,7 +935,7 @@ export class TransactionCancellationService {
           '[transactionCancellation.ts:cancelTransaction] Safe CAS invoice lock release failed for invId='
             + String(invoiceId)
             + '; allowing TTL auto-expiry (ownerless release intentionally skipped). Details: '
-            + String((err as Error)?.message ?? err).slice(0, 160),
+            + redactForLog((err as Error)?.message ?? err, 160),
         );
       }
     }

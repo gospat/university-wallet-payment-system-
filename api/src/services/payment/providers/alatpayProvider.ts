@@ -19,6 +19,7 @@ import {
   generateAlatpayPlaceholderRefs,
   AlatpayPopupUnavailableError,
 } from '../../../utils/alatpay';
+import { redactForLog } from '../../../utils/redact';
 
 function isAlatpayPopupModeEnabled(): boolean {
   return process.env.ALATPAY_USE_POPUP_CHECKOUT === 'true';
@@ -215,7 +216,7 @@ export class AlatpayProvider implements IPaymentProvider {
           opts.reference) as string;
       const sessionId = (data.sessionId ?? data.paymentReference ?? null) as string | null;
       console.info(
-        JSON.stringify({
+        redactForLog(JSON.stringify({
           provider: 'ALATPAY',
           operation: 'initialize',
           mode: 'legacy_paylink',
@@ -227,7 +228,7 @@ export class AlatpayProvider implements IPaymentProvider {
           internalReference: opts.reference,
           wemaReference,
           elapsedMs,
-        }),
+        }), 1000),
       );
       const resultBase: InitializeResult = {
         checkoutUrl,

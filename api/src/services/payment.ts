@@ -41,7 +41,7 @@ import {
 } from '../utils/invoiceLock';
 // Centralized secret-redaction policy (Package B2) — one source of truth shared
 // with the global error handler and every other log/diagnostic surface.
-import { SECRET_PATTERNS } from '../utils/redact';
+import { SECRET_PATTERNS, redactForLog } from '../utils/redact';
 
 type ReqLike = any;
 
@@ -941,7 +941,7 @@ export class PaymentService {
             },
           });
         } catch (persistErr) {
-          console.warn('[initiatePayment:catch] best-effort persist failure (ignored, will propagate original error instead):', (persistErr as Error)?.message);
+          console.warn('[initiatePayment:catch] best-effort persist failure (ignored, will propagate original error instead):', redactForLog((persistErr as Error)?.message ?? persistErr, 300));
         }
         try {
           writeAudit(req, {
@@ -961,7 +961,7 @@ export class PaymentService {
             },
           });
         } catch (auditErr) {
-          console.warn('[initiatePayment:catch] audit write failed (ignored):', (auditErr as Error)?.message);
+          console.warn('[initiatePayment:catch] audit write failed (ignored):', redactForLog((auditErr as Error)?.message ?? auditErr, 300));
         }
       }
       throw err;
@@ -989,7 +989,7 @@ export class PaymentService {
             '[payment.ts:initiatePayment] Safe CAS release invoice lock failed for invId='
               + String(inv.id)
               + '; allowing TTL auto-expiry (ownerless release intentionally skipped). Details: '
-              + String((err as Error)?.message ?? err).slice(0, 160),
+              + redactForLog((err as Error)?.message ?? err, 160),
           );
         }
       }
@@ -2223,7 +2223,7 @@ export class PaymentService {
           await (tx as any).generalLedger.createMany({ data: glEntries, skipDuplicates: true });
         }
       } catch (glErr) {
-        console.warn('[verifyPayment:GL] GL write failed (non-fatal, tx already committed inner):', (glErr as Error)?.message?.slice(0, 200));
+        console.warn('[verifyPayment:GL] GL write failed (non-fatal, tx already committed inner):', redactForLog((glErr as Error)?.message ?? glErr, 200));
       }
 
       // 8. Audit paymentVerified success
@@ -2305,7 +2305,7 @@ export class PaymentService {
                 },
               });
             } catch (emailErr) {
-              console.warn('[verifyPayment:post-commit] dispatchEmail failed:', (emailErr as Error)?.message);
+              console.warn('[verifyPayment:post-commit] dispatchEmail failed:', redactForLog((emailErr as Error)?.message ?? emailErr, 300));
             }
           }
 
@@ -2323,7 +2323,7 @@ export class PaymentService {
               threshold,
             );
           } catch (notifErr) {
-            console.warn('[verifyPayment:post-commit] emitLargePayment failed:', (notifErr as Error)?.message);
+            console.warn('[verifyPayment:post-commit] emitLargePayment failed:', redactForLog((notifErr as Error)?.message ?? notifErr, 300));
           }
         }
 
@@ -2339,7 +2339,7 @@ export class PaymentService {
               userId: studentId,
             });
           } catch (notifErr) {
-            console.warn('[verifyPayment:post-commit] emitAnomaly UNDERPAID failed:', (notifErr as Error)?.message);
+            console.warn('[verifyPayment:post-commit] emitAnomaly UNDERPAID failed:', redactForLog((notifErr as Error)?.message ?? notifErr, 300));
           }
         } else if (status === 'OVERPAID' || (verified === false && paidMinor > outerExpectedKobo)) {
           try {
@@ -2352,7 +2352,7 @@ export class PaymentService {
               userId: studentId,
             });
           } catch (notifErr) {
-            console.warn('[verifyPayment:post-commit] emitAnomaly OVERPAID failed:', (notifErr as Error)?.message);
+            console.warn('[verifyPayment:post-commit] emitAnomaly OVERPAID failed:', redactForLog((notifErr as Error)?.message ?? notifErr, 300));
           }
         }
 
@@ -2370,12 +2370,12 @@ export class PaymentService {
               userId: studentId,
             });
           } catch (notifErr) {
-            console.warn('[verifyPayment:post-commit] emitFailedPayment failed:', (notifErr as Error)?.message);
+            console.warn('[verifyPayment:post-commit] emitFailedPayment failed:', redactForLog((notifErr as Error)?.message ?? notifErr, 300));
           }
         }
       }
     } catch (outerErr) {
-      console.warn('[verifyPayment:post-commit] hook error (swallowed):', (outerErr as Error)?.message);
+      console.warn('[verifyPayment:post-commit] hook error (swallowed):', redactForLog((outerErr as Error)?.message ?? outerErr, 300));
     }
 
     return result;

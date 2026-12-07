@@ -14,6 +14,7 @@ import {
 import { validateBody, validateParams, validateQuery } from '../middlewares/validate';
 import { z } from 'zod';
 import { sendStudentBillAssigned } from '../services/email';
+import { redactForLog } from '../utils/redact';
 import {
   CancelInvoiceBodySchema,
   InvoiceCancellationService,
@@ -208,7 +209,7 @@ export const createDirectStudentBill = [
         emailQueued = !!ok;
       } catch (e: any) {
         emailError = e?.message ?? String(e);
-        try { console.warn('[directBill.email] notify failed:', emailError); } catch {}
+        try { console.warn('[directBill.email] notify failed:', redactForLog(emailError, 300)); } catch {}
       }
     })().catch(() => {});
     res.status(created ? 201 : 200).json({
