@@ -18,7 +18,9 @@
 
 import { Job, Queue, Worker, Processor } from 'bullmq';
 import Redis from 'ioredis';
+import { CronExpressionParser } from 'cron-parser';
 import { createBullmqProducerConnection, createBullmqWorkerConnection } from './redis';
+import { redactErrorForLog, redactForLog } from '../utils/redact';
 
 export type JobTopic =
   | 'paystack.webhook'
@@ -40,6 +42,14 @@ export interface DispatchOptions {
   retries?: number;
   priority?: 'low' | 'normal' | 'high';
   deduplicate?: boolean;
+  /**
+   * Package C1: when true, this job MUST be handed to a real BullMQ worker —
+   * the sync in-process fallback is DISABLED. If Redis/queue is unavailable the
+   * dispatch throws instead of materialising the work inside the caller's HTTP
+   * request. Used by large report exports (200k-row XLSX/PDF generation must
+   * never run inline on the request thread).
+   */
+  requireAsync?: boolean;
 }
 
 export interface HandlerCtx {
@@ -219,7 +229,7 @@ async function runWithRetries<P>(
   // eslint-disable-next-line no-console
   console.error(
     `[queue:degraded] FAILED topic=${topic} jobId=${jobId ?? 'n/a'} attempts=${attempts} — final error:`,
-    lastErr,
+    redactErrorForLog(lastErr),
     '\n  payload keys =',
     payloadKeys.join(',') || '(none)',
   );
@@ -272,7 +282,7 @@ function ensureWorker<P>(topic: string, handler: Handler<P>): Worker | null {
     // eslint-disable-next-line no-console
     console.error(
       `[queue:bullmq] FAILED topic=${topic} jobId=${job?.id ?? 'n/a'} attempts=${job?.attemptsMade ?? 0}:`,
-      err?.message ?? err,
+      redactForLog((err as Error)?.message ?? err, 300),
     );
   });
   _workerByTopic.set(topic, w);
@@ -317,7 +327,7 @@ export async function dispatchJob<P = unknown>(
   payload: P,
   opts: DispatchOptions = {},
 ): Promise<void> {
-  const { jobId, delayMs = 0, retries: retriesOpt, priority = 'normal', deduplicate = true } = opts;
+  const { jobId, delayMs = 0, retries: retriesOpt, priority = 'normal', deduplicate = true, requireAsync = false } = opts;
   const defaults = TOPIC_DEFAULTS[topic] ?? { retries: 2, attempts: 3 };
   const retries = retriesOpt ?? defaults.retries;
   const handler = _handlers.get(topic);
@@ -343,17 +353,29 @@ export async function dispatchJob<P = unknown>(
         return;
       }
     } catch (bullErr) {
+      if (requireAsync) {
+        // Package C1: never run a large report export inline on the request
+        // thread — surface the failure so the caller can 503 / retry.
+        throw new Error(
+          `[queue] async dispatch required for topic=${topic} but BullMQ enqueue failed: ${(bullErr as Error)?.message ?? bullErr}`,
+        );
+      }
       if (!_degradedLogIssued) {
         // eslint-disable-next-line no-console
-        console.warn('[queue] BullMQ enqueue failed — falling back to sync inline execution:', (bullErr as Error)?.message);
+        console.warn('[queue] BullMQ enqueue failed — falling back to sync inline execution:', redactForLog((bullErr as Error)?.message ?? bullErr, 200));
         _degradedLogIssued = true;
       }
       // fall through → sync execution below
     }
-  } else if (!_degradedLogIssued) {
+  } else if (!requireAsync && !_degradedLogIssued) {
     // eslint-disable-next-line no-console
     console.warn('[queue] Redis unavailable — running jobs synchronously (degraded mode).');
     _degradedLogIssued = true;
+  }
+
+  if (requireAsync) {
+    // Package C1: async-only topic and no healthy queue → throw (no sync fallback).
+    throw new Error(`[queue] async dispatch required for topic=${topic} but Redis/queue is unavailable`);
   }
 
   // Slow path: synchronous inline execution with retries.
@@ -391,35 +413,70 @@ export function frequencyToCron(frequency: string, cronExpression?: string): str
   }
 }
 
-export function computeNextRunAt(frequency: string, cronExpression?: string): Date | null {
+/**
+ * Explicit timezone for all scheduled-report cron evaluation (Package C4).
+ *
+ * A scheduled report must fire at the intended LOCAL (Lagos) wall-clock time.
+ * Evaluating the expression in the server's process timezone (the old
+ * behaviour) shifts every run by the host/UTC offset and drifts across DST in
+ * other regions. Overridable for tests / non-Nigerian deployments.
+ */
+export const REPORT_SCHEDULE_TZ = process.env.REPORT_SCHEDULE_TZ || 'Africa/Lagos';
+
+/**
+ * Standards-compliant validation helper (Package C4). Delegates to
+ * `cron-parser` so the scheduler and the HTTP validator share ONE definition
+ * of "valid 5-field cron". Returns false (never throws) for malformed input.
+ */
+export function isValidCronExpression(expr: string | undefined | null): boolean {
+  if (!expr || typeof expr !== 'string') return false;
+  const trimmed = expr.trim();
+  if (!trimmed) return false;
+  try {
+    CronExpressionParser.parse(trimmed, { tz: REPORT_SCHEDULE_TZ });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Compute the next run instant for a scheduled report (Package C4).
+ *
+ * Replaces the previous hand-rolled evaluator, which (a) interpreted the cron
+ * fields in the SERVER's local timezone and (b) used naive `Number()` coercion
+ * with unbounded `setDate`/`setMonth` increment loops — so list, range and step
+ * fields such as `1,15`, `1,4,7,10` and `a-b` produced wrong dates and a
+ * malformed expression could loop without converging. We now delegate to the
+ * approved standards-compliant `cron-parser` with an EXPLICIT timezone.
+ *
+ * Returns `null` for an unknown frequency or an invalid expression — the caller
+ * stores `nextRunAt = null` and the schedule record is still persisted.
+ */
+export function computeNextRunAt(
+  frequency: string,
+  cronExpression?: string,
+  from: Date = new Date(),
+): Date | null {
   const cron = frequencyToCron(frequency, cronExpression);
   if (!cron) return null;
-  const parts = cron.split(/\s+/);
-  if (parts.length < 5) return null;
-  const [min, hour, dom, month, dow] = parts;
-  const now = new Date();
-  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Number(hour) || 0, Number(min) || 0, 0, 0);
-  if (next <= now) {
-    next.setDate(next.getDate() + 1);
+  try {
+    const interval = CronExpressionParser.parse(cron, { currentDate: from, tz: REPORT_SCHEDULE_TZ });
+    return interval.next().toDate();
+  } catch {
+    return null;
   }
-  if (dow !== '*' && dow !== undefined) {
-    const targetDow = Number(dow);
-    const diff = ((targetDow - next.getDay() + 7) % 7) || 7;
-    next.setDate(next.getDate() + diff - 1);
-  }
-  if (dom !== '*' && dom !== undefined) {
-    const targetDom = Number(dom);
-    while (next.getDate() !== targetDom) {
-      next.setDate(next.getDate() + 1);
-    }
-  }
-  if (month !== '*' && month !== undefined) {
-    const targetMonth = Number(month) - 1;
-    while (next.getMonth() !== targetMonth) {
-      next.setMonth(next.getMonth() + 1);
-    }
-  }
-  return next;
+}
+
+/**
+ * BullMQ v5 forbids ':' in custom job ids (the ONLY exception is the legacy
+ * 3-part `a:b:c` repeatable-job form). The previous `scheduled-report:${id}`
+ * id therefore THREW at enqueue time on a real Redis. This produces a
+ * colon-free, stable, per-schedule id instead.
+ */
+export function makeScheduledReportJobId(scheduledReportId: number | string): string {
+  const safe = String(scheduledReportId ?? '').replace(/[^A-Za-z0-9_-]/g, '-');
+  return `scheduled-report-${safe}`;
 }
 
 export async function scheduleRecurring(
@@ -435,14 +492,20 @@ export async function scheduleRecurring(
   try {
     const q = ensureQueue('report.scheduled');
     if (!q) return;
+    // BullMQ-safe id (no colon).
+    const safeJobId = makeScheduledReportJobId(jobId);
     try {
-      await q.remove(jobId);
+      await q.remove(safeJobId);
     } catch {
       /* ignore remove errors (job may not exist) */
     }
     await q.add('report.scheduled.tick', payload, {
-      jobId,
-      repeat: { pattern: cron },
+      jobId: safeJobId,
+      // EXPLICIT timezone so the BullMQ repeat schedule and the stored
+      // `nextRunAt` (computeNextRunAt, same REPORT_SCHEDULE_TZ) denote the SAME
+      // Lagos wall-clock instant. Without `tz`, BullMQ evaluates the cron in the
+      // server process timezone and the two drift apart.
+      repeat: { pattern: cron, tz: REPORT_SCHEDULE_TZ },
       removeOnComplete: 1000,
       removeOnFail: 5000,
     } as any);

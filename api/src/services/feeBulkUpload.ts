@@ -175,7 +175,7 @@ async function parseCsvOrXlsx(filePath: string, fileName: string): Promise<Recor
         error: (err) => reject(err),
       });
     });
-  } else if (ext === '.xlsx' || ext === '.xls') {
+  } else if (ext === '.xlsx') {
     const buf = await fs.promises.readFile(filePath);
     const wb = await XLSX.read(buf, { type: 'buffer', cellDates: true });
     const sheet = wb.Sheets[wb.SheetNames[0]];

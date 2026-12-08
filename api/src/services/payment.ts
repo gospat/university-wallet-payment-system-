@@ -39,6 +39,9 @@ import {
   releaseInvoiceOperationLockByToken,
   releaseInvoiceOperationLock,
 } from '../utils/invoiceLock';
+// Centralized secret-redaction policy (Package B2) — one source of truth shared
+// with the global error handler and every other log/diagnostic surface.
+import { SECRET_PATTERNS, redactForLog } from '../utils/redact';
 
 type ReqLike = any;
 
@@ -240,19 +243,6 @@ type SafeDiagnostic = {
   safeCode: string | null;
   sanitizedMessage: string;
 };
-
-const SECRET_PATTERNS = [
-  /sk[_-][A-Za-z0-9_-]{8,}/gi,
-  /pk[_-][A-Za-z0-9_-]{8,}/gi,
-  /Bearer\s+[A-Za-z0-9_\-.]{8,}/gi,
-  /Basic\s+[A-Za-z0-9+/=]{8,}/gi,
-  /Authorization:?\s*[^\s,;]{4,}/gi,
-  /(password|secret|token|apikey|api[_-]?key|webhook[_-]?secret|jwt[_-]?secret)\s*[:=]\s*[^\s,;&]{4,}/gi,
-  /(alatpay|paystack)\s*(secret|key|private)\s*[:=]\s*[A-Za-z0-9]{8,}/gi,
-  /[A-Za-z0-9]{32,}/g,
-  /https?:\/\/[^\s"'<>]*(token|key|secret|auth|password|access_token|signature)=[^\s"'<>]+/gi,
-  /cookie:?\s*[^\n]{8,}/gi,
-];
 
 const NETWORK_CODE_ALLOWLIST = new Set<string>([
   'ECONNRESET', 'ECONNREFUSED', 'ECONNABORTED',
@@ -951,7 +941,7 @@ export class PaymentService {
             },
           });
         } catch (persistErr) {
-          console.warn('[initiatePayment:catch] best-effort persist failure (ignored, will propagate original error instead):', (persistErr as Error)?.message);
+          console.warn('[initiatePayment:catch] best-effort persist failure (ignored, will propagate original error instead):', redactForLog((persistErr as Error)?.message ?? persistErr, 300));
         }
         try {
           writeAudit(req, {
@@ -971,7 +961,7 @@ export class PaymentService {
             },
           });
         } catch (auditErr) {
-          console.warn('[initiatePayment:catch] audit write failed (ignored):', (auditErr as Error)?.message);
+          console.warn('[initiatePayment:catch] audit write failed (ignored):', redactForLog((auditErr as Error)?.message ?? auditErr, 300));
         }
       }
       throw err;
@@ -999,7 +989,7 @@ export class PaymentService {
             '[payment.ts:initiatePayment] Safe CAS release invoice lock failed for invId='
               + String(inv.id)
               + '; allowing TTL auto-expiry (ownerless release intentionally skipped). Details: '
-              + String((err as Error)?.message ?? err).slice(0, 160),
+              + redactForLog((err as Error)?.message ?? err, 160),
           );
         }
       }
@@ -2031,19 +2021,16 @@ export class PaymentService {
       }
 
       // 7a. YEARLY-SEQUENCED Receipt counter: RCPT/<YYYY>/00001 (resets Jan 1)
-      //     Safety: NEVER issue two receipts for the same invoice or transaction.
-      //     If a receipt already exists for this invoiceId or transactionId, skip
-      //     creation, load the existing one and use it instead (guarantees matching).
-      let existingReceiptForTx: any = null;
-      if (latest.invoiceId) {
-        existingReceiptForTx = await tx.receipt.findFirst({
-          where: { OR: [{ invoiceId: latest.invoiceId }, { transactionId: latest.id }] },
-        });
-      } else {
-        existingReceiptForTx = await tx.receipt.findFirst({
-          where: { transactionId: latest.id },
-        });
-      }
+      //     Invariant: ONE successful payment transaction → AT MOST ONE receipt.
+      //     An invoice may legitimately have MULTIPLE receipts when several
+      //     successful transactions settle it (partial payments: e.g. ₦200k +
+      //     ₦300k against a ₦500k invoice). Receipt idempotency is therefore
+      //     keyed on transactionId ONLY — never on invoiceId — so a later partial
+      //     payment cannot silently reuse an earlier transaction's receipt.
+      //     Backed by the DB UNIQUE(receipts.transactionId) constraint.
+      const existingReceiptForTx: any = await tx.receipt.findFirst({
+        where: { transactionId: latest.id },
+      });
       let receiptRow: any;
       let receiptNumber: string | null = null;
       const convenienceFee = money(Number((amountBreakdown as any).convenienceFee ?? 0));
@@ -2236,7 +2223,7 @@ export class PaymentService {
           await (tx as any).generalLedger.createMany({ data: glEntries, skipDuplicates: true });
         }
       } catch (glErr) {
-        console.warn('[verifyPayment:GL] GL write failed (non-fatal, tx already committed inner):', (glErr as Error)?.message?.slice(0, 200));
+        console.warn('[verifyPayment:GL] GL write failed (non-fatal, tx already committed inner):', redactForLog((glErr as Error)?.message ?? glErr, 200));
       }
 
       // 8. Audit paymentVerified success
@@ -2318,7 +2305,7 @@ export class PaymentService {
                 },
               });
             } catch (emailErr) {
-              console.warn('[verifyPayment:post-commit] dispatchEmail failed:', (emailErr as Error)?.message);
+              console.warn('[verifyPayment:post-commit] dispatchEmail failed:', redactForLog((emailErr as Error)?.message ?? emailErr, 300));
             }
           }
 
@@ -2336,7 +2323,7 @@ export class PaymentService {
               threshold,
             );
           } catch (notifErr) {
-            console.warn('[verifyPayment:post-commit] emitLargePayment failed:', (notifErr as Error)?.message);
+            console.warn('[verifyPayment:post-commit] emitLargePayment failed:', redactForLog((notifErr as Error)?.message ?? notifErr, 300));
           }
         }
 
@@ -2352,7 +2339,7 @@ export class PaymentService {
               userId: studentId,
             });
           } catch (notifErr) {
-            console.warn('[verifyPayment:post-commit] emitAnomaly UNDERPAID failed:', (notifErr as Error)?.message);
+            console.warn('[verifyPayment:post-commit] emitAnomaly UNDERPAID failed:', redactForLog((notifErr as Error)?.message ?? notifErr, 300));
           }
         } else if (status === 'OVERPAID' || (verified === false && paidMinor > outerExpectedKobo)) {
           try {
@@ -2365,7 +2352,7 @@ export class PaymentService {
               userId: studentId,
             });
           } catch (notifErr) {
-            console.warn('[verifyPayment:post-commit] emitAnomaly OVERPAID failed:', (notifErr as Error)?.message);
+            console.warn('[verifyPayment:post-commit] emitAnomaly OVERPAID failed:', redactForLog((notifErr as Error)?.message ?? notifErr, 300));
           }
         }
 
@@ -2383,12 +2370,12 @@ export class PaymentService {
               userId: studentId,
             });
           } catch (notifErr) {
-            console.warn('[verifyPayment:post-commit] emitFailedPayment failed:', (notifErr as Error)?.message);
+            console.warn('[verifyPayment:post-commit] emitFailedPayment failed:', redactForLog((notifErr as Error)?.message ?? notifErr, 300));
           }
         }
       }
     } catch (outerErr) {
-      console.warn('[verifyPayment:post-commit] hook error (swallowed):', (outerErr as Error)?.message);
+      console.warn('[verifyPayment:post-commit] hook error (swallowed):', redactForLog((outerErr as Error)?.message ?? outerErr, 300));
     }
 
     return result;

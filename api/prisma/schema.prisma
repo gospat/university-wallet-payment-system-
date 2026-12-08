@@ -508,7 +508,11 @@ model Receipt {
   id                Int         @id @default(autoincrement())
   receiptNumber     String      @unique
   verificationToken String      @unique
-  transactionId     Int
+  // Invariant: ONE successful payment transaction maps to AT MOST ONE receipt.
+  // An invoice may have several receipts (partial payments across multiple
+  // transactions), so receipt idempotency must be keyed on transactionId and
+  // NEVER on invoiceId. Enforced at the database level by this unique index.
+  transactionId     Int         @unique
   invoiceId         Int?
   studentId         Int
   paidAmount        Decimal     @db.Decimal(15, 2)
@@ -532,9 +536,11 @@ model Receipt {
   voidedBy          User?       @relation("ReceiptVoidedBy", fields: [voidedById], references: [id])
   refundedIn        Refund[]
 
-  @@index([transactionId])
   @@index([receiptNumber])
   @@index([studentId, paidAt])
+  // E3: leading-column index for date-ranged reporting (reports filter on
+  // receipt paidAt alone — the composite above cannot serve that as a range).
+  @@index([paidAt])
   @@map("receipts")
 }
 
@@ -661,6 +667,59 @@ model ImportRow {
   @@index([status])
   @@index([studentId])
   @@map("import_rows")
+}
+
+/// Durable staging for the student bulk-import workflow (Package D1).
+///
+/// Replaces the previous process-local `Map<string, UploadStage>`: the parsed
+/// and validated upload is now authoritative in MySQL, so an upload survives an
+/// API restart, a worker restart, or the request being routed to a different
+/// API instance between "upload/preview" and "confirm".
+///
+/// Only workflow/staging state lives here — never financial state. The raw
+/// multipart file is still removed from disk immediately after parsing; nothing
+/// here is a payment, receipt, settlement, invoice or GL record.
+model StudentUploadStage {
+  id                  Int      @id @default(autoincrement())
+  uploadId            String   @unique @db.VarChar(64)
+  fileName            String   @db.VarChar(255)
+  actorId             Int
+  /// PENDING (awaiting confirm) | CONSUMED (import enqueued) | EXPIRED.
+  status              String   @default("PENDING") @db.VarChar(16)
+  totalRecords        Int      @default(0)
+  validRecords        Int      @default(0)
+  invalidRecords      Int      @default(0)
+  duplicateWithinFile Int      @default(0)
+  duplicateExistingDb Int      @default(0)
+  missingColumns      Json?
+  createdAt           DateTime @default(now())
+  expiresAt           DateTime
+
+  rows                StudentUploadStageRow[]
+
+  @@index([actorId])
+  @@index([expiresAt])
+  @@index([status])
+  @@map("student_upload_stages")
+}
+
+/// One staged row of a `StudentUploadStage`. `kind` records which bucket the
+/// row belongs to so the exact preview payload can be reconstructed on any
+/// instance: VALID | PROBLEM | DB_DUP | WITHIN_DUP.
+model StudentUploadStageRow {
+  id             Int                @id @default(autoincrement())
+  stageId        Int
+  rowNumber      Int
+  kind           String             @db.VarChar(24)
+  record         Json
+  errors         Json?
+  keys           Json?
+  existingUserId Int?
+
+  stage          StudentUploadStage @relation(fields: [stageId], references: [id], onDelete: Cascade)
+
+  @@index([stageId])
+  @@map("student_upload_stage_rows")
 }
 
 

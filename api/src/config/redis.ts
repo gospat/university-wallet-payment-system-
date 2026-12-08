@@ -1,5 +1,6 @@
 import Redis from 'ioredis';
 import { RedisOptions } from 'ioredis';
+import { redactErrorForLog } from '../utils/redact';
 
 const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
 const isTestEnv = process.env.NODE_ENV === 'test';
@@ -21,7 +22,7 @@ function attachCommonListeners(client: Redis, { silentOnConnRefused }: { silentO
     if (connRefused && silentOnConnRefused) {
       return;
     }
-    console.error('Redis error', err);
+    console.error('Redis error', redactErrorForLog(err));
   });
 }
 

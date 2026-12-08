@@ -2,6 +2,7 @@
 // All repeated validation/sanitization patterns across the API MUST live here.
 
 import crypto from 'crypto';
+import fs from 'fs';
 import { AppError } from './AppError';
 
 const CSV_FORMULA_TRIGGER = /^[=+\-@\t\r|%]/;
@@ -33,6 +34,25 @@ export const MAX_UPLOAD_ROWS = 200_000;
 export const MAX_UPLOAD_COLUMNS = 200;
 
 /**
+ * Operational ceiling for a NORMAL admin student bulk upload (Package D3).
+ *
+ * The browser upload path is not a data-migration tool. Historical/legacy
+ * migrations must use a dedicated migration workflow, so normal admin uploads
+ * are capped at a size the current in-memory spreadsheet parser can serve
+ * comfortably. Enforced SERVER-SIDE; the frontend may warn but never decides.
+ */
+export const MAX_STUDENT_IMPORT_ROWS = 10_000;
+
+/**
+ * XLSX (ZIP) archive resource limits (Package D4). Applied to the archive's
+ * central directory BEFORE the workbook is handed to the parser, so a
+ * decompression bomb is rejected without ever being decompressed. Fails closed.
+ */
+export const MAX_XLSX_ENTRIES = 2_048;
+export const MAX_XLSX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
+export const MAX_XLSX_WORKSHEETS = 50;
+
+/**
  * Bound the size of an uploaded spreadsheet AFTER parsing (row/column count).
  * Complements the compressed-size cap enforced at the multipart layer so a
  * malicious 1,000,000-row CSV/XLSX (or a decompression bomb) is rejected with a
@@ -52,6 +72,137 @@ export function assertUploadWithinBounds(rowCount: number, columnCount: number):
     );
   }
 }
+
+/**
+ * Enforce the operationally-safe STUDENT import ceiling. Distinct from the
+ * memory-safety cap above: this is the "normal admin upload" limit (D3).
+ */
+export function assertStudentImportWithinBounds(rowCount: number, columnCount: number): void {
+  if (!Number.isFinite(rowCount) || rowCount > MAX_STUDENT_IMPORT_ROWS) {
+    throw new AppError(
+      `This file has too many rows (${rowCount}). A normal student upload is limited to ${MAX_STUDENT_IMPORT_ROWS.toLocaleString()} records. For larger historical imports, contact the system administrator to use the dedicated data-migration workflow.`,
+      413,
+    );
+  }
+  if (!Number.isFinite(columnCount) || columnCount > MAX_UPLOAD_COLUMNS) {
+    throw new AppError(
+      `This file has too many columns (${columnCount}). The maximum is ${MAX_UPLOAD_COLUMNS} columns per upload.`,
+      413,
+    );
+  }
+}
+
+// --- XLSX (ZIP) archive inspection -----------------------------------------
+
+export interface ZipInspection {
+  /** Number of entries recorded in the archive central directory. */
+  entries: number;
+  /** Sum of the (declared) uncompressed sizes of every entry, in bytes. */
+  totalUncompressedBytes: number;
+  /** Number of `xl/worksheets/sheetN.xml` parts (worksheet count). */
+  worksheets: number;
+}
+
+const EOCD_SIG = 0x06054b50;
+const CDH_SIG = 0x02014b50;
+const ZIP64_MARKER_16 = 0xffff;
+const ZIP64_MARKER_32 = 0xffffffff;
+
+function findEndOfCentralDirectory(buf: Buffer): number {
+  // The EOCD record is 22 bytes + up to 65,535 bytes of trailing comment.
+  const min = Math.max(0, buf.length - 22 - 0xffff);
+  for (let i = buf.length - 22; i >= min; i--) {
+    if (buf.readUInt32LE(i) === EOCD_SIG) return i;
+  }
+  return -1;
+}
+
+/**
+ * Inspect an XLSX archive's central directory WITHOUT decompressing it.
+ *
+ * Rejects (fails closed, as an AppError) when:
+ *   * the archive is malformed / truncated / not a ZIP;
+ *   * it uses ZIP64 (unbounded / oversized — never needed for a valid upload);
+ *   * it declares more entries than MAX_XLSX_ENTRIES;
+ *   * its total uncompressed size exceeds MAX_XLSX_UNCOMPRESSED_BYTES;
+ *   * it declares more worksheets than MAX_XLSX_WORKSHEETS.
+ *
+ * A well-formed, ordinary spreadsheet passes untouched.
+ */
+export function inspectZipArchive(buf: Buffer): ZipInspection {
+  const malformed = (detail: string): AppError =>
+    new AppError(`Malformed or unsupported spreadsheet archive (${detail}). Please re-export the file as .xlsx and try again.`, 400);
+
+  if (buf.length < 22) throw malformed('too small');
+  const eocd = findEndOfCentralDirectory(buf);
+  if (eocd < 0) throw malformed('no end-of-central-directory record');
+
+  const totalEntries = buf.readUInt16LE(eocd + 10);
+  const cdSize = buf.readUInt32LE(eocd + 12);
+  const cdOffset = buf.readUInt32LE(eocd + 16);
+
+  if (totalEntries === ZIP64_MARKER_16 || cdOffset === ZIP64_MARKER_32 || cdSize === ZIP64_MARKER_32) {
+    throw new AppError(
+      'This spreadsheet archive is too large (ZIP64) to be accepted for a normal upload. Please split it into smaller files.',
+      413,
+    );
+  }
+  if (totalEntries > MAX_XLSX_ENTRIES) {
+    throw new AppError(
+      `This spreadsheet archive contains too many parts (${totalEntries}). The maximum is ${MAX_XLSX_ENTRIES}.`,
+      413,
+    );
+  }
+  if (cdOffset + cdSize > buf.length) throw malformed('central directory out of bounds');
+
+  let entries = 0;
+  let totalUncompressedBytes = 0;
+  let worksheets = 0;
+  let p = cdOffset;
+
+  while (entries < totalEntries) {
+    if (p + 46 > buf.length || buf.readUInt32LE(p) !== CDH_SIG) {
+      throw malformed('truncated central directory');
+    }
+    const compressedSize = buf.readUInt32LE(p + 20);
+    const uncompressedSize = buf.readUInt32LE(p + 24);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const extraLen = buf.readUInt16LE(p + 30);
+    const commentLen = buf.readUInt16LE(p + 32);
+
+    if (uncompressedSize === ZIP64_MARKER_32 || compressedSize === ZIP64_MARKER_32) {
+      throw new AppError(
+        'This spreadsheet archive is too large (ZIP64) to be accepted for a normal upload. Please split it into smaller files.',
+        413,
+      );
+    }
+
+    totalUncompressedBytes += uncompressedSize;
+    if (totalUncompressedBytes > MAX_XLSX_UNCOMPRESSED_BYTES) {
+      throw new AppError(
+        `This spreadsheet expands to more than ${Math.floor(MAX_XLSX_UNCOMPRESSED_BYTES / (1024 * 1024))} MB when unpacked and is not accepted. This usually means the file is corrupt or a zip bomb.`,
+        413,
+      );
+    }
+
+    const name = buf.toString('utf8', p + 46, p + 46 + nameLen);
+    if (/^xl\/worksheets\/sheet\d+\.xml$/i.test(name)) {
+      worksheets += 1;
+      if (worksheets > MAX_XLSX_WORKSHEETS) {
+        throw new AppError(
+          `This workbook has too many worksheets (${worksheets}). The maximum is ${MAX_XLSX_WORKSHEETS}.`,
+          413,
+        );
+      }
+    }
+
+    entries += 1;
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+
+  return { entries, totalUncompressedBytes, worksheets };
+}
+
 
 // --- HTML escaping ---------------------------------------------------------
 
@@ -113,13 +264,6 @@ const SIGNATURES: SignatureCheck[] = [
     check: (b) => b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04,
   },
   {
-    mime: 'application/vnd.ms-excel',
-    ext: 'xls',
-    check: (b) =>
-      (b.length >= 8 && b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0) ||
-      (b.length >= 4 && b[0] === 0x09 && b[1] === 0x00 && b[2] === 0x04 && b[3] === 0x00),
-  },
-  {
     mime: 'text/csv',
     ext: 'csv',
     check: (b) => {
@@ -141,7 +285,12 @@ const SIGNATURES: SignatureCheck[] = [
   },
 ];
 
-export type FileKind = 'csv' | 'xlsx' | 'xls';
+/**
+ * Accepted spreadsheet kinds. Legacy `.xls` (BIFF/OLE2) is intentionally NOT
+ * supported: the parser path is XLSX (Office Open XML) only, so advertising
+ * `.xls` would accept files the parser cannot reliably read. (Package D5.)
+ */
+export type FileKind = 'csv' | 'xlsx';
 
 export interface FileValidation {
   ok: boolean;
@@ -150,33 +299,39 @@ export interface FileValidation {
   error?: string;
 }
 
+/** Upper bound on how much of an XLSX archive we will read to inspect it. */
+const MAX_ARCHIVE_SCAN_BYTES = 64 * 1024 * 1024;
+
 /**
  * Magic-byte + extension alignment validation for uploaded spreadsheets.
  * Blocks polyglot attacks (e.g. "harmless.csv.php" or "image.php.xlsx" with wrong bytes).
- * Reads up to 16KB from start of file — enough to catch ZIP headers (XLSX) / OLE2 (XLS) / CSV charset.
+ * Reads up to 16KB from start of file — enough to catch ZIP headers (XLSX) / CSV charset.
+ *
+ * For XLSX it additionally inspects the ZIP central directory (see
+ * `inspectZipArchive`) so a decompression bomb / malformed archive is rejected
+ * BEFORE the workbook is decompressed. Fails closed.
  */
-export function validateSpreadsheetBytes(filepath: string, declaredExtLower: string, allowedKinds: FileKind[] = ['csv', 'xlsx', 'xls']): FileValidation {
-  let buf: Buffer;
+export function validateSpreadsheetBytes(filepath: string, declaredExtLower: string, allowedKinds: FileKind[] = ['csv', 'xlsx']): FileValidation {
+  let head: Buffer;
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const fs = require('fs') as typeof import('fs');
     const fd = fs.openSync(filepath, 'r');
     try {
-      buf = Buffer.alloc(Math.min(16 * 1024, fs.fstatSync(fd).size));
-      fs.readSync(fd, buf, 0, buf.length, 0);
+      const size = fs.fstatSync(fd).size;
+      head = Buffer.alloc(Math.min(16 * 1024, size));
+      fs.readSync(fd, head, 0, head.length, 0);
     } finally {
       fs.closeSync(fd);
     }
   } catch {
     return { ok: false, error: 'File not accessible for validation. Please re-upload.' };
   }
-  if (buf.length === 0) return { ok: false, error: 'Empty file. Please upload a non-empty CSV/XLSX file.' };
+  if (head.length === 0) return { ok: false, error: 'Empty file. Please upload a non-empty CSV or XLSX file.' };
 
-  const matched = SIGNATURES.filter((sig) => allowedKinds.includes(sig.ext as FileKind)).find((sig) => sig.check(buf));
+  const matched = SIGNATURES.filter((sig) => allowedKinds.includes(sig.ext as FileKind)).find((sig) => sig.check(head));
   if (!matched) {
     return {
       ok: false,
-      error: `Unsupported file content. File extension "${declaredExtLower}" does not match its content bytes. Please upload a valid CSV, XLSX, or XLS file.`,
+      error: `Unsupported file content. File extension "${declaredExtLower}" does not match its content bytes. Please upload a valid CSV or XLSX file.`,
     };
   }
   // Cross-check declared extension against actual bytes (no "file.csv.exe" tricks, no polyglots).
@@ -186,6 +341,23 @@ export function validateSpreadsheetBytes(filepath: string, declaredExtLower: str
       ok: false,
       error: `File type mismatch. File claims extension "${declaredExtLower}" but its bytes are ${matched.ext.toUpperCase()}. Rename or re-export the file.`,
     };
+  }
+  if (matched.ext === 'xlsx') {
+    let full: Buffer;
+    try {
+      const stat = fs.statSync(filepath);
+      if (stat.size > MAX_ARCHIVE_SCAN_BYTES) {
+        return { ok: false, error: 'File is too large to validate. Please upload a smaller XLSX file.' };
+      }
+      full = fs.readFileSync(filepath);
+    } catch {
+      return { ok: false, error: 'File not accessible for validation. Please re-upload.' };
+    }
+    try {
+      inspectZipArchive(full);
+    } catch (e) {
+      return { ok: false, error: e instanceof AppError ? e.message : 'Malformed spreadsheet archive.' };
+    }
   }
   return { ok: true, mime: matched.mime, ext: matched.ext };
 }

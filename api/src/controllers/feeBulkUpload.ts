@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { validateBody, validateParams } from '../middlewares/validate';
 import { reqIp, reqUa } from '../utils/http';
 
-const ALLOWED_EXT = new Set(['.csv', '.xlsx', '.xls']);
+const ALLOWED_EXT = new Set(['.csv', '.xlsx']);
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 function ensureTmpDir() {

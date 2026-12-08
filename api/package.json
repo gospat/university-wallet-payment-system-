@@ -27,6 +27,7 @@
     "bullmq": "5.81.5",
     "cookie-parser": "1.4.7",
     "cors": "^2.8.5",
+    "cron-parser": "5.10.7",
     "csv-parser": "3.2.1",
     "dotenv": "^16.5.1",
     "exceljs": "4.4.0",
@@ -119,6 +120,7 @@
     "triple-beam": "1.4.1",
     "undici": "6.29.0",
     "undici-types": "6.29.0",
+    "unzipper": "^0.12.5",
     "uuid": "11.1.1",
     "webpack-sources": "3.6.0",
     "ws": "^8.23.1"

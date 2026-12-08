@@ -8,6 +8,7 @@
 import { Prisma, TransactionStatus, GeneralLedgerEntryType, PaymentGateway } from '@prisma/client';
 import prisma from '../../config/database';
 import { lagosBusinessDayRange } from '../reconciliation';
+import { redactForLog } from '../../utils/redact';
 const prismaAny = prisma as any;
 
 // ---- Money helpers ---------------------------------------------------------
@@ -629,7 +630,7 @@ export async function monthlyPayersRegister(f: ReportFilterCtx & { month?: strin
   if (f.month) whereList.push(Prisma.sql`DATE_FORMAT(DATE_ADD(r.paidAt, INTERVAL 1 HOUR), '%Y-%m') = ${f.month}`);
   const finalWhere = Prisma.join(whereList, ' AND ');
   const page = Math.max(1, Number(f.page ?? 1));
-  const pageSize = Math.min(500, Math.max(1, Number(f.pageSize ?? 50)));
+  const pageSize = Math.min(AGGREGATE_MAX_PAGE_SIZE, Math.max(1, Number(f.pageSize ?? 50)));
   const skip = (page - 1) * pageSize;
   const rowsSql = Prisma.sql`
     SELECT
@@ -658,7 +659,7 @@ export async function monthlyPayersRegister(f: ReportFilterCtx & { month?: strin
       LEFT  JOIN invoices i ON i.id = t.invoiceId
       LEFT  JOIN fees fe    ON fe.id = i.feeId
     WHERE ${finalWhere}
-    ORDER BY r.paidAt DESC
+    ORDER BY r.paidAt DESC, r.id DESC
     LIMIT ${pageSize} OFFSET ${skip}
   `;
   const countSql = Prisma.sql`SELECT COUNT(DISTINCT t.id) AS cnt
@@ -785,7 +786,7 @@ export async function paymentRegister(
   const sortField = TXN_SORT_TO_FIELD[sort];
   const { where } = buildSuccessReceiptTxCtx(f);
   const page = Math.max(1, Number(f.page ?? 1));
-  const pageSize = Math.min(500, Math.max(1, Number(f.pageSize ?? 50)));
+  const pageSize = Math.min(AGGREGATE_MAX_PAGE_SIZE, Math.max(1, Number(f.pageSize ?? 50)));
   const skip = (page - 1) * pageSize;
 
   // Settlement-status (drill-down facet) filter — READ-ONLY. The dashboard
@@ -859,7 +860,7 @@ export async function paymentRegister(
       LEFT  JOIN fee_categories fc ON fc.id = fe.categoryId
       LEFT  JOIN settlements s ON s.transactionId = t.id
     WHERE ${searchWhere}
-    ORDER BY ${Prisma.raw(sortField)} ${Prisma.raw(order.toUpperCase())}
+    ORDER BY ${Prisma.raw(sortField)} ${Prisma.raw(order.toUpperCase())}, t.id ${Prisma.raw(order.toUpperCase())}
     LIMIT ${pageSize} OFFSET ${skip}
   `;
   const countSql = Prisma.sql`SELECT COUNT(DISTINCT t.id) AS cnt
@@ -1155,7 +1156,7 @@ export async function outstandingDebtors(f: ReportFilterCtx & {
   if (f.minOutstanding) havingConds.push(Prisma.sql`outstanding >= ${f.minOutstanding}`);
   if (f.maxOutstanding) havingConds.push(Prisma.sql`outstanding <= ${f.maxOutstanding}`);
   const page = Math.max(1, Number(f.page ?? 1));
-  const pageSize = Math.min(500, Math.max(1, Number(f.pageSize ?? 50)));
+  const pageSize = Math.min(AGGREGATE_MAX_PAGE_SIZE, Math.max(1, Number(f.pageSize ?? 50)));
   const skip = (page - 1) * pageSize;
 
   const where: Prisma.Sql[] = [];
@@ -1194,7 +1195,7 @@ export async function outstandingDebtors(f: ReportFilterCtx & {
     WHERE ${whereSql}
     GROUP BY u.id, fe.id, i.session, i.status, i.dueDate
     HAVING ${Prisma.join(havingConds, ' AND ')}
-    ORDER BY outstanding DESC
+    ORDER BY outstanding DESC, u.id ASC, fe.id ASC, i.session ASC, i.status ASC, i.dueDate ASC
     LIMIT ${pageSize} OFFSET ${skip}
   `;
   const countSql = Prisma.sql`SELECT COUNT(*) AS cnt FROM (
@@ -1444,7 +1445,7 @@ export async function paymentGatewayReport(f: ReportFilterCtx) {
 // ---------------------------------------------------------------------------
 export async function settlementReport(f: ReportFilterCtx & { sort?: string; order?: 'asc'|'desc' }) {
   const page = Math.max(1, Number(f.page ?? 1));
-  const pageSize = Math.min(500, Math.max(1, Number(f.pageSize ?? 50)));
+  const pageSize = Math.min(AGGREGATE_MAX_PAGE_SIZE, Math.max(1, Number(f.pageSize ?? 50)));
   const skip = (page - 1) * pageSize;
   // Settlement asks a different question from payment reconciliation:
   // "did the expected money actually settle/credit?" A matched Bells payment is
@@ -1500,7 +1501,7 @@ export async function settlementReport(f: ReportFilterCtx & { sort?: string; ord
       LEFT  JOIN fees fe    ON fe.id = i.feeId
       LEFT  JOIN settlements s ON s.transactionId = t.id
     WHERE ${whereSql}
-    ORDER BY ${Prisma.raw(sortMap[sortRaw])} ${Prisma.raw(orderRaw)}
+    ORDER BY ${Prisma.raw(sortMap[sortRaw])} ${Prisma.raw(orderRaw)}, t.id ${Prisma.raw(orderRaw)}
     LIMIT ${pageSize} OFFSET ${skip}
   `;
   const countSql = Prisma.sql`SELECT COUNT(DISTINCT t.id) AS cnt
@@ -1891,7 +1892,7 @@ export async function chargesAndFeeIncome(f: ReportFilterCtx) {
 // ---------------------------------------------------------------------------
 export async function generalLedger(f: ReportFilterCtx & { entryType?: GeneralLedgerEntryType; sort?: string; order?: 'asc'|'desc' }) {
   const page = Math.max(1, Number(f.page ?? 1));
-  const pageSize = Math.min(500, Math.max(1, Number(f.pageSize ?? 50)));
+  const pageSize = Math.min(AGGREGATE_MAX_PAGE_SIZE, Math.max(1, Number(f.pageSize ?? 50)));
   const skip = (page - 1) * pageSize;
   const resolvedCategoryId = f.billCategoryId ?? f.feeCategoryId;
   const resolvedBillId = f.billId ?? f.feeId;
@@ -1944,7 +1945,7 @@ export async function generalLedger(f: ReportFilterCtx & { entryType?: GeneralLe
       LEFT JOIN invoices i     ON i.id = gl.invoiceId
       LEFT JOIN fees fe        ON fe.id = i.feeId
     WHERE ${whereSql}
-    ORDER BY ${Prisma.raw(GL_SORT_MAP[sort])} ${Prisma.raw(order)}
+    ORDER BY ${Prisma.raw(GL_SORT_MAP[sort])} ${Prisma.raw(order)}, gl.id ${Prisma.raw(order)}
     LIMIT ${pageSize} OFFSET ${skip}
   `;
   const countSql = Prisma.sql`SELECT COUNT(*) AS cnt FROM GeneralLedger gl
@@ -2005,7 +2006,7 @@ export async function generalLedger(f: ReportFilterCtx & { entryType?: GeneralLe
 // ---------------------------------------------------------------------------
 export async function receiptRegister(f: ReportFilterCtx & { sort?: string; order?: 'asc'|'desc' }) {
   const page = Math.max(1, Number(f.page ?? 1));
-  const pageSize = Math.min(500, Math.max(1, Number(f.pageSize ?? 50)));
+  const pageSize = Math.min(AGGREGATE_MAX_PAGE_SIZE, Math.max(1, Number(f.pageSize ?? 50)));
   const skip = (page - 1) * pageSize;
   const resolvedCategoryId = f.billCategoryId ?? f.feeCategoryId;
   const resolvedBillId = f.billId ?? f.feeId;
@@ -2057,7 +2058,7 @@ export async function receiptRegister(f: ReportFilterCtx & { sort?: string; orde
       LEFT JOIN invoices i ON i.id = r.invoiceId
       LEFT JOIN fees fe ON fe.id = i.feeId
     WHERE ${whereSql}
-    ORDER BY ${Prisma.raw(sortMap[sortRaw])} ${Prisma.raw(orderRaw)}
+    ORDER BY ${Prisma.raw(sortMap[sortRaw])} ${Prisma.raw(orderRaw)}, r.id ${Prisma.raw(orderRaw)}
     LIMIT ${pageSize} OFFSET ${skip}
   `;
   const countSql = Prisma.sql`SELECT COUNT(DISTINCT r.id) AS cnt
@@ -2344,7 +2345,7 @@ export async function recordReportExport(params: {
     });
   } catch (err: any) {
     // Swallow audit-write failure so export still succeeds — log warn only.
-    console.warn('[reportExport] audit record write failed:', String(err?.message ?? err).slice(0, 200));
+    console.warn('[reportExport] audit record write failed:', redactForLog(err?.message ?? err, 200));
     return null;
   }
 }
@@ -2353,3 +2354,11 @@ export async function recordReportExport(params: {
 // Helper for MAX_EXPORT_ROWS hard cap (R19 Export Centre / spec: 250k)
 // ---------------------------------------------------------------------------
 export const MAX_EXPORT_ROWS = 250_000;
+
+// Hard ceiling on a SINGLE page returned by any paged aggregator. Every paged
+// aggregator clamps its `pageSize` to this value, so callers (including the
+// bounded streaming report reader, independent review #4) know the maximum
+// number of rows a page can ever contain. This keeps interactive API responses
+// bounded and lets the streaming reader detect the final page deterministically
+// (`rows.length < effective pageSize`).
+export const AGGREGATE_MAX_PAGE_SIZE = 500;

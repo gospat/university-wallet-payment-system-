@@ -19,6 +19,7 @@ import { sanitizeEmailPayload, getResolvedTemplateByKey } from '../services/emai
 import { escapeHtml } from '../utils/security';
 import { EmailProviderType, EmailDeliveryStatus, EmailType } from '@prisma/client';
 import { selectEmailProvider, hasResendConfigured, hasSmtpConfigured } from '../services/emailProviders';
+import { redactForLog } from '../utils/redact';
 
 export const queueCaptures: any[] = [];
 
@@ -192,7 +193,7 @@ async function createPendingDeliveryLog(
   } catch (err: any) {
     // P2002 is an expected idempotency outcome, never an operational error.
     if (err?.code !== 'P2002') {
-      try { console.warn('[emailQueue] createPendingDeliveryLog failed:', err?.code || err?.message || String(err).slice(0, 120)); } catch {}
+      try { console.warn('[emailQueue] createPendingDeliveryLog failed:', redactForLog(err?.code || err?.message || err, 300)); } catch {}
     }
     return null;
   }
@@ -257,7 +258,7 @@ export async function dispatchEmail(args: DispatchEmailArgs): Promise<void> {
       });
     });
   } catch (err) {
-    try { console.warn('[emailQueue] enqueue failed, fallback inline send:', (err as Error)?.message?.slice(0, 120)); } catch {}
+    try { console.warn('[emailQueue] enqueue failed, fallback inline send:', redactForLog((err as Error)?.message ?? err, 300)); } catch {}
     process.nextTick(() => {
       inlineFallbackSend({
         emailType,
@@ -298,7 +299,7 @@ async function updateLogStatusByKey(idempotencyKey: string, patch: {
       data,
     });
   } catch (e: any) {
-    try { console.warn('[emailQueue] updateLogStatusByKey:', e?.code || e?.message?.slice(0, 120)); } catch {}
+    try { console.warn('[emailQueue] updateLogStatusByKey:', redactForLog(e?.code || e?.message || e, 300)); } catch {}
   }
 }
 
@@ -451,7 +452,7 @@ async function inlineFallbackSend(args: InlineArgs): Promise<void> {
       },
     });
   } catch (err: any) {
-    try { console.warn('[emailQueue] inlineFallbackSend fatal:', err?.message?.slice(0, 120)); } catch {}
+    try { console.warn('[emailQueue] inlineFallbackSend fatal:', redactForLog(err?.message ?? err, 300)); } catch {}
   }
 }
 
@@ -608,7 +609,7 @@ function createWorker(): Worker | null {
       },
     } as any);
     worker.on('failed', (job, err) => {
-      try { console.error('[emailQueue] worker failed jobId=', job?.id, ':', err?.message?.slice(0, 120) ?? String(err).slice(0, 120)); } catch {}
+      try { console.error('[emailQueue] worker failed jobId=', job?.id, ':', redactForLog(err?.message ?? err, 300)); } catch {}
     });
     _emailWorker = worker;
     return worker;

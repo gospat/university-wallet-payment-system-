@@ -704,7 +704,7 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
   const pickFile = (f: File) => {
     setBulkRun(null);
     setBulkRunError(null);
-    const okExt = /\.(csv|xlsx|xls)$/i.test(f.name);
+    const okExt = /\.(csv|xlsx)$/i.test(f.name);
     if (!okExt) {
       setAlert({ isOpen: true, title: 'Invalid file', message: students.uploadInvalidType, type: 'error' });
       return;
@@ -1731,7 +1731,7 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
                   <input
                     id="bulk-file-input"
                     type="file"
-                    accept=".csv,.xlsx,.xls"
+                    accept=".csv,.xlsx"
                     className="hidden"
                     onChange={(e) => { const f = e.target.files?.[0]; if (f) pickFile(f); e.target.value = ''; }}
                   />

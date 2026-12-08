@@ -1,5 +1,6 @@
 import express from 'express';
 import rateLimit from 'express-rate-limit';
+import { buildBoundedRateLimitStore } from '../utils/rateLimitStore';
 import {
   login,
   refresh,
@@ -39,10 +40,14 @@ const forgotPasswordSchema = z.object({
 });
 
 const forgotLimiterByEmail = rateLimit({
+  // SECURITY (finding #7): shared Redis when available, strictly-bounded local
+  // fallback on a Redis outage, FAIL CLOSED if that fallback itself errors.
+  store: buildBoundedRateLimitStore('rl:forgot-email:'),
   windowMs: 15 * 60 * 1000,
   max: 3,
   standardHeaders: true,
   legacyHeaders: false,
+  passOnStoreError: false,
   keyGenerator: (req) => {
     const e = String((req as any).body?.email || 'unknown').trim().toLowerCase();
     return `forgot-by-email:${e}`;
@@ -53,10 +58,12 @@ const forgotLimiterByEmail = rateLimit({
 });
 
 const forgotLimiterByIp = rateLimit({
+  store: buildBoundedRateLimitStore('rl:forgot-ip:'),
   windowMs: 60 * 60 * 1000,
   max: 10,
   standardHeaders: true,
   legacyHeaders: false,
+  passOnStoreError: false,
   keyGenerator: (req) => `forgot-by-ip:${reqIp(req as any) || 'anon'}`,
   skipFailedRequests: false,
   skipSuccessfulRequests: false,
@@ -67,10 +74,12 @@ const forgotLimiterByIp = rateLimit({
 // id, so guessing one is infeasible — but an unlimited endpoint is still a free
 // oracle for replay/DoS attempts. Throttle the redemption surface per IP.
 const resetLimiterByIp = rateLimit({
+  store: buildBoundedRateLimitStore('rl:reset-ip:'),
   windowMs: 60 * 60 * 1000,
   max: 20,
   standardHeaders: true,
   legacyHeaders: false,
+  passOnStoreError: false,
   keyGenerator: (req) => `reset-by-ip:${reqIp(req as any) || 'anon'}`,
   message: { status: 'fail', message: 'Too many password reset attempts from this IP. Please try again in an hour.' },
 });
@@ -79,10 +88,12 @@ const resetLimiterByIp = rateLimit({
 // signed, single-use, 5-minute challenge token PLUS a short numeric / recovery
 // code. Throttle per IP to blunt code-guessing and replay floods.
 const mfaChallengeLimiterByIp = rateLimit({
+  store: buildBoundedRateLimitStore('rl:mfa-challenge:'),
   windowMs: 15 * 60 * 1000,
   max: 20,
   standardHeaders: true,
   legacyHeaders: false,
+  passOnStoreError: false,
   keyGenerator: (req) => `mfa-challenge-by-ip:${reqIp(req as any) || 'anon'}`,
   message: { status: 'fail', message: 'Too many authentication attempts from this IP. Please try again later.' },
 });

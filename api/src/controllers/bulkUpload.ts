@@ -19,8 +19,8 @@ import { z } from 'zod';
 import { validateBody, validateParams, validateQuery } from '../middlewares/validate';
 import { reqIp, reqUa } from '../utils/http';
 
-const ALLOWED_EXT = new Set(['.csv', '.xlsx', '.xls']);
-const MAX_FILE_BYTES = 20 * 1024 * 1024; // 20MB — plenty for 200k row Excel
+const ALLOWED_EXT = new Set(['.csv', '.xlsx']);
+const MAX_FILE_BYTES = 20 * 1024 * 1024; // 20MB — plenty for the 10k-row student import cap
 
 function ensureTmpDir() {
   const dir = path.join(process.cwd(), 'tmp', 'uploads');

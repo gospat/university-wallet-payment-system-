@@ -6,6 +6,7 @@ import { generatePaymentReference, generateReceiptReference, generateVerificatio
 import { nextYearlyCounter, yearFromSession } from '../utils/yearlyCounter';
 import { getActiveAlatpaySecretKey, getAlatpayBaseUrl, normalizeAlatStatus, isAlatpayUuid } from '../utils/alatpay';
 import { csvLineSafe } from '../utils/security';
+import { redactForLog } from '../utils/redact';
 
 export type Classification =
   | 'MATCHED'
@@ -308,7 +309,7 @@ export async function fetchAlatpayTxListRange(params: {
             if (process.env.NODE_ENV !== 'test') {
               console.warn(
                 `[recon:alatpay] list endpoint unavailable (status=${lastStatus}) — ALATPay list reconciliation disabled:`,
-                lastErr?.message,
+                redactForLog(lastErr?.message ?? lastErr, 300),
               );
             }
           }
@@ -330,7 +331,7 @@ export async function fetchAlatpayTxListRange(params: {
   } catch (err: any) {
     if (process.env.NODE_ENV === 'test') return { rows: [], available: false };
     if (err instanceof AppError) throw err;
-    console.warn('[recon:alatpay] config unavailable — skipping ALAT Pay pull:', err?.message);
+    console.warn('[recon:alatpay] config unavailable — skipping ALAT Pay pull:', redactForLog(err?.message ?? err, 300));
     return { rows: [], available: false };
   }
 }
@@ -421,13 +422,13 @@ export async function fetchAlatpayTxById(params: {
       console.warn(
         `[recon:alatpay] individual lookup failed for ${providerId}:`,
         lastStatus,
-        lastErr?.message,
+        redactForLog(lastErr?.message ?? lastErr, 300),
       );
     }
     return { row: null, available: !notFound, notFound };
   } catch (err: any) {
     if (process.env.NODE_ENV !== 'test') {
-      console.warn(`[recon:alatpay] individual lookup unavailable for ${providerId}:`, err?.message);
+      console.warn(`[recon:alatpay] individual lookup unavailable for ${providerId}:`, redactForLog(err?.message ?? err, 300));
     }
     return { row: null, available: false, notFound: false };
   }
@@ -803,7 +804,7 @@ export class ReconciliationService {
           if (process.env.NODE_ENV === 'test') {
             // ignore
           } else {
-            console.warn('[recon:paystack] Paystack list pull failed:', e?.message);
+            console.warn('[recon:paystack] Paystack list pull failed:', redactForLog(e?.message ?? e, 300));
           }
         }
       } else if (g === PaymentGateway.ALATPAY) {
@@ -860,7 +861,7 @@ export class ReconciliationService {
           if (process.env.NODE_ENV === 'test') {
             // ignore
           } else {
-            console.warn('[recon:alatpay] ALAT Pay pull failed (continuing with partial data):', e?.message);
+            console.warn('[recon:alatpay] ALAT Pay pull failed (continuing with partial data):', redactForLog(e?.message ?? e, 300));
           }
         }
       }
@@ -1628,7 +1629,7 @@ export class ReconciliationService {
         });
       }, { timeout: 15000 });
     } catch (rxErr) {
-      console.warn('[recon:createInternalFromMissing] inner tx failed:', (rxErr as Error)?.message?.slice(0, 200));
+      console.warn('[recon:createInternalFromMissing] inner tx failed:', redactForLog((rxErr as Error)?.message ?? rxErr, 200));
       receiptId = null;
     }
 

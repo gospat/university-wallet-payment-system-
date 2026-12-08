@@ -5,8 +5,7 @@ import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
-import { RedisStore } from 'rate-limit-redis';
-import { getRedis } from './config/redis';
+import { buildRateLimitStore, buildBoundedRateLimitStore } from './utils/rateLimitStore';
 import { globalErrorHandler } from './middlewares/error';
 import { protect, requirePermission } from './middlewares/auth';
 import authRoutes from './routes/auth';
@@ -20,6 +19,8 @@ import webhookRoutes from './routes/webhooks';
 import reconciliationRoutes from './routes/reconciliation';
 import dashboardRoutes from './routes/dashboard';
 import reportsRoutes from './routes/reports';
+// Register the canonical async report-export worker at boot (Package C1).
+import './queues/reportExportQueue';
 import path from 'path';
 import './config/redis';
 import prisma from './config/database';
@@ -54,61 +55,38 @@ const app = express();
 const trustProxyHops = parseInt(process.env.TRUST_PROXY_HOPS ?? '1', 10);
 app.set('trust proxy', Number.isFinite(trustProxyHops) && trustProxyHops >= 1 ? trustProxyHops : 1);
 
-// 2.1 Rate Limit Redis-backed shared store (cluster-safe, survives PM2 reloads & restarts)
-//    Falls back to the default in-memory MemoryStore only if Redis is temporarily unavailable
-//    at construction. During operation the store's own retry path is honoured: Redis
-//    transport errors propagate (NOSCRIPT lets rate-limit-redis reload the Lua script and
-//    retry EVAL). If retries are exhausted, passOnStoreError:true (below) lets the request
-//    through to its handler instead of returning HTTP 500.
+// ---------------------------------------------------------------------------
+// 2.1 Rate-limit stores — see `./utils/rateLimitStore` for the full rationale.
 //
-// Production diagnostics have confirmed the basic RedisStore integration works as-is:
-//   * ioredis.call(EVAL...)   -> returns [1, 60000] (exact Lua array shape)
-//   * ioredis.call(SCRIPT LOAD) -> returns valid 40-hex SHA string
-//   * EVALSHA increment / get() -> return valid arrays
-//   * Eight concurrent RedisStore instances (one per limiter) all share correctly.
+// `buildRateLimitStore(prefix)` is the AVAILABILITY-FIRST selector: a shared
+// RedisStore when Redis is genuinely `ready` at construction, otherwise the
+// library's default in-process MemoryStore (best effort).
 //
-// Therefore we return the transport result directly. The ONLY historical defect was
-// `catch { return undefined as any; }`: undefined went into parseScriptResponse(undefined)
-// and threw `TypeError: Expected result to be array of values` on every request.
-// We must NOT swallow Redis errors inside sendCommand; they must propagate so NOSCRIPT
-// triggers the library's EVAL fallback and final failures fall into passOnStoreError.
-
-/**
- * Build a rate-limit store (for a specific prefix).
- * - If Redis status==="ready" at construction -> RedisStore (shared, cluster-safe).
- * - If Redis is NOT ready -> undefined; express-rate-limit defaults to native
- *   in-memory MemoryStore (per process only, best effort).
- *
- * Startup readiness (c6d547e) preserved: RedisStore only created when redis.status is
- * genuinely 'ready', not merely 'connecting' / 'wait'.
- */
-export function buildRateLimitStore(prefix: string, _defaultWindowMs = 60_000) {
-  let redis: ReturnType<typeof getRedis> | null = null;
-  try {
-    redis = getRedis() || null;
-  } catch {
-    redis = null;
-  }
-  const st: string = (redis?.status as string) ?? '';
-  const redisReadyNow = st === 'ready';
-  const limiterName = prefix.padEnd(20, ' ');
-  if (!redisReadyNow) {
-    console.warn(
-      `[rate-limit] limiter=${limiterName} store=MemoryStore — redis.status="${st}" at construction time. Counters are in-process only for this process lifetime (NOT shared across PM2 workers).`,
-    );
-    return undefined;
-  }
-  console.info(
-    `[rate-limit] limiter=${limiterName} store=RedisStore  — redis.status="ready" at construction time. Counters are cluster-shared across workers and survive hot reloads.`,
-  );
-  const r = redis as any;
-  return new RedisStore({
-    prefix,
-    sendCommand: async (...args: string[]) => {
-      return await r.call(...args);
-    },
-  });
-}
+// `buildBoundedRateLimitStore(prefix)` wraps that exact same primary so a
+// RUNTIME Redis failure degrades to BOUNDED process-local counting instead of
+// failing open (Package F / F2). It is used for every security-sensitive /
+// resource-sensitive limiter below.
+//
+// F2 ENDPOINT CLASSIFICATION (documented decision):
+//   availability-first (plain buildRateLimitStore; fail-open on Redis outage):
+//       generalLimiter       — broad read-only traffic across /api/v1
+//       webhookLimiter       — provider callbacks must never be dropped by our throttling
+//       publicReceiptLimiter — anonymous read-only receipt verification
+//   bounded (buildBoundedRateLimitStore; strictly BOUNDED local fallback, FAIL CLOSED
+//   if that fallback itself errors — passOnStoreError:false):
+//       authLimiter, authChangePwLimiter, resetPasswordLimiter,
+//       paymentLimiter, adminMutationLimiter, reportsExportLimiter
+//
+// The four dedicated limiters in routes/auth.ts (forgot by IP, forgot by email,
+// reset by IP, MFA challenge by IP) are ALSO security-sensitive and now use
+// `buildBoundedRateLimitStore(<dedicated prefix>)` — shared Redis across workers
+// when available, degrading to the strictly-bounded process-local fallback on a
+// Redis outage (finding #7). They no longer rely on a store-less in-process
+// MemoryStore.
+//
+// `buildRateLimitStore` is re-exported here for the existing startup / ioredis
+// contract regression suites that introspect it via `require('../app')`.
+export { buildRateLimitStore } from './utils/rateLimitStore';
 
 // Force HTTPS redirect (skip in dev/test; allow /health endpoints over HTTP for k8s probes)
 app.use((req, res, next) => {
@@ -233,24 +211,29 @@ export const generalLimiter = rateLimit({
 // /auth/logout, /auth/logout-all, /auth/change-password, /auth/mfa/* — must
 // NEVER consume this budget.
 export const authLimiter = rateLimit({
-  store: buildRateLimitStore('rl:auth:'),
+  store: buildBoundedRateLimitStore('rl:auth:'),
   max: 12,
   windowMs: 15 * 60 * 1000,
   message: 'Too many auth attempts, please try again later.',
   standardHeaders: true,
   legacyHeaders: false,
-  passOnStoreError: true,
+  // SECURITY (finding #7): FAIL CLOSED. The store is the strictly-bounded
+  // fallback composite, which degrades to bounded local counting on a Redis
+  // outage; the only way it can throw is if the local fallback itself fails, in
+  // which case the request MUST be denied rather than allowed unfettered.
+  passOnStoreError: false,
 });
 
 // Password change: short window strict limit to stop forced rotations.
 export const authChangePwLimiter = rateLimit({
-  store: buildRateLimitStore('rl:auth-chpw:'),
+  store: buildBoundedRateLimitStore('rl:auth-chpw:'),
   max: 5,
   windowMs: 60 * 60 * 1000,
   message: 'Too many password change attempts, please try again in an hour.',
   standardHeaders: true,
   legacyHeaders: false,
-  passOnStoreError: true,
+  // SECURITY (finding #7): fail closed — bounded fallback, deny if it errors.
+  passOnStoreError: false,
 });
 
 // Password reset redemption: the reset token is a signed, 128-bit, single-use,
@@ -261,35 +244,38 @@ export const authChangePwLimiter = rateLimit({
 // resets at most a couple of times). Dedicated `rl:auth-reset:` prefix so it
 // never shares a counter with login or change-password.
 export const resetPasswordLimiter = rateLimit({
-  store: buildRateLimitStore('rl:auth-reset:'),
+  store: buildBoundedRateLimitStore('rl:auth-reset:'),
   max: 20,
   windowMs: 60 * 60 * 1000,
   message: 'Too many password reset attempts, please try again later.',
   standardHeaders: true,
   legacyHeaders: false,
-  passOnStoreError: true,
+  // SECURITY (finding #7): fail closed — bounded fallback, deny if it errors.
+  passOnStoreError: false,
 });
 
 // Payment initiation / verification: per-IP 15/15 mins = 1/min avg (blocks carder enumeration).
 export const paymentLimiter = rateLimit({
-  store: buildRateLimitStore('rl:payment:'),
+  store: buildBoundedRateLimitStore('rl:payment:'),
   max: 15,
   windowMs: 15 * 60 * 1000,
   message: 'Too many payment requests, please try again later.',
   standardHeaders: true,
   legacyHeaders: false,
-  passOnStoreError: true,
+  // SECURITY (finding #7): fail closed — bounded fallback, deny if it errors.
+  passOnStoreError: false,
 });
 
 // Admin mutations (POST/PATCH/DELETE) and bulk uploads.
 export const adminMutationLimiter = rateLimit({
-  store: buildRateLimitStore('rl:admin-mut:'),
+  store: buildBoundedRateLimitStore('rl:admin-mut:'),
   max: 80,
   windowMs: 15 * 60 * 1000,
   message: 'Too many admin mutation requests, please try again later.',
   standardHeaders: true,
   legacyHeaders: false,
-  passOnStoreError: true,
+  // SECURITY (finding #7): fail closed — bounded fallback, deny if it errors.
+  passOnStoreError: false,
 });
 
 // Webhooks: providers may call frequently, keep generous.
@@ -338,13 +324,14 @@ app.use(/^\/api\/v1\/(admin|academic|fees)\/.*\/?bulk-(upload|import)$/i, adminM
 // Report exports: heavy CPU + memory (PDF rendering via Puppeteer, XLSX streaming).
 // Tighter per-user window to stop abuse — still permissive enough for bursary workloads.
 export const reportsExportLimiter = rateLimit({
-  store: buildRateLimitStore('rl:reports-export:'),
+  store: buildBoundedRateLimitStore('rl:reports-export:'),
   max: 40,
   windowMs: 10 * 60 * 1000, // 40 exports / 10 min / IP
   message: 'Too many report export requests, please try again later.',
   standardHeaders: true,
   legacyHeaders: false,
-  passOnStoreError: true,
+  // SECURITY (finding #7): fail closed — bounded fallback, deny if it errors.
+  passOnStoreError: false,
 });
 app.use(/^\/api\/v1\/reports\/.*\/?(export|download)$/i, reportsExportLimiter);
 

@@ -56,10 +56,14 @@ const EXPECTED_LIMITER_PREFIXES = new Set<string>([
   'rl:auth-chpw:',
   'rl:auth-reset:',
   'rl:auth:',
+  'rl:forgot-email:',
+  'rl:forgot-ip:',
   'rl:general:',
+  'rl:mfa-challenge:',
   'rl:payment:',
   'rl:pub-rcpt:',
   'rl:reports-export:',
+  'rl:reset-ip:',
   'rl:webhook:',
 ]);
 

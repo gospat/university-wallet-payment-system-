@@ -34,6 +34,7 @@ import type { ReportColumnsCatalogKey, Column } from './catalog';
 import { EXPORT_COLUMN_CATALOG } from './catalog';
 import { AppError } from '../../utils/AppError';
 import { v4 as uuidv4 } from 'uuid';
+import { redactForLog } from '../../utils/redact';
 
 const prismaAny = prisma as any;
 
@@ -72,7 +73,8 @@ export type ExportResult = SyncExportResult | QueuedExportResult;
 // ----------------------------------------------------------------------------
 function auditWarn(step: string, err: unknown, reportUuid: string) {
   try {
-    const msg = String((err as any)?.message ?? err ?? 'unknown').slice(0, 220);
+    // Redacted (Package B2): stored/logged export errors must never leak secrets.
+    const msg = redactForLog((err as any)?.message ?? err ?? 'unknown', 220);
     // eslint-disable-next-line no-console
     console.warn(`[reportExport:audit:${step}] uuid=${reportUuid} err=${msg}`);
   } catch { /* noop */ }
@@ -284,6 +286,137 @@ export async function fetchReportDataForExport(
 }
 
 // ----------------------------------------------------------------------------
+// Package C2 — row-count probe evaluated BEFORE any rows are materialised.
+//
+// The old flow called fetchReportDataForExport() first and only THEN compared
+// the result length against SYNC_ROWS_THRESHOLD / MAX_EXPORT_ROWS — so a
+// 200k-row export was fully loaded into the request heap merely to decide it
+// should have been queued. This probe asks the database how many rows the
+// filter matches using the SAME aggregators with `pageSize: 1` (identical
+// filter/join logic → no divergence), so the decision is made without pulling
+// the dataset.
+//
+// Returns null for report types that have no cheap exact count (small
+// grouped/summary reports) — those keep the previous fetch-then-decide path.
+// A count failure is ADVISORY only and never blocks the export.
+// ----------------------------------------------------------------------------
+export async function countReportRowsForExport(reportType: ReportType, filters: any): Promise<number | null> {
+  const f = filters ?? {};
+  try {
+    switch (reportType) {
+      case 'PAYMENT_REGISTER': {
+        const r: any = await paymentRegister({ ...f, page: 1, pageSize: 1 });
+        return Number(r?.total ?? 0);
+      }
+      case 'OUTSTANDING_DEBTORS': {
+        const r: any = await outstandingDebtors({ ...f, page: 1, pageSize: 1 });
+        return Number(r?.total ?? 0);
+      }
+      case 'SETTLEMENT': {
+        const r: any = await settlementReport({ ...f, page: 1, pageSize: 1 });
+        return Number(r?.total ?? 0);
+      }
+      case 'GENERAL_LEDGER': {
+        const r: any = await generalLedger({ ...f, page: 1, pageSize: 1 });
+        return Number(r?.total ?? 0);
+      }
+      case 'RECEIPT_REGISTER': {
+        const r: any = await receiptRegister({ ...f, page: 1, pageSize: 1 });
+        return Number(r?.total ?? 0);
+      }
+      case 'MONTHLY_COLLECTIONS': {
+        if (f.detail === 'payers') {
+          const r: any = await monthlyPayersRegister({ ...f, page: 1, pageSize: 1 });
+          return Number(r?.total ?? 0);
+        }
+        return null;
+      }
+      case 'AUDIT_TRAIL': {
+        const { fromInclusive, toExclusive } = reportDateRange(f);
+        const where: any = {};
+        if (fromInclusive || toExclusive) {
+          where.createdAt = {};
+          if (fromInclusive) where.createdAt.gte = fromInclusive;
+          if (toExclusive) where.createdAt.lt = toExclusive;
+        }
+        return Number(await prismaAny.reportExport.count({ where }));
+      }
+      case 'SCHEDULED': {
+        return Number(await prismaAny.scheduledReport.count({
+          where: f.isActive === true ? { isActive: true } : undefined,
+        }));
+      }
+      default:
+        return null;
+    }
+  } catch (err) {
+    auditWarn('precount', err, '');
+    return null; // advisory only
+  }
+}
+
+// ----------------------------------------------------------------------------
+// Package C1 — enqueue a large export on the canonical `report.export` topic.
+// `requireAsync: true` guarantees the export is NEVER re-run inline on the
+// request thread: if Redis/queue is unavailable we fail with 503 (the caller
+// retries) instead of silently generating a multi-hundred-thousand-row workbook
+// in the HTTP request.
+// ----------------------------------------------------------------------------
+async function enqueueReportExport(
+  ctx: ExportRequestCtx,
+  reportUuid: string,
+  estRowCount: number,
+  auditWasCreated: boolean,
+): Promise<QueuedExportResult> {
+  // BullMQ v5 rejects any custom job id containing ':' unless it splits into
+  // exactly 3 parts (`a:b:c`). The previous `report-export:${type}:${id}:${ts}`
+  // id had 4 parts, so `queue.add()` THREW on a real Redis and the export failed
+  // with a 503 — the async path never actually worked. Colon-free id instead.
+  const jobId = `report-export-${String(ctx.reportType).replace(/[^A-Za-z0-9_-]/g, '-')}-${ctx.generatedBy.id}-${Date.now()}`;
+  try {
+    const { dispatchJob } = await import('../../config/queue');
+    await dispatchJob(
+      'report.export',
+      {
+        reportType: ctx.reportType, reportName: ctx.reportName,
+        format: ctx.format, filters: ctx.filters,
+        generatedBy: ctx.generatedBy, scheduledReportId: ctx.scheduledReportId,
+        preassignedReportUuid: reportUuid,
+      },
+      { jobId, retries: 2, priority: 'normal', deduplicate: true, requireAsync: true },
+    );
+  } catch (queueErr: any) {
+    auditWarn('queue-enqueue', queueErr, reportUuid);
+    if (auditWasCreated) {
+      await safeUpdateAuditStatus(reportUuid, {
+        status: 'FAILED' as ReportExportStatus,
+        rowCount: estRowCount,
+        errorMessage: `Export queue unavailable — retry required. (${redactForLog(queueErr?.message ?? queueErr, 200)})`,
+      });
+    }
+    throw new AppError(
+      'This report is too large to generate synchronously and the export queue is temporarily unavailable. Please retry shortly.',
+      503,
+    );
+  }
+
+  if (auditWasCreated) {
+    await safeUpdateAuditStatus(reportUuid, { status: 'QUEUED' as ReportExportStatus, rowCount: estRowCount } as any);
+    try {
+      await prismaAny.reportExport.update({ where: { reportUuid }, data: { jobId } });
+    } catch (err) {
+      auditWarn('update-jobid', err, reportUuid);
+    }
+  }
+
+  return {
+    mode: 'queued',
+    jobId,
+    message: `Export too large (${estRowCount.toLocaleString()} rows) — queued as job ${jobId}. It will be downloadable when ready.`,
+  };
+}
+
+// ----------------------------------------------------------------------------
 // Main dispatch
 //   • Every path writes EXACTLY ONE ReportExport row (unified UUID).
 //   • Status transitions: PENDING → PROCESSING → COMPLETED / FAILED.
@@ -332,6 +465,27 @@ export async function dispatchReportExport(ctx: ExportRequestCtx): Promise<Expor
     auditWarn('create-pending', err, reportUuid);
   }
 
+  // Step 0b (Package C2): decide the cap/threshold outcome from a cheap DB
+  // COUNT before materialising any rows. Countable types skip the (potentially
+  // huge) fetch entirely when over the sync threshold or over the hard cap.
+  const preCount = await countReportRowsForExport(ctx.reportType, ctx.filters);
+  if (preCount !== null && preCount > MAX_EXPORT_ROWS) {
+    if (auditWasCreated) {
+      await safeUpdateAuditStatus(reportUuid, {
+        status: 'FAILED' as ReportExportStatus,
+        rowCount: preCount,
+        errorMessage: `Exceeded hard cap MAX_EXPORT_ROWS=${MAX_EXPORT_ROWS}; got ${preCount}. Narrow filters.`,
+      });
+    }
+    throw new AppError(
+      `Please narrow filters, dataset too large (max ${MAX_EXPORT_ROWS.toLocaleString()} rows). Got ${preCount.toLocaleString()}.`,
+      413,
+    );
+  }
+  if (preCount !== null && preCount > SYNC_ROWS_THRESHOLD) {
+    return enqueueReportExport(ctx, reportUuid, preCount, auditWasCreated);
+  }
+
   // Step 1: Fetch data
   let estRowCount = 0;
   let rows: any[] = [];
@@ -348,7 +502,7 @@ export async function dispatchReportExport(ctx: ExportRequestCtx): Promise<Expor
     if (auditWasCreated) {
       await safeUpdateAuditStatus(reportUuid, {
         status: 'FAILED' as ReportExportStatus,
-        errorMessage: `fetchReportDataForExport failed: ${String(fetchErr?.message ?? fetchErr).slice(0, 1800)}`,
+        errorMessage: `fetchReportDataForExport failed: ${redactForLog(fetchErr?.message ?? fetchErr, 1000)}`,
       });
     }
     throw fetchErr;
@@ -369,41 +523,12 @@ export async function dispatchReportExport(ctx: ExportRequestCtx): Promise<Expor
     );
   }
 
-  // Step 3: SYNC_ROWS_THRESHOLD 5000 → BullMQ async queue.
+  // Step 3: SYNC_ROWS_THRESHOLD → canonical async `report.export` queue.
+  // Reached only for report types that have no cheap pre-count (the C2 probe
+  // routed countable types above). requireAsync:true means a queue outage
+  // surfaces as HTTP 503 instead of an inline multi-hundred-thousand-row render.
   if (estRowCount > SYNC_ROWS_THRESHOLD) {
-    let jobId: string | null = null;
-    try {
-      const { dispatchJob } = await import('../../config/queue');
-      jobId = `report-export:${ctx.reportType}:${ctx.generatedBy.id}:${Date.now()}`;
-      await dispatchJob(
-        'reports.export' as any,
-        {
-          reportType: ctx.reportType, reportName: ctx.reportName,
-          format: ctx.format, filters: ctx.filters,
-          generatedBy: ctx.generatedBy, scheduledReportId: ctx.scheduledReportId,
-          preassignedReportUuid: reportUuid,
-        },
-        { jobId, retries: 2, priority: 'normal', deduplicate: true },
-      );
-      if (auditWasCreated) {
-        // Queued case: remains PENDING (worker will transition PROCESSING → COMPLETED/FAILED)
-        await safeUpdateAuditStatus(reportUuid, {
-          rowCount: estRowCount,
-        } as any);
-        if (jobId) {
-          try { await prismaAny.reportExport.update({ where: { reportUuid }, data: { jobId } }); } catch (_) { auditWarn('update-jobid', _, reportUuid); }
-        }
-      }
-      return {
-        mode: 'queued',
-        jobId,
-        message: `Export too large (${estRowCount.toLocaleString()} rows) — queued as job ${jobId}. Results will be emailed when ready.`,
-      } satisfies QueuedExportResult;
-    } catch (queueErr: any) {
-      auditWarn('queue-enqueue', queueErr, reportUuid);
-      // Queue not configured → fall through to sync if still ≤ MAX_EXPORT_ROWS.
-      // (We already validated ≤ MAX above.)
-    }
+    return enqueueReportExport(ctx, reportUuid, estRowCount, auditWasCreated);
   }
 
   // ---- SYNC GENERATION PATH -----------------------------------------------
@@ -473,7 +598,7 @@ export async function dispatchReportExport(ctx: ExportRequestCtx): Promise<Expor
     if (auditWasCreated) {
       await safeUpdateAuditStatus(reportUuid, {
         status: 'FAILED' as ReportExportStatus,
-        errorMessage: `generate${ctx.format} failed: ${String(genErr?.message ?? genErr).slice(0, 1800)}`,
+        errorMessage: `generate${ctx.format} failed: ${redactForLog(genErr?.message ?? genErr, 1000)}`,
       });
     }
     throw genErr;
@@ -503,6 +628,7 @@ export async function dispatchReportExport(ctx: ExportRequestCtx): Promise<Expor
 export default {
   dispatchReportExport,
   fetchReportDataForExport,
+  countReportRowsForExport,
   buildFiltersSummaryString,
   SYNC_ROWS_THRESHOLD,
 };

@@ -286,6 +286,11 @@ const App: React.FC = () => {
           <Route path="/unauthorized" element={<UnauthorizedPage />} />
           <Route path="/404" element={<NotFoundPage />} />
 
+          {/* Development-only unauthenticated sidebar preview. Gated behind
+              import.meta.env.DEV so it is tree-shaken out of the production
+              bundle — this internal preview surface must never ship live. In
+              production the path falls through to the catch-all → /404. */}
+          {import.meta.env.DEV && (
           <Route
             path="/_preview/sidebar/:role"
             element={(() => {
@@ -392,6 +397,7 @@ const App: React.FC = () => {
               return <PreviewSidebarPage />;
             })()}
           />
+          )}
 
           <Route element={<PrivateRoute roles={['STUDENT']} />}>
             <Route path="/student/dashboard" element={<StudentDashboard />} />

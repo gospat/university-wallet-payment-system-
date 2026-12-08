@@ -1,6 +1,7 @@
 import { Prisma, SystemSettings, PaymentGateway } from '@prisma/client';
 import prisma from '../config/database';
 import { AppError } from '../utils/AppError';
+import { redactForLog } from '../utils/redact';
 
 const JSON_DB_NULL = Prisma.JsonNull;
 
@@ -146,7 +147,7 @@ export class SystemSettingsService {
           },
         });
       } catch (err) {
-        console.warn('[SystemSettings] audit log failed:', (err as Error)?.message);
+        console.warn('[SystemSettings] audit log failed:', redactForLog((err as Error)?.message ?? err, 300));
       }
     }
 

@@ -19,6 +19,7 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import { dispatchEmail } from '../queues/emailQueue';
 import { resolveActiveStudentCategory, mirrorStudentTypeForCategory } from './studentCategory';
+import { redactForLog } from '../utils/redact';
 
 // ---------------------------------------------------------------------------
 // Secure password generator — parity with frontend create-student widget.
@@ -594,7 +595,7 @@ export class StudentService {
         });
       } catch (dispatchErr: any) {
         try {
-          console.warn('[StudentService.create] credential email dispatch failed (non-fatal):', dispatchErr?.message?.slice(0, 200));
+          console.warn('[StudentService.create] credential email dispatch failed (non-fatal):', redactForLog(dispatchErr?.message ?? dispatchErr, 200));
         } catch { /* mute */ }
       }
     }
@@ -951,7 +952,7 @@ export class StudentService {
         },
       });
     } catch (e: any) {
-      try { console.warn('[StudentService.sendCredentialEmail] dispatch failed (non-fatal):', e?.message?.slice(0, 200)); } catch {}
+      try { console.warn('[StudentService.sendCredentialEmail] dispatch failed (non-fatal):', redactForLog(e?.message ?? e, 200)); } catch {}
     }
     return { id, temporaryPassword };
   }

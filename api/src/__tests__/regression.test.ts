@@ -684,51 +684,54 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
   // =========================================================================
   describe('TR-23 Receipt PDF + cross-platform Chromium discovery', () => {
     let receiptSrc: string | null = null;
+    let launcherSrc: string | null = null;
     let fs: typeof import('fs') | null = null;
     let path: typeof import('path') | null = null;
     beforeAll(() => {
       fs = require('fs');
       path = require('path');
       receiptSrc = fs!.readFileSync(path!.join(__dirname, '..', 'services', 'receipt.ts'), 'utf8');
+      // Package B1: the Chromium launch pipeline now lives in ONE shared module.
+      launcherSrc = fs!.readFileSync(path!.join(__dirname, '..', 'services', 'pdfLauncher.ts'), 'utf8');
     });
 
     it('TR-23.1 PUPPETEER_EXECUTABLE_PATH env override takes absolute precedence over filesystem autodiscovery', () => {
-      expect(receiptSrc).toMatch(/PUPPETEER_EXECUTABLE_PATH/);
-      expect(receiptSrc).toMatch(/process\.env\.PUPPETEER_EXECUTABLE_PATH/);
-      expect(receiptSrc).toMatch(/envOverride.*trim\(\)/);
-      expect(receiptSrc).toMatch(/snap\/bin\/chromium/);
-      expect(receiptSrc).toMatch(/chromium-browser/);
-      expect(receiptSrc).toMatch(/\/opt\/google\/chrome\/google-chrome/);
-      expect(receiptSrc).toMatch(/\/usr\/bin\/google-chrome-stable/);
+      expect(launcherSrc).toMatch(/PUPPETEER_EXECUTABLE_PATH/);
+      expect(launcherSrc).toMatch(/process\.env\.PUPPETEER_EXECUTABLE_PATH/);
+      expect(launcherSrc).toMatch(/envOverride.*trim\(\)/);
+      expect(launcherSrc).toMatch(/snap\/bin\/chromium/);
+      expect(launcherSrc).toMatch(/chromium-browser/);
+      expect(launcherSrc).toMatch(/\/opt\/google\/chrome\/google-chrome/);
+      expect(launcherSrc).toMatch(/\/usr\/bin\/google-chrome-stable/);
     });
 
     it('TR-23.2 /snap/bin/chromium present in linuxCandidates — works with current snap Chromium 155 on Ubuntu 24.04', () => {
       // Production ops confirmed: `sudo snap install chromium` → /snap/bin/chromium Chromium 155.0.8059.39
       // launch with {headless: true, args: ['--disable-dev-shm-usage']} → SUCCESS + PDF %PDF- OK.
-      expect(receiptSrc).toMatch(/'\/snap\/bin\/chromium'/);
+      expect(launcherSrc).toMatch(/'\/snap\/bin\/chromium'/);
     });
 
-    it('TR-23.3 Receipt Puppeteer launch args MUST NOT contain --no-sandbox', () => {
+    it('TR-23.3 Receive Puppeteer launch args MUST NOT contain --no-sandbox', () => {
       // PRODUCTION SECURITY REQUIREMENT (explicit user instruction):
       // DO NOT use --no-sandbox. DO NOT use --disable-setuid-sandbox.
       // No fallback branch that silently adds reduced-sandbox args on launch failure.
-      const launchCfg = receiptSrc!.slice(receiptSrc!.indexOf('const chromeArgs ='), receiptSrc!.indexOf('browser = await puppeteer.launch(launchOpts);') + 120);
+      const launchCfg = launcherSrc!.slice(launcherSrc!.indexOf('const chromeArgs ='), launcherSrc!.indexOf('browser = await puppeteer.launch(launchOpts);') + 120);
       expect(launchCfg).not.toMatch(/--no-sandbox/);
-      expect(receiptSrc!).not.toMatch(/fallbackArgs/);
-      expect(receiptSrc!).not.toMatch(/_sandboxMode/);
-      expect(receiptSrc!).not.toMatch(/_sandboxWarned/);
-      expect(receiptSrc!).not.toMatch(/_isSandboxRootError/);
+      expect(launcherSrc!).not.toMatch(/fallbackArgs/);
+      expect(launcherSrc!).not.toMatch(/_sandboxMode/);
+      expect(launcherSrc!).not.toMatch(/_sandboxWarned/);
+      expect(launcherSrc!).not.toMatch(/_isSandboxRootError/);
     });
 
     it('TR-23.4 Receipt Puppeteer launch args MUST NOT contain --disable-setuid-sandbox', () => {
       // The file may contain this token in comments/logs (e.g., "never add X").
       // So extract ONLY the real args construction: any const chromeArgs = [...] or similar
       // array literal that contains --disable-dev-shm-usage AND the actual launch call.
-      const argsBuildMatch = receiptSrc!.match(/(?:const|let)\s+chromeArgs\s*=\s*\[[\s\S]*?--disable-dev-shm-usage[\s\S]*?\]/);
+      const argsBuildMatch = launcherSrc!.match(/(?:const|let)\s+chromeArgs\s*=\s*\[[\s\S]*?--disable-dev-shm-usage[\s\S]*?\]/);
       expect(argsBuildMatch).not.toBeNull();
       expect(argsBuildMatch![0]).not.toContain('--disable-setuid-sandbox');
       // Also inline args: [...] usage anywhere near puppeteer.launch options
-      const inlineArgsMatch = receiptSrc!.match(/args\s*:\s*\[[\s\S]*?--disable-dev-shm-usage[\s\S]*?\]/);
+      const inlineArgsMatch = launcherSrc!.match(/args\s*:\s*\[[\s\S]*?--disable-dev-shm-usage[\s\S]*?\]/);
       if (inlineArgsMatch) {
         expect(inlineArgsMatch[0]).not.toContain('--disable-setuid-sandbox');
       }
@@ -737,15 +740,22 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
     it('TR-23.5 --disable-dev-shm-usage retained (container /dev/shm 64MB too small)', () => {
       // User confirmed: "Keep --disable-dev-shm-usage if needed".
       // This flag does NOT weaken user-namespace sandbox; only tweaks shared-memory path.
-      expect(receiptSrc!).toMatch(/--disable-dev-shm-usage/);
+      expect(launcherSrc!).toMatch(/--disable-dev-shm-usage/);
     });
 
     it('TR-23.6 Single puppeteer.launch call only — no reduced-sandbox fallback branch', () => {
       // Count both the launch call AND the Awaited<ReturnType<typeof puppeteer.launch>> type declaration (not a call).
-      const realLaunchCalls = receiptSrc!.match(/await\s+puppeteer\.launch\s*\(/g);
+      // Package B1: the ONE launch call now lives in the shared launcher.
+      const realLaunchCalls = launcherSrc!.match(/await\s+puppeteer\.launch\s*\(/g);
       expect(realLaunchCalls).toHaveLength(1);
-      // Also guard: a second launch-call pattern anywhere in the file is forbidden.
-      const fallbackTokens = receiptSrc!.match(/fallback.*launch|launchFallback|fallbackArgs/gi);
+      // Neither caller may construct its own launch call.
+      expect(receiptSrc!).not.toMatch(/await\s+puppeteer\.launch\s*\(/);
+      const fsMod: typeof import('fs') = require('fs');
+      const pathMod: typeof import('path') = require('path');
+      const reportPdfSrc = fsMod.readFileSync(pathMod.join(__dirname, '..', 'services', 'reportExport', 'pdf.ts'), 'utf8');
+      expect(reportPdfSrc).not.toMatch(/await\s+puppeteer\.launch\s*\(/);
+      // Also guard: a second launch-call pattern anywhere in the launcher is forbidden.
+      const fallbackTokens = launcherSrc!.match(/fallback.*launch|launchFallback|fallbackArgs/gi);
       expect(fallbackTokens).toBeNull();
     });
 
@@ -1548,7 +1558,7 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
       expect(handlerFindUniqs.length).toBeGreaterThanOrEqual(1);
     });
 
-    it('TR-30.10 [REQ 10] Existing Paystack webhook idempotency unchanged: paystackEventId upsert + BullMQ jobId dedup. No ALAT changes touched Paystack.', () => {
+    it('TR-30.10 [REQ 10] Existing Paystack webhook idempotency: paystackEventId upsert (deterministic server-side id) + BullMQ-safe jobId dedup. No ALAT changes touched Paystack.', () => {
       const whsrc = getWebhooksSrc();
       // Paystack upsert (first upsert in file is the paystack one)
       const psUpsertIdx = whsrc.indexOf('prisma.webhookEvent.upsert');
@@ -1564,8 +1574,9 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
       const psHandlerIdx = secondLiteral !== -1 ? secondLiteral : firstLiteral;
       const psHandler = whsrc.slice(psHandlerIdx, psHandlerIdx + 2000);
       expect(psHandler).toMatch(/findUnique\(\{\s*where:\s*\{\s*paystackEventId\s*\},?\s*\}\)/);
-      // Paystack dispatchJob uses paystackEventId for jobId (unchanged)
-      expect(whsrc).toMatch(/jobId:\s*[`'"]paystack-webhook:\$\{paystackEventId\}[`'"]/);
+      // Paystack dispatchJob uses a BullMQ-SAFE jobId derived from the same
+      // deterministic identity (BullMQ v5 forbids ':' in custom ids).
+      expect(whsrc).toMatch(/jobId:\s*makePaystackWebhookJobId\(paystackEventId\)/);
       // No mention of deriveAlatpayWebhookEventId in the Paystack-specific ROUTE HANDLER region (between Paystack handler start and ALAT handler start; imports excluded explicitly):
       const psStart = whsrc.indexOf("router.post('/paystack'");
       const alatStart = whsrc.indexOf("router.post('/alatpay'");
@@ -2012,9 +2023,9 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
       expect(handler).toMatch(/findUnique\(\{\s*where:\s*\{\s*alatpayEventId\s*\}/);
       // 4) Handler isProcessed short-circuit → no double processing even when N jobs for same event.
       expect(handler).toMatch(/if\s*\(\s*row\.isProcessed\s*&&\s*!forceReprocess\s*\)\s*return;/);
-      // Paystack route untouched: still retains exact old format
+      // Paystack route uses the same BullMQ-safe job-id helper (no colon).
       const psRoute = whsrc.slice(whsrc.indexOf("router.post('/paystack'"), whsrc.indexOf("router.post('/paystack'") + 7000);
-      expect(psRoute).toMatch(/jobId:\s*`paystack-webhook:\$\{paystackEventId\}`/);
+      expect(psRoute).toMatch(/jobId:\s*makePaystackWebhookJobId\(paystackEventId\)/);
     });
   });
 
@@ -2324,13 +2335,19 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
       const fs: typeof import('fs') = require('fs');
       const path: typeof import('path') = require('path');
       const receiptSrc = fs.readFileSync(path.join(__dirname, '..', 'services', 'receipt.ts'), 'utf8');
-      // render() call + puppeteer PDF signature require present in any PDF test or render() body.
+      // Package B1: Chromium launch config lives in the shared hardened launcher.
+      const launcherSrc = fs.readFileSync(path.join(__dirname, '..', 'services', 'pdfLauncher.ts'), 'utf8');
+      // render() call + puppeteer PDF signature remain present in receipt.ts.
       expect(receiptSrc).toMatch(/pdf\(\s*\{/);
-      // Puppeteer executablePath MUST still be explicitly set (production sandbox rule).
-      expect(receiptSrc).toMatch(/executablePath/);
+      // Receipt rendering MUST delegate to the shared launcher (never its own
+      // puppeteer.launch) — this is what guarantees the sandbox stays enabled.
+      expect(receiptSrc).toMatch(/launchHardenedBrowser/);
+      // Puppeteer executablePath MUST still be explicitly set (production sandbox rule)
+      // — now validated (X_OK) inside the shared launcher.
+      expect(launcherSrc).toMatch(/executablePath/);
       // Extract ONLY the chromeArgs array literal items (not comments). The actual
       // chromeArgs = [ ... ]; array must not contain disabled-sandbox reduction flags.
-      const argsMatch = receiptSrc.match(/const\s+chromeArgs\s*=\s*\[([\s\S]*?)\];/);
+      const argsMatch = launcherSrc.match(/const\s+chromeArgs\s*=\s*\[([\s\S]*?)\];/);
       expect(argsMatch).toBeTruthy();
       const argsBody = argsMatch?.[1] ?? '';
       expect(argsBody).not.toMatch(/['"]--no-sandbox['"]/);
@@ -3537,6 +3554,108 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
     it('TR-47.4 Fresh-install Bursary path ALSO writes the same sentinel Counter row (so future restarts even with 0 Bursary rows still don\'t accidentally double-add delta)', () => {
       // Fresh-install (no Bursary rows → mustGrantBursaryDefaults) branch → also upserts the sentinel Counter row.
       expect(permSeedSrc).toMatch(/bursaryHasRows[\s\S]{0,300}mustGrantBursaryDefaults[\s\S]{0,4000}counter\.upsert[\s\S]{0,300}SENTINEL_ID/);
+    });
+  });
+
+  // =========================================================================
+  // TR-50 — PRE-DEPLOYMENT HARDENING
+  //   A1: Paystack webhook must NOT acknowledge (2xx) an event it failed to
+  //       accept durably; it must return HTTP 503 so Paystack retries.
+  //   A2: Receipt idempotency invariant — ONE successful payment transaction
+  //       maps to AT MOST ONE receipt, enforced by UNIQUE(receipts.transactionId).
+  // =========================================================================
+  describe('TR-50 Pre-deployment hardening — Paystack 503 ack (A1) + receipt transaction uniqueness (A2)', () => {
+    const fs: typeof import('fs') = require('fs');
+    const path: typeof import('path') = require('path');
+
+    const paystackRegion = () => {
+      const src = getWebhooksSrc();
+      const start = src.indexOf("router.post('/paystack'");
+      const end = src.indexOf("router.post('/alatpay'");
+      return src.slice(start, end > 0 ? end : undefined);
+    };
+
+    it('TR-50.1 [A1] Paystack route returns HTTP 503 (never 200) when webhook_events persistence FAILS', () => {
+      const region = paystackRegion();
+      expect(region).toMatch(/res\.status\(503\)\.json\(\{\s*status:\s*'error'[\s\S]{0,80}?received:\s*false[\s\S]{0,80}?reason:\s*'webhook_persistence_unavailable'/);
+      // The legacy "acknowledge anyway / defer retry" reason must be gone.
+      expect(region).not.toMatch(/persistence_error_deferred_retry/);
+    });
+
+    it('TR-50.2 [A1] Paystack route returns HTTP 503 (never 200) when dispatch FAILS after retries', () => {
+      const region = paystackRegion();
+      expect(region).toMatch(/reason:\s*'webhook_processing_unavailable'/);
+      expect(region).toMatch(/res\.status\(503\)\.json\(\{\s*status:\s*'error'[\s\S]{0,120}?received:\s*false/);
+    });
+
+    it('TR-50.3 [A1] HMAC 403 fail-closed, deterministic server-side identity, BullMQ-safe jobId and single success ack are preserved', () => {
+      const region = paystackRegion();
+      // Invalid signature stays fail-closed.
+      expect(region).toMatch(/res\.status\(403\)/);
+      // P0 fix: there is NO "missing event id → ack 200 and discard" path any
+      // more. A signature-verified event WITHOUT a top-level id MUST be
+      // processed; identity is derived server-side from the verified raw body.
+      expect(region).not.toMatch(/missingEventId/);
+      expect(region).toMatch(/derivePaystackWebhookEventId\(rawBody\)/);
+      // Dual signature scheme: modern preferred, legacy retained.
+      expect(region).toMatch(/verifyPaystackWebhookSignature\(/);
+      expect(region).toMatch(/x-paystack-signature/);
+      // Deterministic dedup key preserved, BullMQ-safe (no colon).
+      expect(region).toMatch(/jobId:\s*makePaystackWebhookJobId\(paystackEventId\)/);
+      // Exactly one "received: true" success acknowledgement path exists.
+      const ackTrue = region.match(/received:\s*true/g) ?? [];
+      expect(ackTrue.length).toBe(1);
+      expect(region).toMatch(/res\.status\(200\)\.json\(\{[\s\S]{0,160}?received:\s*true/);
+    });
+
+    it('TR-50.4 [A2] receipt idempotency is keyed on transactionId ONLY (never invoiceId)', () => {
+      const paymentSrc = fs.readFileSync(path.join(__dirname, '..', 'services', 'payment.ts'), 'utf8');
+      expect(paymentSrc).toMatch(/AT MOST ONE receipt/);
+      expect(paymentSrc).toMatch(/existingReceiptForTx[\s\S]{0,140}?findFirst\(\{\s*where:\s*\{\s*transactionId:\s*latest\.id\s*\}/);
+      // The previous buggy invoice-OR-transaction lookup must be gone.
+      expect(paymentSrc).not.toMatch(/receipt\.findFirst\(\{\s*where:\s*\{\s*OR:\s*\[\s*\{\s*invoiceId/);
+    });
+
+    it('TR-50.5 [A2] schema enforces UNIQUE(receipts.transactionId)', () => {
+      const schemaSrc = getSchemaSrc();
+      const receiptBlock = schemaSrc.match(/model\s+Receipt\s*\{([\s\S]*?)\n\}/);
+      expect(receiptBlock).toBeTruthy();
+      expect(receiptBlock![1]).toMatch(/transactionId\s+Int\s+@unique/);
+    });
+
+    it('TR-50.6 [A2] additive migration adds UNIQUE(receipts.transactionId) idempotently and mutates NO financial rows', () => {
+      const migPath = path.join(__dirname, '..', '..', 'prisma', 'migrations', '20261020000014_receipt_transaction_unique', 'migration.sql');
+      let sql = '';
+      try { sql = fs.readFileSync(migPath, 'utf8'); } catch { sql = ''; }
+      expect(sql).toBeTruthy();
+      expect(sql).toMatch(/ADD UNIQUE INDEX `receipts_transactionId_key` \(`transactionId`\)/);
+      expect(sql).toMatch(/information_schema\.STATISTICS/);
+      // No destructive / financial-data statements of any kind.
+      expect(sql).not.toMatch(/\bDELETE\s+FROM\b/i);
+      expect(sql).not.toMatch(/\bUPDATE\s+`?receipts`?/i);
+      expect(sql).not.toMatch(/\bINSERT\s+INTO\b/i);
+      expect(sql).not.toMatch(/\bDROP\s+TABLE\b/i);
+      expect(sql).not.toMatch(/\bTRUNCATE\b/i);
+      // Prisma Migrate splits migration files on ';' — no comment line may contain one.
+      const commentSemicolons = sql.split('\n').filter((l) => l.trim().startsWith('--') && l.includes(';'));
+      expect(commentSemicolons).toEqual([]);
+    });
+
+    it('TR-50.7 [A2] pre-migration preflight script is present, read-only and covers the mandated safety checks', () => {
+      const precheckPath = path.join(__dirname, '..', '..', 'sql', '20261020000014_receipt_transaction_unique_precheck.sql');
+      let sql = '';
+      try { sql = fs.readFileSync(precheckPath, 'utf8'); } catch { sql = ''; }
+      expect(sql).toBeTruthy();
+      // Read-only: no mutation statements.
+      expect(sql).not.toMatch(/\bUPDATE\s+/i);
+      expect(sql).not.toMatch(/\bDELETE\s+FROM\b/i);
+      expect(sql).not.toMatch(/\bINSERT\s+INTO\b/i);
+      expect(sql).not.toMatch(/\bDROP\s+/i);
+      // Covers duplicate transactions, NULLs, orphans and partial-payment/financial consistency.
+      expect(sql).toMatch(/duplicate_transaction_id|duplicate transaction receipts/i);
+      expect(sql).toMatch(/transactionId IS NULL/);
+      expect(sql).toMatch(/LEFT JOIN `transactions`/);
+      expect(sql).toMatch(/amountPaid/);
     });
   });
 });

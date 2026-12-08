@@ -47,7 +47,7 @@ interface Props {
   onSuccess: (result: BulkImportResult) => void;
 }
 
-const VALID_FILE_RE = /\.(csv|xlsx|xls)$/i;
+const VALID_FILE_RE = /\.(csv|xlsx)$/i;
 
 const BulkImportModal: React.FC<Props> = ({ kind, isOpen, onClose, onSuccess }) => {
   const labels = kindLabels[kind];
@@ -89,7 +89,7 @@ const BulkImportModal: React.FC<Props> = ({ kind, isOpen, onClose, onSuccess }) 
     setErrorMsg('');
     if (!f) { setFile(null); return; }
     if (!VALID_FILE_RE.test(f.name)) {
-      setErrorMsg(`Unsupported file "${f.name}". Please choose CSV, XLSX, or XLS.`);
+      setErrorMsg(`Unsupported file "${f.name}". Please choose CSV or XLSX.`);
       setFile(null);
       return;
     }
@@ -174,7 +174,7 @@ const BulkImportModal: React.FC<Props> = ({ kind, isOpen, onClose, onSuccess }) 
             <CheckCircle2 className="h-5 w-5 flex-shrink-0" />
             <div>
               <div className="font-semibold">Supported formats</div>
-              <div className="text-emerald-700 text-xs">CSV, Excel .xlsx, Excel .xls (max 20 MB)</div>
+              <div className="text-emerald-700 text-xs">CSV, Excel .xlsx (max 20 MB)</div>
             </div>
           </div>
           <div className="flex items-center gap-2 px-4 py-3 bg-blue-50 border border-blue-200 rounded-xl text-blue-800 text-sm">
@@ -194,7 +194,7 @@ const BulkImportModal: React.FC<Props> = ({ kind, isOpen, onClose, onSuccess }) 
             <input
               ref={inputRef}
               type="file"
-              accept=".csv,.xlsx,.xls"
+              accept=".csv,.xlsx"
               onChange={onFileChange}
               className="hidden"
               id={`bulk-upload-${kind}`}
@@ -209,7 +209,7 @@ const BulkImportModal: React.FC<Props> = ({ kind, isOpen, onClose, onSuccess }) 
               <div className="font-semibold text-gray-800 text-sm">
                 Click to select file or drag &amp; drop
               </div>
-              <div className="text-xs text-gray-500">Accepts .csv, .xlsx, .xls</div>
+              <div className="text-xs text-gray-500">Accepts .csv, .xlsx</div>
             </label>
             {file && (
               <div className="mt-4 flex items-center justify-between px-4 py-3 bg-white border border-gray-200 rounded-xl">

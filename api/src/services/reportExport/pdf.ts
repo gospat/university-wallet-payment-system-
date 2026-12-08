@@ -1,5 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
+import { launchHardenedBrowser, closeBrowserSafe } from '../pdfLauncher';
+import { redactErrorForLog } from '../../utils/redact';
 
 type ReportExportFormat = 'XLSX' | 'PDF';
 type ReportType = string;
@@ -86,17 +88,11 @@ export async function generatePdfReport(input: PdfReportInput): Promise<PdfExpor
 </div>`;
   }
 
-  const importPuppeteer = new Function('spec', 'return import(spec)') as any as (spec: string) => Promise<any>;
-  const puppeteer = await importPuppeteer('puppeteer');
-  const launchArgs: any = {
-    headless: true,
-    args: [
-      '--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage',
-      '--disable-gpu', '--single-process',
-    ],
-  };
-  if (process.env.PUPPETEER_EXECUTABLE_PATH) launchArgs.executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
-  const browser = await puppeteer.launch(launchArgs);
+  // Shared, sandbox-preserving launcher (Package B1). Report exports MUST NOT
+  // construct their own Chromium args — the centralized launcher forbids every
+  // sandbox-disabling switch (--no-sandbox / --disable-setuid-sandbox /
+  // --single-process / …) and validates PUPPETEER_EXECUTABLE_PATH (X_OK).
+  const { browser, cleanup } = await launchHardenedBrowser();
   try {
     const page = await browser.newPage();
     await page.setUserAgent('BellsBursaryReports/1.0 (Puppeteer 25; secure server-side rendering)');
@@ -215,8 +211,13 @@ ${signatureBlockHtml}
       fileSizeBytes: buffer.length,
       pageCount: Math.max(1, Math.ceil(buffer.length / 28000)),
     };
+  } catch (err) {
+    // Redacted failure log — never leak provider/SQL/secret material.
+    // eslint-disable-next-line no-console
+    console.error('[reportExport:pdf] render failed:', redactErrorForLog(err));
+    throw err;
   } finally {
-    try { await browser.close(); } catch { /* noop */ }
+    await closeBrowserSafe(browser, cleanup);
   }
 }
 

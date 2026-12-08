@@ -4,6 +4,7 @@ import { brandingEnvOnly } from '../utils/branding';
 import { selectEmailProvider } from './emailProviders';
 import type { MailArgs, MailAttachment } from './emailProviders';
 import { escapeHtml } from '../utils/security';
+import { redactForLog } from '../utils/redact';
 
 const envBranding = brandingEnvOnly();
 
@@ -627,7 +628,7 @@ export async function sendStudentBillAssigned(
     const result = await sendEmail({ to: String(to), rendered });
     return !!result?.success;
   } catch (e: any) {
-    try { console.warn('[sendStudentBillAssigned] failed:', e?.message || String(e)); } catch {}
+    try { console.warn('[sendStudentBillAssigned] failed:', redactForLog(e?.message ?? e, 300)); } catch {}
     return false;
   }
 }

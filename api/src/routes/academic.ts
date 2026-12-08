@@ -48,7 +48,7 @@ const router = express.Router();
 
 const IdParam = z.object({ id: z.coerce.number().int().positive() });
 
-const ALLOWED_EXT = new Set(['.csv', '.xlsx', '.xls']);
+const ALLOWED_EXT = new Set(['.csv', '.xlsx']);
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 function ensureTmpDir() {
@@ -93,14 +93,14 @@ async function runBulkImport(
   try {
     parsed = await parseMultipartForm(req);
   } catch (err) {
-    return next(err instanceof AppError ? err : new AppError('Please upload a CSV, XLSX, or XLS file.', 400));
+    return next(err instanceof AppError ? err : new AppError('Please upload a CSV or XLSX file.', 400));
   }
   const file = Array.isArray(parsed.files.file) ? parsed.files.file[0] : parsed.files.file;
   if (!file || !file.originalFilename || !file.filepath) {
-    return next(new AppError('No file uploaded. Please attach a CSV, XLSX, or XLS file to the "file" field.', 400));
+    return next(new AppError('No file uploaded. Please attach a CSV or XLSX file to the "file" field.', 400));
   }
   const ext = path.extname(file.originalFilename).toLowerCase();
-  if (!ALLOWED_EXT.has(ext)) return next(new AppError('Unsupported file format. Please use CSV, XLSX, or XLS.', 400));
+  if (!ALLOWED_EXT.has(ext)) return next(new AppError('Unsupported file format. Please use CSV or XLSX.', 400));
   const v = validateSpreadsheetBytes(file.filepath, ext);
   if (!v.ok) return next(new AppError(v.error!, 400));
 

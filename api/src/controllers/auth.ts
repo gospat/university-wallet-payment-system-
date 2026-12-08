@@ -23,6 +23,7 @@ import { dispatchEmail } from '../queues/emailQueue';
 import { i18n } from '../i18n/en';
 import { randomHex, claimResetToken } from '../services/passwordResetGuard';
 import { REFRESH_COOKIE_NAME, setRefreshCookie, clearRefreshCookie } from '../utils/authCookies';
+import { redactForLog } from '../utils/redact';
 
 // NOTE: public self-signup has been REMOVED (§ requirement 2). There is no
 // `signup` controller and no `/auth/signup` route. Accounts are created
@@ -393,7 +394,7 @@ export const forgotPassword = catchAsync(async (req: Request, res: Response) => 
 
     return silentOk(0);
   } catch (err: any) {
-    try { console.warn('[forgotPassword] error:', err?.code || err?.message); } catch {}
+    try { console.warn('[forgotPassword] error:', redactForLog(err?.code || err?.message || err, 300)); } catch {}
     return silentOk(150);
   }
 });

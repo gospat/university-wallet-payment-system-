@@ -2,7 +2,7 @@
 ## PRODUCTION DEPLOYMENT CHECKLIST — Ubuntu 22.04 LTS VPS (Option A)
 
 **Target Architecture:** Single VPS (4 vCPU / 8GB RAM / 100GB SSD) in Lagos datacenter
-  - 🛰️ API:        paymentapi.bellsuniversity.edu.ng  → 127.0.0.1:3001 (Node.js/Express + PM2, MySQL 8 Prisma provider)
+  - 🛰️ API:        paymentapi.bellsuniversity.edu.ng  → 127.0.0.1:3001 (Node.js/Express under **systemd** `bells-payment-api.service`, MySQL 8 Prisma provider)
   - 🖥️ Frontend:   payment.bellsuniversity.edu.ng     → static /var/www/.../html (Nginx, React/Vite SPA)
   - 🗄️ MySQL 8.0:   127.0.0.1:3306 (Unix socket preferred, NO public TCP access!)
   - 🧮 Redis:       127.0.0.1:6379 (BullMQ email queue + RATE LIMIT storage + idempotency cache)
@@ -65,8 +65,13 @@ timedatectl set-timezone Africa/Lagos
 curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -
 sudo apt install -y nodejs
 node -v && npm -v          # expect v20.x + 10.x
-sudo npm i -g npm@latest pm2@latest
-pm2 startup systemd -u deploy --hp /home/deploy   # follow the command it prints
+sudo npm i -g npm@latest
+
+# NOTE: PM2 is NOT used in production. The API is supervised by systemd as
+# bells-payment-api.service (see PHASE 4 / PHASE 9.5). api/ecosystem.config.js
+# is retained only for historical traceability and must not be activated.
+# Production runtime requirement: `systemctl` (present) + the unit installed by
+# your server provisioning; do NOT `pm2 startup` / `pm2 save` on this host.
 
 # ===== MySQL 8.0 =====
 # (Ubuntu 22.04 ships MySQL 8.0 by default; no external PPA needed!
@@ -247,9 +252,9 @@ EMAIL_FROM_ADDRESS=bursary@bellsuniversity.edu.ng
 
 If deploy.sh succeeds →
   - React SPA built in `app/dist/` and rsync'd to `/var/www/payment.bellsuniversity.edu.ng/html/`
-  - Node API running on 127.0.0.1:3001 via 2 PM2 cluster workers
-  - `pm2 status` → `bells-api` is `online` both workers
-  - `pm2 logs bells-api --lines 50` shows startup, no crashes on Prisma MySQL connect error 😎
+  - Node API running on 127.0.0.1:3001 supervised by systemd unit `bells-payment-api.service`
+  - Verify: `systemctl is-active bells-payment-api.service` → `active`
+  - Verify: `journalctl -u bells-payment-api --since '5 min ago' -n 50 --no-pager` shows a clean startup (no Prisma/MySQL connect errors) 😎
 
 ---
 
@@ -310,8 +315,9 @@ MAILTO=devops@bellsuniversity.edu.ng
 # Note: MySQL 8 connection uses mysql_native_password; use the MySQL 8 bells_payment_user account with BACKUP_ADMIN privilege if set.
 15 2 * * * deploy  MYSQL_PWD=USE-LONG-RANDOM-128-CHAR-PASSWORD-HERE /usr/bin/mysqldump --single-transaction --routines --triggers --events -h 127.0.0.1 -u bells_payment_user bells_payment_db | gzip -c > /var/backups/bells-payment-db-$(date +\%F_\%H\%M).sql.gz ; find /var/backups -type f -name 'bells-payment-db-*.sql.gz' -mtime +30 -delete
 
-# Weekly rotate PM2 logs
-@weekly root  /usr/bin/su - deploy -c "pm2 flush" 2>&1 | logger -t bells-pm2-logrotate
+# Weekly cap on systemd journal size for the API unit (PM2 is not used in prod;
+# log handling is via journald — see PHASE 10 for journal inspection commands).
+@weekly root  /usr/bin/journalctl --vacuum-time=14d 2>&1 | logger -t bells-journal-vacuum
 EOF
 sudo chmod 644 /etc/cron.d/bells-backup
 sudo systemctl restart cron
@@ -331,7 +337,7 @@ For OFF-SITE backup (fire, theft, ransomware): nightly rclone → Bells Google W
 - [ ] Set ALAT Pay webhook URL to `https://paymentapi.bellsuniversity.edu.ng/api/v1/webhooks/alatpay`
 - [ ] Use Paystack Test Mode → create a ₦100 invoice for student `student1@university.edu.ng`
 - [ ] Simulate payment via test card → verify:
-    - [ ] Paystack webhook arrives at API (`pm2 logs bells-api`)
+    - [ ] Paystack webhook arrives at API (`journalctl -u bells-payment-api -f`)
     - [ ] Receipt PDF downloads from `/admin/receipts` with watermark + correct
     - [ ] Confirmation email lands in test student PRIMARY inbox
     - [ ] Student dashboard shows invoice as PAID
@@ -427,7 +433,7 @@ sudo systemctl restart bells-payment-api
 ```
 After restart → backend startup log should show `[startup] ALATPAY_USE_POPUP_CHECKOUT: DISABLED`; initiatePayment response authorization_url returns to legacy paylink.alatpay.ng Payment Link.
 
-Note: The pm2 ecosystem.config.js documents an alternate deployment mode; do not modify or introduce it for production. Existing pm2 log/monitor commands in Day-2 Operations below remain valid if pm2 used in environments.
+Note: The pm2 `ecosystem.config.js` documents an alternate deployment mode and is NOT used in production. It is retained only for historical traceability; do not activate it on this host. `deploy.sh` no longer references PM2 and will not start or reload any PM2 process. All API lifecycle actions use systemd (see PHASE 10).
 
 ---
 
@@ -435,11 +441,12 @@ Note: The pm2 ecosystem.config.js documents an alternate deployment mode; do not
 
 | Task | Command |
 |---|---|
-| Deploy new code | `cd /var/www/bells-payment && ./deploy.sh` |
+| Deploy new code | `cd /var/www/bells-payment && ./deploy.sh <git-sha>` (explicit reviewed SHA; never `git reset --hard`) |
 | Check API health | `curl https://paymentapi.bellsuniversity.edu.ng/api/v1/health \| jq .` |
-| View live logs | `pm2 logs bells-api --lines 100` |
-| Reload API | `pm2 reload bells-api --update-env` |
-| Stop API | `pm2 stop bells-api` |
+| View live logs | `journalctl -u bells-payment-api -n 100 --no-pager` (follow: `-f`) |
+| Reload API | `sudo systemctl restart bells-payment-api` |
+| Stop API | `sudo systemctl stop bells-payment-api` |
+| API service status | `systemctl status bells-payment-api --no-pager` |
 | MySQL status | `sudo systemctl status mysql` |
 | Redis status   | `sudo systemctl status redis-server` |
 | Disk free      | `df -h /` — alert if >75% |
@@ -448,6 +455,7 @@ Note: The pm2 ecosystem.config.js documents an alternate deployment mode; do not
 | Security updates | `sudo apt update && sudo unattended-upgrade --dry-run -d` |
 | Monthly backup restore test (NDPR audit!) | Restore last .sql.gz → new test DB; run `npx prisma validate` against restored DB schema |
 | Toggle ALATPAY native popup (systemd env) | Edit systemd Environment= flag → sudo systemctl daemon-reload → sudo systemctl restart bells-payment-api |
+| Apply a reviewed migration | `APPLY_MIGRATIONS=1 ./deploy.sh <git-sha>` — runs `api/scripts/backup.sh` as a hard gate first, then `npx prisma migrate deploy`; otherwise `prisma migrate status` only |
 
 ---
 
