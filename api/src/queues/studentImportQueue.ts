@@ -71,6 +71,14 @@ function ensureQueue(): Queue | null {
  * In tests nothing is enqueued and nothing runs — the specs drive
  * runStudentImport() directly.
  */
+/** BullMQ v5 rejects integer-like custom job IDs. Keep IDs stable and namespaced. */
+export function makeStudentImportJobId(importRunId: number): string {
+  if (!Number.isSafeInteger(importRunId) || importRunId <= 0) {
+    throw new Error('[studentImportQueue] importRunId must be a positive safe integer');
+  }
+  return `student-import-${importRunId}`;
+}
+
 export async function enqueueStudentImport(
   data: EnqueueStudentImportData,
 ): Promise<{ jobId: string | null; queued: boolean }> {
@@ -81,14 +89,15 @@ export async function enqueueStudentImport(
   try {
     const q = ensureQueue();
     if (q) {
-      // String(importRunId) as jobId makes a retried enqueue idempotent:
-      // BullMQ rejects a duplicate id while the original job still exists.
+      // A stable, namespaced ID keeps retries idempotent while satisfying
+      // BullMQ v5, which rejects integer-like custom job IDs.
+      const jobId = makeStudentImportJobId(data.importRunId);
       await q.add('import', data, {
-        jobId: String(data.importRunId),
+        jobId,
         removeOnComplete: true,
         removeOnFail: { count: 20 },
       });
-      return { jobId: String(data.importRunId), queued: true };
+      return { jobId, queued: true };
     }
     try { console.warn('[studentImportQueue] queue unavailable — reporting retryable (no inline fallback)'); } catch { /* mute */ }
   } catch (err) {
