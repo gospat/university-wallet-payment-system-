@@ -635,6 +635,12 @@ model ImportRun {
   failCount    Int              @default(0)
   skippedCount Int    @default(0)
   strategy     String @default("SKIP") @db.VarChar(16)
+  /// Durable record of the administrator's confirmed "email credentials" choice.
+  /// REQUIRED to reproduce an already-confirmed import's semantics after the
+  /// staging record has been consumed (a retry must re-use the ORIGINAL choice
+  /// and the browser may not override it). Conservative default `false` so
+  /// historical runs created before this column never trigger unexpected emails.
+  sendCredentialEmails Boolean @default(false)
 
   createdBy    User             @relation("ImportRunCreator", fields: [createdById], references: [id])
   rows         ImportRow[]

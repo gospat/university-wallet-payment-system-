@@ -113,7 +113,9 @@ describe('Student import runner — pure helpers', () => {
       strategy: 'SKIP',
       actorId: 1,
     });
-    expect(res).toEqual({ jobId: null, queued: false });
+    // Test env never touches Redis: the convergent enqueue reports `unavailable`
+    // (no job id, not queued) so the caller preserves the retryable run.
+    expect(res).toEqual({ jobId: null, queued: false, outcome: 'unavailable' });
   });
 });
 

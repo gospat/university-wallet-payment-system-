@@ -33,6 +33,7 @@ import { enqueueStudentImport } from '../queues/studentImportQueue';
 // Deterministic queue result. Default = queued:false (the retryable path).
 jest.mock('../queues/studentImportQueue', () => ({
   enqueueStudentImport: jest.fn(async () => ({ jobId: null, queued: false })),
+  inspectStudentImportJob: jest.fn(async () => ({ jobId: 'student-import-0', reachable: true, exists: false, state: 'missing' })),
   shutdownStudentImportQueue: jest.fn(async () => {}),
 }));
 

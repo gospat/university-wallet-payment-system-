@@ -153,6 +153,7 @@ export const auditActions = {
   studentSelfSignup: 'STUDENT_SELF_SIGNUP',
   studentCreated: 'STUDENT_CREATED',
   studentBulkImported: 'STUDENT_BULK_IMPORTED',
+  studentImportRetried: 'STUDENT_IMPORT_RETRIED',
   feeBulkImported: 'FEE_BULK_IMPORTED',
   studentUpdated: 'STUDENT_UPDATED',
   passwordChanged: 'PASSWORD_CHANGED',

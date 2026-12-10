@@ -274,3 +274,25 @@ export const resendImportRowCredentials = [
     res.status(202).json({ status: 'success', data });
   }),
 ];
+
+/**
+ * POST /admin/students/imports/:uuid/retry — recover a FAILED / PENDING run.
+ *
+ * The request body is IGNORED: this recovers the EXISTING import using its
+ * durably-persisted strategy + credential-email preference. The browser may
+ * never reconfigure the import semantics.
+ *
+ * 202 → a job was (re)enqueued / recovered; 200 → idempotent no-op
+ * (already queued / already processing).
+ */
+export const retryImportRun = [
+  validateParams(RunUuidParam),
+  catchAsync(async (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user) return next(new AppError(i18n.errors.auth.notLoggedIn, 401));
+    const data = await BulkStudentUploadService.retryImportRun(req.params.uuid, req.user.id, {
+      ip: reqIp(req),
+      userAgent: reqUa(req),
+    });
+    res.status(data.accepted ? 202 : 200).json({ status: 'success', data });
+  }),
+];

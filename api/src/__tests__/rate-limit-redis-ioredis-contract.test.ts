@@ -368,6 +368,7 @@ function commonMockScope(extraMockRedis?: () => MockRedis) {
     confirmStudentUpload: noop,
     listImportRuns: passArr, getImportRun: passArr, listImportRunRows: passArr,
     downloadCredentialsCsv: passArr, resendImportRowCredentials: passArr,
+    retryImportRun: passArr,
   }));
   jest.mock('../controllers/feeBulkUpload', () => ({
     bulkUploadFees: noop, stageFeeUpload: noop, previewFeeUpload: noop,
@@ -590,6 +591,7 @@ describe('8 limiters + webhook regression', () => {
       confirmStudentUpload: noop,
       listImportRuns: passArr, getImportRun: passArr, listImportRunRows: passArr,
       downloadCredentialsCsv: passArr, resendImportRowCredentials: passArr,
+      retryImportRun: passArr,
     }));
     jest.mock('../controllers/feeBulkUpload', () => ({
       bulkUploadFees: noop, stageFeeUpload: noop, previewFeeUpload: noop,

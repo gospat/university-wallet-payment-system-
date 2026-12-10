@@ -34,6 +34,80 @@ export interface EnqueueStudentImportData {
   studentImportId?: number | null;
 }
 
+/**
+ * The BullMQ states the recovery workflow reasons about. `missing` = no job for
+ * the deterministic id; `unknown` = the producer Redis could not be reached,
+ * so the queue state is INDETERMINATE (never conflate it with `missing`).
+ */
+export type StudentImportQueueState =
+  | 'waiting'
+  | 'waiting-children'
+  | 'delayed'
+  | 'prioritized'
+  | 'active'
+  | 'failed'
+  | 'completed'
+  | 'missing'
+  | 'unknown';
+
+export interface StudentImportQueueInspection {
+  jobId: string;
+  /** false when the producer Redis is unreachable (state is then `unknown`). */
+  reachable: boolean;
+  exists: boolean;
+  state: StudentImportQueueState;
+}
+
+export type StudentImportEnqueueOutcome =
+  | 'enqueued'
+  | 'already-queued'
+  | 'already-processing'
+  | 'recovered-failed'
+  | 'recovered-completed'
+  | 'unavailable';
+
+export interface EnqueueStudentImportResult {
+  jobId: string | null;
+  queued: boolean;
+  outcome: StudentImportEnqueueOutcome;
+  /** The queue state observed BEFORE any recovery (observability/tests). */
+  observedState?: StudentImportQueueState;
+}
+
+/** States that mean "the logical execution is already scheduled" (no new work). */
+const SCHEDULED_STATES = new Set<StudentImportQueueState>([
+  'waiting',
+  'waiting-children',
+  'delayed',
+  'prioritized',
+]);
+
+function normalizeQueueState(raw: string | null | undefined): StudentImportQueueState {
+  switch (raw) {
+    case 'waiting':
+    case 'waiting-children':
+    case 'delayed':
+    case 'prioritized':
+    case 'active':
+    case 'failed':
+    case 'completed':
+      return raw;
+    default:
+      return 'unknown';
+  }
+}
+
+/** Deterministic job options — identical for add and re-add so jobs are stable. */
+function jobOptions(jobId: string) {
+  return { jobId, removeOnComplete: true, removeOnFail: { count: 20 } } as const;
+}
+
+async function readJobState(q: Queue, jobId: string): Promise<StudentImportQueueInspection> {
+  const job = await q.getJob(jobId);
+  if (!job) return { jobId, reachable: true, exists: false, state: 'missing' };
+  return { jobId, reachable: true, exists: true, state: normalizeQueueState(await job.getState()) };
+}
+
 function ensureQueue(): Queue | null {
   if (_importQueue) return _importQueue;
   try {
@@ -66,11 +140,25 @@ function ensureQueue(): Queue | null {
 }
 
 /**
- * Enqueue a student import run.
- *
- * In tests nothing is enqueued and nothing runs — the specs drive
- * runStudentImport() directly.
+ * Inspect the deterministic job for a run WITHOUT mutating anything. Never
+ * throws: an unreachable producer Redis reports
+ * `{ reachable: false, state: 'unknown' }` so the caller can treat the queue as
+ * INDETERMINATE rather than assuming "missing".
  */
+export async function inspectStudentImportJob(importRunId: number): Promise<StudentImportQueueInspection> {
+  const jobId = makeStudentImportJobId(importRunId);
+  if (process.env.NODE_ENV === 'test') {
+    return { jobId, reachable: true, exists: false, state: 'missing' };
+  }
+  try {
+    const q = ensureQueue();
+    if (!q) return { jobId, reachable: false, exists: false, state: 'unknown' };
+    return await readJobState(q, jobId);
+  } catch {
+    return { jobId, reachable: false, exists: false, state: 'unknown' };
+  }
+}
+
 /** BullMQ v5 rejects integer-like custom job IDs. Keep IDs stable and namespaced. */
 export function makeStudentImportJobId(importRunId: number): string {
   if (!Number.isSafeInteger(importRunId) || importRunId <= 0) {
@@ -79,27 +167,81 @@ export function makeStudentImportJobId(importRunId: number): string {
   return `student-import-${importRunId}`;
 }
 
+/**
+ * Convergent, idempotent enqueue for a student import run.
+ *
+ * IMPORTANT: `queue.add()` with the SAME deterministic id is NOT proof that new
+ * work was queued. BullMQ keeps retained failed jobs (`removeOnFail`), so a
+ * naive re-add would be a silent no-op. This function therefore INSPECTS the
+ * existing job and acts on its state:
+ *
+ *   waiting / waiting-children / delayed / prioritized → already queued (no-op)
+ *   active                                              → already processing (no-op)
+ *   failed                                              → deliberate stale-failed recovery
+ *                                                         (remove the retained
+ *                                                          job, then re-add)
+ *   completed                                            → only re-queued when the
+ *                                                         caller has verified the
+ *                                                         DB run is NOT complete
+ *                                                         (`allowCompletedRequeue`)
+ *   missing                                              → add the deterministic job
+ *
+ * In tests nothing is enqueued and nothing runs — the specs drive
+ * runStudentImport() directly.
+ */
 export async function enqueueStudentImport(
   data: EnqueueStudentImportData,
-): Promise<{ jobId: string | null; queued: boolean }> {
+  opts?: { allowCompletedRequeue?: boolean },
+): Promise<EnqueueStudentImportResult> {
   if (process.env.NODE_ENV === 'test') {
-    return { jobId: null, queued: false };
+    return { jobId: null, queued: false, outcome: 'unavailable' };
   }
 
   try {
     const q = ensureQueue();
-    if (q) {
-      // A stable, namespaced ID keeps retries idempotent while satisfying
-      // BullMQ v5, which rejects integer-like custom job IDs.
-      const jobId = makeStudentImportJobId(data.importRunId);
-      await q.add('import', data, {
-        jobId,
-        removeOnComplete: true,
-        removeOnFail: { count: 20 },
-      });
-      return { jobId, queued: true };
+    if (!q) {
+      try { console.warn('[studentImportQueue] queue unavailable — reporting retryable (no inline fallback)'); } catch { /* mute */ }
+      return { jobId: null, queued: false, outcome: 'unavailable' };
     }
-    try { console.warn('[studentImportQueue] queue unavailable — reporting retryable (no inline fallback)'); } catch { /* mute */ }
+
+    // A stable, namespaced ID keeps retries idempotent while satisfying
+    // BullMQ v5, which rejects integer-like custom job IDs.
+    const jobId = makeStudentImportJobId(data.importRunId);
+    const observed = await readJobState(q, jobId);
+
+    // Already scheduled → idempotent success; MUST NOT add a second job.
+    if (SCHEDULED_STATES.has(observed.state)) {
+      return { jobId, queued: true, outcome: 'already-queued', observedState: observed.state };
+    }
+    if (observed.state === 'active') {
+      return { jobId, queued: true, outcome: 'already-processing', observedState: observed.state };
+    }
+
+    if (observed.state === 'failed') {
+      // Stale retained FAILED job. Remove it first (a re-add with the same id
+      // would otherwise be ignored), then re-add the deterministic job.
+      try { await (await q.getJob(jobId))?.remove(); } catch { /* already gone */ }
+      await q.add('import', data, jobOptions(jobId));
+      return { jobId, queued: true, outcome: 'recovered-failed', observedState: observed.state };
+    }
+
+    if (observed.state === 'completed') {
+      if (!opts?.allowCompletedRequeue) {
+        // Never blindly delete a completed job without the caller's DB reconcile.
+        return { jobId, queued: false, outcome: 'unavailable', observedState: observed.state };
+      }
+      // A COMPLETED queue job while the DB run is NOT complete is an
+      // inconsistency. Only reached when the caller verified the run is not
+      // COMPLETED; removing + re-adding lets the idempotent runner re-derive
+      // the remaining PENDING rows.
+      try { await (await q.getJob(jobId))?.remove(); } catch { /* already gone */ }
+      await q.add('import', data, jobOptions(jobId));
+      return { jobId, queued: true, outcome: 'recovered-completed', observedState: observed.state };
+    }
+
+    // missing (or reachable-but-unknown) → add the deterministic job.
+    await q.add('import', data, jobOptions(jobId));
+    return { jobId, queued: true, outcome: 'enqueued', observedState: observed.state };
   } catch (err) {
     try { console.warn('[studentImportQueue] enqueue failed:', redactForLog((err as Error)?.message ?? err, 300)); } catch { /* mute */ }
   }
@@ -107,7 +249,7 @@ export async function enqueueStudentImport(
   // D2: NO inline fallback. The caller preserves the fully persisted run + rows
   // and returns a controlled, retryable response instead of running the whole
   // import inside the payment API process.
-  return { jobId: null, queued: false };
+  return { jobId: null, queued: false, outcome: 'unavailable' };
 }
 
 function createWorker(): Worker | null {
