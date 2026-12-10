@@ -11,6 +11,7 @@ import { Copy, Download, Eye, EyeOff, RefreshCw, CheckCircle2, Loader2, XCircle,
 import { programmesApi } from '../../services/academicApi';
 import { emailResendCredentialsApi } from '../../services/adminApi';
 import { studentCategoriesApi, StudentCategory } from '../../services/studentCategoriesApi';
+import { normalizeStudentStage, validSampleColumns, StudentImportStage } from '../../utils/studentImportStage';
 import ImportHistoryPage from './ImportHistoryPage';
 
 type ProgrammeOption = {
@@ -673,7 +674,7 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
   const [bulkStep, setBulkStep] = useState<1 | 2 | 3>(1);
   const [bulkFile, setBulkFile] = useState<File | null>(null);
   const [bulkUploading, setBulkUploading] = useState(false);
-  const [bulkStage, setBulkStage] = useState<any>(null);
+  const [bulkStage, setBulkStage] = useState<StudentImportStage | null>(null);
   const [bulkStrategy, setBulkStrategy] = useState<'SKIP' | 'UPDATE' | 'CANCEL'>('SKIP');
   const [bulkSendEmails, setBulkSendEmails] = useState(false);
   const [bulkConfirming, setBulkConfirming] = useState(false);
@@ -704,7 +705,7 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
   const pickFile = (f: File) => {
     setBulkRun(null);
     setBulkRunError(null);
-    const okExt = /\.(csv|xlsx)$/i.test(f.name);
+    const okExt = /\.(csv|xlsx|xls)$/i.test(f.name);
     if (!okExt) {
       setAlert({ isOpen: true, title: 'Invalid file', message: students.uploadInvalidType, type: 'error' });
       return;
@@ -725,7 +726,7 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
       const res = await api.post<{ data: any }>('/admin/students/upload', fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
       });
-      setBulkStage(res.data.data);
+      setBulkStage(normalizeStudentStage(res.data.data));
       setBulkStep(2);
     } catch (err: any) {
       setAlert({ isOpen: true, title: students.uploadParseError, message: err?.message ?? i18n.errors.generic, type: 'error' });
@@ -898,6 +899,10 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
     if (s.wallet && typeof s.wallet.balance === 'number') return `₦${s.wallet.balance.toLocaleString()}`;
     return '—';
   };
+
+  // Bulk-upload preview sample columns (union of the sample records' fields).
+  const bulkValidSample = bulkStage?.preview.validSample ?? [];
+  const bulkValidColumns = validSampleColumns(bulkValidSample);
 
   return (
     <PortalShell
@@ -1731,7 +1736,7 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
                   <input
                     id="bulk-file-input"
                     type="file"
-                    accept=".csv,.xlsx"
+                    accept=".csv,.xlsx,.xls"
                     className="hidden"
                     onChange={(e) => { const f = e.target.files?.[0]; if (f) pickFile(f); e.target.value = ''; }}
                   />
@@ -1766,15 +1771,27 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
                 )}
               </div>
 
-              {bulkStage.preview?.validSample?.length > 0 && (
+              {bulkValidSample.length > 0 && (
                 <div>
                   <p className="mb-2 flex items-center gap-2 text-sm font-bold text-gray-900"><CheckCircle2 className="h-4 w-4 text-green-600" /> {students.uploadValidSample}</p>
                   <div className="max-h-72 overflow-auto rounded-2xl border border-gray-200 shadow-sm">
                     <table className="min-w-full divide-y divide-gray-200 text-xs">
-                      <thead className="sticky top-0 z-10 bg-gray-50"><tr>{Object.keys(bulkStage.preview.validSample[0]).map((k) => <th key={k} className="whitespace-nowrap bg-gray-50 px-4 py-2.5 text-left text-gray-700">{k}</th>)}</tr></thead>
+                      <thead className="sticky top-0 z-10 bg-gray-50">
+                        <tr>
+                          <th className="whitespace-nowrap bg-gray-50 px-4 py-2.5 text-left text-gray-700">row</th>
+                          {bulkValidColumns.map((c) => (
+                            <th key={c} className="whitespace-nowrap bg-gray-50 px-4 py-2.5 text-left text-gray-700">{c}</th>
+                          ))}
+                        </tr>
+                      </thead>
                       <tbody className="divide-y divide-gray-100">
-                        {bulkStage.preview.validSample.map((r: any, i: number) => (
-                          <tr key={i} className="hover:bg-gray-50">{Object.values(r).map((v, j) => <td key={j} className="whitespace-nowrap px-4 py-2 text-gray-800">{String(v ?? '')}</td>)}</tr>
+                        {bulkValidSample.map((r, i) => (
+                          <tr key={i} className="hover:bg-gray-50">
+                            <td className="whitespace-nowrap px-4 py-2 font-mono text-gray-800">{r.row}</td>
+                            {bulkValidColumns.map((c) => (
+                              <td key={c} className="whitespace-nowrap px-4 py-2 text-gray-800">{String(r.record?.[c] ?? '')}</td>
+                            ))}
+                          </tr>
                         ))}
                       </tbody>
                     </table>
