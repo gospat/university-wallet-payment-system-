@@ -174,13 +174,26 @@ const ImportHistoryPage: React.FC = () => {
     setResendingId(row.id);
     setAlert(null);
     try {
-      const res = await api.post<{ data: { jobId?: string; queued?: boolean } }>(
-        `/admin/students/imports/rows/${row.id}/resend-credentials`,
-      );
+      const res = await api.post<{
+        data: {
+          deliveryLogId?: string | null;
+          delivery?: "queued" | "inline" | "deduped" | "skipped";
+          status?: string | null;
+          queued?: boolean;
+          sent?: boolean;
+          message?: string;
+        };
+      }>(`/admin/students/imports/rows/${row.id}/resend-credentials`);
       const d = res.data?.data ?? {};
+      // §14: reflect the SERVER's honest outcome. Only a provider-confirmed SENT
+      // is presented as success; a queue hand-off is informational, and anything
+      // else (inline fallback / deduped / unresolved) is a warning — never "sent".
+      const kind: "success" | "info" | "warning" = d.sent ? "success" : d.queued ? "info" : "warning";
       setAlert({
-        kind: "success",
-        text: `Credential email queued for ${row.matricNumber || row.email}${d.jobId ? ` (job ${String(d.jobId).slice(0, 12)}…)` : ""}. It is sent in the background.`,
+        kind,
+        text:
+          d.message ??
+          `Credential email request submitted for ${row.matricNumber || row.email}.`,
       });
     } catch (e: unknown) {
       setAlert({ kind: "danger", text: apiErrorMessage(e, "Resend failed.") });
@@ -407,7 +420,7 @@ const ImportHistoryPage: React.FC = () => {
                     <Th>Matric</Th>
                     <Th>Email</Th>
                     <Th>Status</Th>
-                    <Th>Email Sent</Th>
+                    <Th title="✓ = provider-confirmed delivery. A queued request is not shown as delivered.">Email Delivered</Th>
                     <Th style={{ textAlign: "right" }}>Actions</Th>
                   </tr>
                 </thead>
@@ -454,9 +467,9 @@ const ImportHistoryPage: React.FC = () => {
   );
 };
 
-function Th({ children, style }: { children?: React.ReactNode; style?: React.CSSProperties }) {
+function Th({ children, style, title }: { children?: React.ReactNode; style?: React.CSSProperties; title?: string }) {
   return (
-    <th style={{ padding: "10px 12px", fontSize: 12, textTransform: "uppercase", color: "#475569", textAlign: "left", whiteSpace: "nowrap", ...style }}>
+    <th title={title} style={{ padding: "10px 12px", fontSize: 12, textTransform: "uppercase", color: "#475569", textAlign: "left", whiteSpace: "nowrap", ...style }}>
       {children}
     </th>
   );

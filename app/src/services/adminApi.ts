@@ -351,6 +351,19 @@ export interface EmailDeliveryListOut {
   hasNext: boolean;
 }
 
+/**
+ * §13/§14 — honest credential-resend result. `queued` is a queue hand-off only;
+ * `sent` is true only when the provider confirmed acceptance.
+ */
+export interface CredentialResendOut {
+  deliveryLogId: string | null;
+  delivery: "queued" | "inline" | "deduped" | "skipped";
+  status: string | null;
+  queued: boolean;
+  sent: boolean;
+  message: string;
+}
+
 export interface EmailDeliveryListParams {
   page?: number;
   pageSize?: number;
@@ -390,5 +403,5 @@ export const emailDeliveryLogsApi = {
 
 export const emailResendCredentialsApi = {
   resend: (userId: number) =>
-    api.post<{ data: { deliveryLogId: string | null; queued: boolean; message: string } }>(`/admin/users/${userId}/resend-credentials`).then(unwrapData<{ deliveryLogId: string | null; queued: boolean; message: string }>),
+    api.post<{ data: CredentialResendOut }>(`/admin/users/${userId}/resend-credentials`).then(unwrapData<CredentialResendOut>),
 };

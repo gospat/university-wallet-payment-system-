@@ -146,7 +146,16 @@ async function processRow(
       status: 'SUCCESS',
       errorMessage: null,
       studentId: created?.id ?? created?.user?.id ?? null,
-      passwordSent: sendCredentialEmails,
+      // §13 CONTRACT CORRECTION: `passwordSent` means provider-CONFIRMED delivery,
+      // NOT "a credential email was requested/queued". The import engine dispatches
+      // the credential email asynchronously (StudentService.create → dispatchEmail
+      // → BullMQ worker → provider) and CANNOT observe provider acceptance at
+      // row-write time. Previously this was set to `sendCredentialEmails`, which
+      // misrepresented queue acceptance as delivery. The authoritative per-recipient
+      // status is `EmailDeliveryLog.status` (PENDING/SENT/FAILED) and is surfaced by
+      // the credential-resend endpoints. Provider-confirmed delivery is the only
+      // thing that may set this true.
+      passwordSent: false,
     };
   } catch (err) {
     const message = (err as Error)?.message;
