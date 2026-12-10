@@ -36,7 +36,7 @@ import {
   getImportProgress,
   buildCredentialsCsv,
 } from '../services/studentImportRunner';
-import { enqueueStudentImport } from '../queues/studentImportQueue';
+import { enqueueStudentImport, makeStudentImportJobId } from '../queues/studentImportQueue';
 
 // ---------------------------------------------------------------------------
 // DB availability probe — resolved SYNCHRONOUSLY at collection time.
@@ -97,7 +97,17 @@ describe('Student import runner — pure helpers', () => {
     expect(buildCredentialsCsv([]).trim()).toBe('row_number,matric_number,first_name,last_name,email,password');
   });
 
-  it('P3. enqueueStudentImport is a no-op in the test environment', async () => {
+  it('P3. student-import job IDs are stable, namespaced, and never integer-like', () => {
+    expect(makeStudentImportJobId(1)).toBe('student-import-1');
+    expect(makeStudentImportJobId(987654)).toBe('student-import-987654');
+    expect(makeStudentImportJobId(1)).not.toMatch(/^\\d+$/);
+    expect(() => makeStudentImportJobId(0)).toThrow(/positive safe integer/i);
+    expect(() => makeStudentImportJobId(-1)).toThrow(/positive safe integer/i);
+    expect(() => makeStudentImportJobId(-987654)).toThrow(/positive safe integer/i);
+    expect(() => makeStudentImportJobId(Number.MAX_SAFE_INTEGER + 1)).toThrow(/positive safe integer/i);
+  });
+
+  it('P4. enqueueStudentImport is a no-op in the test environment', async () => {
     const res = await enqueueStudentImport({
       importRunId: 1,
       strategy: 'SKIP',
