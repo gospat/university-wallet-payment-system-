@@ -1108,13 +1108,28 @@ export class BulkStudentUploadService {
    * → audit → response):
    *
    *   · MySQL remains authoritative for BUSINESS state (which rows are still
-   *     PENDING); the queue only controls EXECUTION. A retry can never recreate a
-   *     terminal (SUCCESS/FAILED/SKIPPED) row or re-run a completed student — the
-   *     runner works ONLY PENDING rows.
+   *     PENDING); the queue only controls EXECUTION.
    *   · The FAILED → PENDING conditional `updateMany` is the concurrency claim:
    *     exactly one simultaneous caller wins it; the losers observe PENDING and
    *     converge through queue inspection.
    *   · PENDING does NOT mean "already queued" — the queue is ALWAYS inspected.
+   *
+   * SINGLE LOGICAL EXECUTION — the safety argument is the COMBINATION of layers,
+   * NOT the runner:
+   *   · deterministic BullMQ job identity (`student-import-<id>`) — a re-add
+   *     with the same id is a silent no-op while a job is waiting / active / etc.;
+   *   · queue-state convergence here (inspect → no-op, or stale-remove + re-add)
+   *     so two racing retries converge on ONE job;
+   *   · the durable ImportRun status (COMPLETED rejected; FAILED → PENDING);
+   *   · the runner reads its rows in a PENDING-row SNAPSHOT taken at the start of
+   *     the run and writes per-row TERMINAL statuses, so a LATER resume skips
+   *     already-finished rows.
+   * The runner snapshot is NOT a mutual-exclusion lock: if two workers ever
+   * executed the SAME run at the SAME time they would share that snapshot and
+   * double-process it. What prevents that is the deterministic job identity plus
+   * BullMQ's single delivery (one job → one worker at a time) — never the runner
+   * by itself. Restart/resume is safe because already-terminal rows are skipped,
+   * not because the runner locks anything.
    *
    * The retry means "retry the EXISTING import": strategy + credential-email
    * preference are read from the durable ImportRun, so the browser can never
@@ -1194,9 +1209,11 @@ export class BulkStudentUploadService {
 
     // Remaining states: 'missing' | 'failed' | 'completed' → (re)enqueue. This
     // also covers PROCESSING + missing (an orphaned run): the deterministic job
-    // is ABSENT, so no worker holds it; the runner is idempotent and processes
-    // ONLY PENDING rows, so re-enqueueing safely RESUMES without any risk of
-    // recreating a terminal row.
+    // is ABSENT, so no worker holds it, and re-enqueueing RESUMES from the rows
+    // that are still PENDING without recreating a terminal row. The runner works
+    // a PENDING-row SNAPSHOT (taken at run start) and writes terminal per-row
+    // statuses — it is NOT itself a lock; single execution comes from the
+    // deterministic job identity + queue convergence documented above.
     const enq = await enqueueStudentImport(
       {
         importRunId: run.id,

@@ -186,6 +186,12 @@ export function makeStudentImportJobId(importRunId: number): string {
  *                                                         (`allowCompletedRequeue`)
  *   missing                                              → add the deterministic job
  *
+ * SINGLE LOGICAL EXECUTION: this deterministic id is the layer that prevents two
+ * workers from processing the same run at once — a second add cannot create a
+ * second job while one already exists, and BullMQ delivers a given job to only
+ * one worker at a time. The runner itself takes a PENDING-row snapshot and is
+ * therefore NOT a mutual-exclusion lock on its own.
+ *
  * In tests nothing is enqueued and nothing runs — the specs drive
  * runStudentImport() directly.
  */
