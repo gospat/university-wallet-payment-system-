@@ -48,6 +48,12 @@ const ConfirmSchema = z.object({
 
 const IdParam = z.object({ id: z.string().min(3).max(100).trim() });
 
+// Import-run routes are declared as `/students/imports/:uuid` (Express exposes
+// the value as `req.params.uuid`), so they need a `uuid`-keyed schema. Reusing
+// `IdParam` here made the validator look for `req.params.id`, which is always
+// `undefined` on a `:uuid` route → HTTP 400 "Invalid URL params: id".
+const RunUuidParam = z.object({ uuid: z.string().min(3).max(100).trim() });
+
 const RunRowIdParam = z.object({ id: z.coerce.number().int().positive() });
 
 const ListRunsQuery = z.object({
@@ -224,21 +230,21 @@ export const listImportRuns = [
 
 /** GET /admin/students/imports/:uuid — one run plus live progress counters. */
 export const getImportRun = [
-  validateParams(IdParam),
+  validateParams(RunUuidParam),
   catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) return next(new AppError(i18n.errors.auth.notLoggedIn, 401));
-    const data = await BulkStudentUploadService.getRun(req.params.id, req.user.id);
+    const data = await BulkStudentUploadService.getRun(req.params.uuid, req.user.id);
     res.status(200).json({ status: 'success', data });
   }),
 ];
 
 /** GET /admin/students/imports/:uuid/rows — paginated per-row status. */
 export const listImportRunRows = [
-  validateParams(IdParam),
+  validateParams(RunUuidParam),
   validateQuery(ListRunRowsQuery),
   catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) return next(new AppError(i18n.errors.auth.notLoggedIn, 401));
-    const data = await BulkStudentUploadService.listRunRows(req.params.id, {
+    const data = await BulkStudentUploadService.listRunRows(req.params.uuid, {
       page: Number(req.query.page),
       pageSize: Number(req.query.pageSize),
       status: req.query.status as 'PENDING' | 'SUCCESS' | 'FAILED' | 'SKIPPED' | undefined,
@@ -249,10 +255,10 @@ export const listImportRunRows = [
 
 /** GET /admin/students/imports/:uuid/credentials.csv — download generated credentials. */
 export const downloadCredentialsCsv = [
-  validateParams(IdParam),
+  validateParams(RunUuidParam),
   catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) return next(new AppError(i18n.errors.auth.notLoggedIn, 401));
-    const { fileName, csv } = await BulkStudentUploadService.buildCredentialsCsvForRun(req.params.id);
+    const { fileName, csv } = await BulkStudentUploadService.buildCredentialsCsvForRun(req.params.uuid);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
     res.status(200).send(csv);
