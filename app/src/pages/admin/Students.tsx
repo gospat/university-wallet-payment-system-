@@ -573,13 +573,19 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
     try {
       const resp = await emailResendCredentialsApi.resend(resendStudent.id);
       const deliveryLogId = resp?.deliveryLogId;
-      const message = resp?.message || 'Credentials email queued for delivery.';
+      // §14: never present a queue hand-off as delivery. `sent` is only true when
+      // the provider confirmed acceptance; anything else is informational/warning.
+      const message = resp?.message || 'Credentials email request submitted.';
       setResendStudent(null);
       setAlert({
         isOpen: true,
-        title: 'Credentials Email Queued',
-        message: `${message}${deliveryLogId ? ` (Delivery log ID: ${String(deliveryLogId).slice(0, 12)}…)` : ''} The student will receive a NEW temporary password via email.`,
-        type: 'success',
+        title: resp?.sent
+          ? 'Credentials Email Delivered'
+          : resp?.queued
+            ? 'Credentials Email Queued'
+            : 'Credentials Email — Delivery Not Confirmed',
+        message: `${message}${deliveryLogId ? ` (Delivery log ID: ${String(deliveryLogId).slice(0, 12)}…)` : ''}`,
+        type: resp?.sent ? 'success' : 'info',
       });
       loadStudents();
     } catch (err: any) {

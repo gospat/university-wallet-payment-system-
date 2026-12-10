@@ -1,4 +1,5 @@
 import { Queue, Worker } from 'bullmq';
+import crypto from 'crypto';
 import Redis from 'ioredis';
 import { createBullmqProducerConnection, createBullmqWorkerConnection } from '../config/redis';
 import { JobTopic } from '../config/queue';
@@ -199,14 +200,69 @@ async function createPendingDeliveryLog(
   }
 }
 
-export async function dispatchEmail(args: DispatchEmailArgs): Promise<void> {
+// =============================================================================
+// BullMQ job-ID derivation for the email queue.
+// -----------------------------------------------------------------------------
+// BullMQ v5 REJECTS custom job ids that contain ':' (it reserves ':' for its own
+// key structure). Historically the email flows passed the raw business
+// idempotency key straight in as `jobId`, and every business key we generate
+// contains ':' — e.g. `student-credentials:userId:11:resend:<ts>`, or the
+// built-in default `${emailType}:${reference}:${recipientId}`. Consequently
+// `queue.add()` THREW ("Custom Id cannot contain :") on a real Redis and every
+// email silently fell through to inline delivery. That is the production
+// incident this helper fixes.
+//
+// Two identity layers are kept deliberately separate:
+//   A. Business idempotency identity → `EmailDeliveryLog.idempotencyKey`
+//      (UNIQUE, authoritative, may contain ':'). Unchanged by this fix.
+//   B. BullMQ transport identity     → this helper's output. Colon-free,
+//      bounded, deterministic and collision-resistant, derived from (A) via a
+//      SHA-256 hash so two different business keys can never collapse onto the
+//      same job id.
+// =============================================================================
+const EMAIL_JOB_ID_PREFIX = 'email-';
+// 48 hex chars = 192 bits of the SHA-256 digest — collision-resistance is more
+// than sufficient while keeping the id comfortably bounded (6 + 48 = 54 chars).
+const EMAIL_JOB_ID_HASH_HEX_LEN = 48;
+
+/**
+ * Canonical, deterministic, BullMQ-safe email job id derived from a business
+ * idempotency key. Contract:
+ *   • deterministic       — same input ⇒ same output
+ *   • BullMQ-safe         — matches /^[A-Za-z0-9_-]+$/ (contains no ':')
+ *   • bounded             — fixed `<prefix><48 hex>` length
+ *   • collision-resistant — truncated SHA-256 (192-bit)
+ *   • opacity-preserving  — no plaintext of the key is embedded
+ * Throws on empty/non-string input (callers always supply a non-empty key).
+ */
+export function makeEmailJobId(idempotencyKey: string): string {
+  if (typeof idempotencyKey !== 'string' || idempotencyKey.length === 0) {
+    throw new Error('makeEmailJobId: idempotencyKey must be a non-empty string');
+  }
+  const digest = crypto.createHash('sha256').update(idempotencyKey, 'utf-8').digest('hex');
+  return `${EMAIL_JOB_ID_PREFIX}${digest.slice(0, EMAIL_JOB_ID_HASH_HEX_LEN)}`;
+}
+
+/**
+ * What actually happened at DISPATCH time. This is deliberately NOT a proof of
+ * provider delivery — it only describes how the request left the API:
+ *   • 'queued'  — handed to BullMQ for asynchronous worker delivery
+ *   • 'inline'  — BullMQ unavailable, inline fallback attempted instead
+ *   • 'deduped' — a durable delivery log already covered this key; no new send
+ *   • 'skipped' — test-mode capture (no real transport)
+ * Provider-level outcome (SENT/FAILED) is tracked separately on
+ * `EmailDeliveryLog.status`.
+ */
+export type EmailDispatchOutcome = 'queued' | 'inline' | 'deduped' | 'skipped';
+
+export async function dispatchEmail(args: DispatchEmailArgs): Promise<EmailDispatchOutcome> {
   const { emailType, recipientId, reference, to, payload } = args;
   const idempotencyKey =
     args.idempotencyKey ?? `${emailType}:${reference || 'noref'}:${recipientId || to}`;
 
   if (process.env.NODE_ENV === 'test') {
     if (_seen.has(idempotencyKey)) {
-      return;
+      return 'deduped';
     }
     _seen.add(idempotencyKey);
     queueCaptures.push({
@@ -218,7 +274,7 @@ export async function dispatchEmail(args: DispatchEmailArgs): Promise<void> {
       payload,
       at: new Date().toISOString(),
     });
-    return;
+    return 'skipped';
   }
 
   const provider = resolveProviderType(Boolean(args.forceSmtp));
@@ -226,22 +282,57 @@ export async function dispatchEmail(args: DispatchEmailArgs): Promise<void> {
   // Dedup decision is authoritative: if the persistent log says no enqueue,
   // do not enqueue / send a duplicate.
   if (logResult && logResult.enqueue === false) {
-    return;
+    return 'deduped';
   }
 
   try {
     const q = ensureQueue();
     if (q) {
+      // Derive the BullMQ-safe transport id from — but never equal to — the
+      // business idempotency key.
+      const jobId = makeEmailJobId(idempotencyKey);
+
+      // BullMQ THROWS when a custom job id already exists. Because the id is now
+      // DETERMINISTIC from the business key, two legitimate situations can
+      // collide with an existing job:
+      //   (1) a retried email (DB log FAILED → reset to PENDING) meeting the
+      //       RETAINED failed job (removeOnFail: { count: 5 });
+      //   (2) a duplicate in-flight dispatch meeting an ACTIVE/WAITING job.
+      // Inspect the existing job first so we neither double-enqueue a live
+      // delivery nor let a validation/duplicate error fall through to an
+      // uncontrolled duplicate inline send. `getJob` is optional-chained so a
+      // partially-mocked Queue in unit tests behaves as "no existing job".
+      let existingState: string | null = null;
+      try {
+        const existing = await (q as any).getJob?.(jobId);
+        if (existing) existingState = await existing.getState();
+      } catch {
+        // Redis hiccup while reading state → fall through to add(); if that
+        // also fails the catch below performs the inline fallback.
+        existingState = null;
+      }
+      if (existingState && !['failed', 'completed', 'unknown'].includes(existingState)) {
+        // waiting | active | delayed | prioritized | waiting-children → a live
+        // delivery already exists for this key. The DB log is authoritative;
+        // this is the transport belt that prevents double sends.
+        return 'deduped';
+      }
+      if (existingState) {
+        // Terminal (failed/completed) stale job → drop it so the retry can be
+        // re-enqueued to the worker rather than degrading to inline.
+        try { await (await (q as any).getJob?.(jobId))?.remove(); } catch { /* already gone */ }
+      }
+
       await q.add(
         'dispatch',
         { emailType, recipientId, reference, to, payload, logIdempotencyKey: idempotencyKey, forceSmtp: Boolean(args.forceSmtp) },
         {
-          jobId: idempotencyKey,
+          jobId,
           removeOnComplete: true,
           removeOnFail: { count: 5 },
         },
       );
-      return;
+      return 'queued';
     }
     // BullMQ unavailable → inline fallback with 3 retries via setTimeout sync call.
     // Use process.nextTick to avoid blocking the HTTP create flow.
@@ -257,6 +348,7 @@ export async function dispatchEmail(args: DispatchEmailArgs): Promise<void> {
         attempt: 0,
       });
     });
+    return 'inline';
   } catch (err) {
     try { console.warn('[emailQueue] enqueue failed, fallback inline send:', redactForLog((err as Error)?.message ?? err, 300)); } catch {}
     process.nextTick(() => {
@@ -271,6 +363,7 @@ export async function dispatchEmail(args: DispatchEmailArgs): Promise<void> {
         attempt: 0,
       });
     });
+    return 'inline';
   }
 }
 

@@ -13,11 +13,11 @@
 import prisma from '../config/database';
 import { AppError } from '../utils/AppError';
 import { i18n } from '../i18n/en';
-import { AccountStatus, Role, User, Prisma } from '@prisma/client';
+import { AccountStatus, Role, User, Prisma, EmailType, EmailDeliveryStatus } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import crypto from 'crypto';
 import { z } from 'zod';
-import { dispatchEmail } from '../queues/emailQueue';
+import { dispatchEmail, EmailDispatchOutcome } from '../queues/emailQueue';
 import { resolveActiveStudentCategory, mirrorStudentTypeForCategory } from './studentCategory';
 import { redactForLog } from '../utils/redact';
 
@@ -452,6 +452,46 @@ const JSON_DB_NULL = Prisma.JsonNull;
 // -----------------------------------------------------------------------------
 // Service API
 // -----------------------------------------------------------------------------
+
+/**
+ * Honest, outcome-accurate report for a credential-email dispatch.
+ *
+ * §13: a queue hand-off (`queued`) is NOT provider delivery (`sent`). These are
+ * kept as distinct fields so the API and UI can never present one as the other.
+ */
+export type CredentialDeliveryReport = {
+  /** How the request left the API: 'queued' | 'inline' | 'deduped' | 'skipped'. */
+  delivery: EmailDispatchOutcome;
+  /** Durable EmailDeliveryLog.status read back after dispatch (authoritative). */
+  status: EmailDeliveryStatus | null;
+  /** Durable delivery-log id covering this send, if any. */
+  deliveryLogId: string | null;
+  /** true only when the async queue accepted the job (a worker will attempt delivery). */
+  queued: boolean;
+  /** true only when provider-level success (EmailDeliveryLog.status === SENT) is recorded. */
+  sent: boolean;
+  /** Outcome-accurate, user-facing summary. */
+  message: string;
+};
+
+function describeCredentialDelivery(
+  delivery: EmailDispatchOutcome,
+  status: EmailDeliveryStatus | null,
+): string {
+  if (status === EmailDeliveryStatus.SENT) {
+    return 'Credentials email accepted by the email provider.';
+  }
+  switch (delivery) {
+    case 'queued':
+      return 'A new temporary password has been generated and the credentials email was queued for background delivery. Queue acceptance is not proof of delivery.';
+    case 'inline':
+      return 'A new temporary password has been generated; the queue was unavailable so the credentials email is being sent via the inline fallback. Delivery is not yet confirmed.';
+    case 'deduped':
+      return 'A new temporary password has been generated; an existing delivery record already covers this email.';
+    default:
+      return 'A new temporary password has been generated; the credentials email dispatch was skipped.';
+  }
+}
 
 export class StudentService {
   // ---------------------------------------------------------------------------
@@ -895,13 +935,18 @@ export class StudentService {
   // ---------------------------------------------------------------------------
   // Send credential email (with optional password reset) — ADMIN resend flow
   // If forcePasswordReset=true → resets password first, MUST be set MUST_CHANGE=true
-  // Always dispatches student_credentials email; returns non-throwing dispatcher.
+  // Always dispatches student_credentials email; never throws on dispatch.
+  //
+  // §13: this returns an HONEST report. `delivery` describes only how the request
+  // left the API (queued / inline / deduped) — it is NOT proof of provider
+  // delivery. The authoritative provider outcome is read back from the durable
+  // `EmailDeliveryLog.status`, and `sent` is true only when that status is SENT.
   // ---------------------------------------------------------------------------
   static async sendCredentialEmail(
     id: number,
     actorId: number,
     opts?: { forcePasswordReset?: boolean; ip?: string; userAgent?: string },
-  ): Promise<{ id: number; temporaryPassword: string }> {
+  ): Promise<{ id: number; temporaryPassword: string } & CredentialDeliveryReport> {
     let temporaryPassword: string;
     const existing = await prisma.user.findFirst({
       where: { id, role: Role.STUDENT },
@@ -931,10 +976,11 @@ export class StudentService {
       const r = await this.resetPassword(id, actorId, { ip: opts?.ip, userAgent: opts?.userAgent, newPassword: defaultPw });
       temporaryPassword = r.temporaryPassword;
     }
+    let delivery: EmailDispatchOutcome = 'inline';
     try {
       const user = existing;
       const studentName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'Student';
-      void dispatchEmail({
+      delivery = await dispatchEmail({
         emailType: 'student_credentials',
         recipientId: id,
         reference: `user:${id}:resend`,
@@ -952,9 +998,42 @@ export class StudentService {
         },
       });
     } catch (e: any) {
+      // dispatchEmail is designed to be non-throwing (it degrades to inline
+      // delivery on transport failure); this guard only preserves the existing
+      // "credential dispatch is non-fatal" behaviour for an unexpected escape.
       try { console.warn('[StudentService.sendCredentialEmail] dispatch failed (non-fatal):', redactForLog(e?.message ?? e, 200)); } catch {}
     }
-    return { id, temporaryPassword };
+
+    // Read back the DURABLE delivery record so the caller reports reality rather
+    // than "we tried". `status` is the authoritative provider outcome; without
+    // it we must never report the email as sent.
+    let status: EmailDeliveryStatus | null = null;
+    let deliveryLogId: string | null = null;
+    try {
+      const log = await prisma.emailDeliveryLog.findFirst({
+        where: { recipientId: id, emailType: EmailType.STUDENT_CREDENTIALS },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true, status: true },
+      });
+      if (log) {
+        status = log.status;
+        deliveryLogId = String(log.id);
+      }
+    } catch {
+      // Absence of the durable record must never fail the resend; it only means
+      // we cannot claim delivery.
+    }
+
+    return {
+      id,
+      temporaryPassword,
+      delivery,
+      status,
+      deliveryLogId,
+      queued: delivery === 'queued',
+      sent: status === EmailDeliveryStatus.SENT,
+      message: describeCredentialDelivery(delivery, status),
+    };
   }
 
   // ---------------------------------------------------------------------------
