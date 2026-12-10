@@ -14,6 +14,7 @@ import {
   listImportRuns,
   previewStudentUpload,
   resendImportRowCredentials,
+  retryImportRun,
   stageStudentUpload,
 } from '../controllers/bulkUpload';
 import { Role, Prisma, AccountStatus, PaymentGateway, EmailType, EmailDeliveryStatus, AccessMode } from '@prisma/client';
@@ -449,6 +450,16 @@ router.get('/students/imports', requirePermission('VIEW_IMPORT_HISTORY'), listIm
 router.get('/students/imports/:uuid/rows', requirePermission('VIEW_IMPORT_HISTORY'), listImportRunRows);
 router.get('/students/imports/:uuid/credentials.csv', requirePermission('BULK_UPLOAD_STUDENTS'), downloadCredentialsCsv);
 router.get('/students/imports/:uuid', requirePermission('VIEW_IMPORT_HISTORY'), getImportRun);
+// Retry is a MUTATING recovery action (it may re-create/update student accounts
+// via the runner), so it needs BOTH capabilities — VIEW_IMPORT_HISTORY alone is
+// never sufficient. It is a distinct 3-segment POST (`:uuid/retry`) that cannot
+// be shadowed by the `imports/rows/:id/...` or `imports/:uuid/...` read routes.
+router.post(
+  '/students/imports/:uuid/retry',
+  requirePermission('BULK_UPLOAD_STUDENTS'),
+  requirePermission('CREATE_STUDENT'),
+  retryImportRun,
+);
 
 router.get('/refunds', requirePermission('PROCESS_REFUND'), adminListRefunds);
 const RefundIdParam = z.object({ id: z.coerce.number().int().positive() });

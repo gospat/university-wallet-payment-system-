@@ -26,6 +26,7 @@ import {
   listImportRunRows,
   downloadCredentialsCsv,
   resendImportRowCredentials,
+  retryImportRun,
 } from '../controllers/bulkUpload';
 import { BulkStudentUploadService } from '../services/studentImport';
 
@@ -36,6 +37,7 @@ jest.mock('../services/studentImport', () => ({
     listRunRows: jest.fn(),
     buildCredentialsCsvForRun: jest.fn(),
     resendCredentialsForRow: jest.fn(),
+    retryImportRun: jest.fn(),
   },
 }));
 
@@ -45,6 +47,7 @@ const buildCredentialsCsvForRunMock =
   BulkStudentUploadService.buildCredentialsCsvForRun as unknown as jest.Mock;
 const resendCredentialsForRowMock =
   BulkStudentUploadService.resendCredentialsForRow as unknown as jest.Mock;
+const retryImportRunMock = BulkStudentUploadService.retryImportRun as unknown as jest.Mock;
 
 const ACTOR_ID = 42;
 const RUN_UUID = 'IMP-202612-5A89';
@@ -62,6 +65,9 @@ function buildApp() {
   app.get('/students/imports/:uuid/rows', listImportRunRows as any);
   app.get('/students/imports/:uuid/credentials.csv', downloadCredentialsCsv as any);
   app.get('/students/imports/:uuid', getImportRun as any);
+  // The retry ACTION is a distinct 3-segment POST that must never be shadowed
+  // by (nor shadow) the read routes above.
+  app.post('/students/imports/:uuid/retry', retryImportRun as any);
   // Minimal error handler mirroring the production response shape.
   app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     res.status(err?.statusCode ?? 500).json({ status: 'fail', message: err?.message ?? 'error' });
@@ -78,6 +84,7 @@ describe('Import-history route ↔ controller UUID parameter contract', () => {
     listRunRowsMock.mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 50 });
     buildCredentialsCsvForRunMock.mockResolvedValue({ fileName: `credentials-${RUN_UUID}.csv`, csv: 'reference,password' });
     resendCredentialsForRowMock.mockResolvedValue({ jobId: null, queued: false, studentId: 7 });
+    retryImportRunMock.mockResolvedValue({ importRunId: 1, uuid: RUN_UUID, status: 'PENDING', action: 'enqueued', accepted: true });
   });
 
   it('GET /students/imports/:uuid — passes the UUID (never undefined) to the service', async () => {
@@ -130,6 +137,56 @@ describe('Import-history route ↔ controller UUID parameter contract', () => {
     const res = await request(app).post('/students/imports/rows/1/resend-credentials');
     expect(res.status).toBe(202);
     expect(getRunMock).not.toHaveBeenCalled();
+    expect(resendCredentialsForRowMock).toHaveBeenCalledWith(1, ACTOR_ID);
+  });
+
+  // -------------------------------------------------------------------------
+  // POST /students/imports/:uuid/retry — the recovery ACTION route contract.
+  // -------------------------------------------------------------------------
+
+  it('POST /students/imports/:uuid/retry — passes the UUID (never a numeric id) to the service', async () => {
+    const res = await request(app).post(`/students/imports/${RUN_UUID}/retry`);
+    expect(res.status).toBe(202);
+    expect(retryImportRunMock).toHaveBeenCalledTimes(1);
+    // (uuid, actorId, ctx) — the uuid is threaded through verbatim.
+    expect(retryImportRunMock.mock.calls[0][0]).toBe(RUN_UUID);
+    expect(retryImportRunMock.mock.calls[0][1]).toBe(ACTOR_ID);
+    expect(retryImportRunMock.mock.calls[0][0]).not.toBeUndefined();
+  });
+
+  it('POST /students/imports/:uuid/retry — IGNORES the browser body (no reconfiguration)', async () => {
+    // A malicious/stale client must not be able to change the import semantics
+    // via the retry request. The body is never forwarded to the service.
+    const res = await request(app)
+      .post(`/students/imports/${RUN_UUID}/retry`)
+      .send({ sendCredentialEmails: true, strategy: 'UPDATE' });
+    expect(res.status).toBe(202);
+    const [argUuid, argActor, argCtx] = retryImportRunMock.mock.calls[0];
+    expect(argUuid).toBe(RUN_UUID);
+    expect(argActor).toBe(ACTOR_ID);
+    // Only ip/userAgent recovery metadata is passed — never a preference.
+    expect(Object.keys(argCtx).sort()).toEqual(['ip', 'userAgent']);
+  });
+
+  it('POST /students/imports/:uuid/retry — an idempotent no-op is reported 200, not 202', async () => {
+    retryImportRunMock.mockResolvedValueOnce({
+      importRunId: 1, uuid: RUN_UUID, status: 'PENDING', action: 'already-queued', accepted: false,
+    });
+    const res = await request(app).post(`/students/imports/${RUN_UUID}/retry`);
+    expect(res.status).toBe(200);
+    expect(res.body.data.action).toBe('already-queued');
+  });
+
+  it('POST /students/imports/:uuid/retry — a malformed (too short) UUID is rejected before the service', async () => {
+    const res = await request(app).post('/students/imports/ab/retry');
+    expect(res.status).toBe(400);
+    expect(retryImportRunMock).not.toHaveBeenCalled();
+  });
+
+  it('POST /students/imports/:uuid/retry — does not shadow the resend-credentials row ACTION', async () => {
+    const res = await request(app).post('/students/imports/rows/1/resend-credentials');
+    expect(res.status).toBe(202);
+    expect(retryImportRunMock).not.toHaveBeenCalled();
     expect(resendCredentialsForRowMock).toHaveBeenCalledWith(1, ACTOR_ID);
   });
 });

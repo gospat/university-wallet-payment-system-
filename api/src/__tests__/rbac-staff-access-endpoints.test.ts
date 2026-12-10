@@ -246,6 +246,7 @@ jest.mock('../controllers/bulkUpload', () => ({
   listImportRuns: jest.fn(),
   previewStudentUpload: jest.fn(),
   resendImportRowCredentials: jest.fn(),
+  retryImportRun: jest.fn(),
   stageStudentUpload: jest.fn(),
 }));
 jest.mock('../controllers/refunds', () => ({
@@ -1123,6 +1124,82 @@ describe('Import history — VIEW_IMPORT_HISTORY gates READS; actions keep their
     expect(list.status).toBe(403);
     expect(detail.status).toBe(403);
     expect(rows.status).toBe(403);
+  });
+});
+
+// ===========================================================================
+// Import RETRY — a MUTATING recovery action requiring BOTH mutation
+// capabilities (BULK_UPLOAD_STUDENTS + CREATE_STUDENT). VIEW_IMPORT_HISTORY
+// alone must NEVER authorize it, and the frontend never decides correctness.
+// ===========================================================================
+describe('Import retry — mutation capabilities (BULK_UPLOAD_STUDENTS + CREATE_STUDENT)', () => {
+  beforeEach(() => {
+    // The mocked retry controller must actually answer, else the request hangs.
+    const bulk = jest.requireMock('../controllers/bulkUpload') as any;
+    bulk.retryImportRun.mockImplementation((_req: any, res: any) =>
+      res.status(202).json({ status: 'success' }),
+    );
+  });
+
+  const RETRY = `${API}/admin/students/imports/run-1/retry`;
+
+  function setBursaryPerms(keys: string[]) {
+    state.rolePerms[Role.BURSARY as any] = keys;
+    bumpRolePermsVersion();
+  }
+  function setAdminPerms(keys: string[]) {
+    state.rolePerms[Role.ADMIN as any] = keys;
+    bumpRolePermsVersion();
+  }
+
+  it('VIEW_IMPORT_HISTORY alone does NOT authorize the retry ACTION (403)', async () => {
+    setBursaryPerms([B1, B2, B3, 'VIEW_IMPORT_HISTORY']);
+    const res = await request(app).post(RETRY).set(BURSARY);
+    expect(res.status).toBe(403);
+  });
+
+  it('a normal ADMIN WITHOUT the mutation capabilities cannot retry (403)', async () => {
+    setAdminPerms(['VIEW_STUDENTS', 'VIEW_IMPORT_HISTORY']);
+    const res = await request(app).post(RETRY).set(NORMAL_ADMIN);
+    expect(res.status).toBe(403);
+  });
+
+  it('a normal ADMIN with BULK_UPLOAD_STUDENTS but WITHOUT CREATE_STUDENT cannot retry (403)', async () => {
+    setAdminPerms(['VIEW_STUDENTS', 'VIEW_IMPORT_HISTORY', 'BULK_UPLOAD_STUDENTS']);
+    const res = await request(app).post(RETRY).set(NORMAL_ADMIN);
+    expect(res.status).toBe(403);
+  });
+
+  it('a normal ADMIN holding BOTH capabilities may retry (202)', async () => {
+    setAdminPerms(['VIEW_STUDENTS', 'BULK_UPLOAD_STUDENTS', 'CREATE_STUDENT']);
+    const res = await request(app).post(RETRY).set(NORMAL_ADMIN);
+    expect(res.status).toBe(202);
+  });
+
+  it('a Super Administrator may retry regardless of the ADMIN baseline (202)', async () => {
+    setAdminPerms([]);
+    const res = await request(app).post(RETRY).set(SUPER);
+    expect(res.status).toBe(202);
+  });
+
+  it('BURSARY can never hold the admin-only retry capabilities (403)', async () => {
+    setBursaryPerms([B1, B2, B3, 'VIEW_IMPORT_HISTORY', 'BULK_UPLOAD_STUDENTS', 'CREATE_STUDENT']);
+    const res = await request(app).post(RETRY).set(BURSARY);
+    expect(res.status).toBe(403);
+  });
+
+  it('route ordering: the retry ACTION does not shadow the resend-credentials ACTION', async () => {
+    setAdminPerms(['VIEW_STUDENTS', 'BULK_UPLOAD_STUDENTS', 'CREATE_STUDENT']);
+    const bulk = jest.requireMock('../controllers/bulkUpload') as any;
+    bulk.resendImportRowCredentials.mockImplementation((_req: any, res: any) =>
+      res.status(202).json({ status: 'success' }),
+    );
+    const res = await request(app)
+      .post(`${API}/admin/students/imports/rows/1/resend-credentials`)
+      .set(NORMAL_ADMIN);
+    expect(res.status).toBe(202);
+    expect(bulk.resendImportRowCredentials).toHaveBeenCalled();
+    expect(bulk.retryImportRun).not.toHaveBeenCalled();
   });
 });
 

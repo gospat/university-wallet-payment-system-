@@ -140,6 +140,7 @@ jest.mock('../controllers/bulkUpload', () => ({
   listImportRuns: jest.fn(),
   previewStudentUpload: jest.fn(),
   resendImportRowCredentials: jest.fn(),
+  retryImportRun: jest.fn(),
   stageStudentUpload: jest.fn(),
 }));
 jest.mock('../controllers/refunds', () => ({

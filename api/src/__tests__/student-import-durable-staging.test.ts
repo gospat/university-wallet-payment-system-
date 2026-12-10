@@ -48,6 +48,7 @@ import { enqueueStudentImport } from '../queues/studentImportQueue';
 // NODE_ENV=production to exercise the controlled-503 branch.
 jest.mock('../queues/studentImportQueue', () => ({
   enqueueStudentImport: jest.fn(async () => ({ jobId: null, queued: false })),
+  inspectStudentImportJob: jest.fn(async () => ({ jobId: 'student-import-0', reachable: true, exists: false, state: 'missing' })),
   shutdownStudentImportQueue: jest.fn(async () => {}),
 }));
 

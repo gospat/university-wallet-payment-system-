@@ -1,9 +1,24 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { RefreshCw, Download, Send } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { RefreshCw, Download, Send, RotateCcw } from "lucide-react";
 import api, { downloadBlob, apiErrorMessage } from "../../services/api";
 
 type RunStatus = "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED";
 type RowStatus = "PENDING" | "SUCCESS" | "FAILED" | "SKIPPED";
+
+/** Server-derived recovery information. The UI renders the Retry action from
+ *  this — it never guesses from `status` alone. The retry endpoint re-checks
+ *  and remains authoritative. */
+interface RunRecovery {
+  retryable: boolean;
+  reason:
+    | "completed"
+    | "processing"
+    | "failed-with-pending-rows"
+    | "failed-no-pending-rows"
+    | "pending-queued"
+    | "unknown";
+  pendingRows: number;
+}
 
 interface ImportRun {
   id: number;
@@ -18,6 +33,8 @@ interface ImportRun {
   successCount: number;
   failCount: number;
   skippedCount: number;
+  pendingRowCount?: number;
+  recovery?: RunRecovery;
   _count?: { rows?: number };
 }
 
@@ -70,6 +87,7 @@ const ImportHistoryPage: React.FC = () => {
   const [alert, setAlert] = useState<{ kind: "info" | "success" | "warning" | "danger"; text: string } | null>(null);
   const [resendingId, setResendingId] = useState<number | null>(null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const [retryingUuid, setRetryingUuid] = useState<string | null>(null);
 
   const loadRuns = useCallback(async () => {
     setRunsLoading(true);
@@ -95,6 +113,18 @@ const ImportHistoryPage: React.FC = () => {
   useEffect(() => {
     loadRuns();
   }, [loadRuns]);
+
+  // Auto-refresh while any run is non-terminal (PENDING / PROCESSING) so the
+  // administrator can observe FAILED → PENDING → PROCESSING → COMPLETED after a
+  // Retry without a manual refresh.
+  const hasInFlight = runs.some((r) => r.status === "PENDING" || r.status === "PROCESSING");
+  const loadRunsRef = useRef(loadRuns);
+  loadRunsRef.current = loadRuns;
+  useEffect(() => {
+    if (!hasInFlight) return;
+    const id = window.setInterval(() => { void loadRunsRef.current(); }, 4000);
+    return () => window.clearInterval(id);
+  }, [hasInFlight]);
 
   const loadRows = useCallback(
     async (run: ImportRun, page = rowsPage, status = rowsStatus) => {
@@ -170,6 +200,46 @@ const ImportHistoryPage: React.FC = () => {
     }
   };
 
+  /**
+   * Retry (recover) an existing import. The server decides whether it is
+   * eligible and inspects the queue authoritatively — the body is intentionally
+   * EMPTY (the original strategy + credential-email preference are recovered
+   * server-side; the browser may never reconfigure the import).
+   */
+  const onRetry = async (run: ImportRun) => {
+    if (retryingUuid) return;
+    setRetryingUuid(run.uuid);
+    setAlert(null);
+    try {
+      const res = await api.post<{ data: { action?: string; accepted?: boolean; pendingRows?: number } }>(
+        `/admin/students/imports/${run.uuid}/retry`,
+      );
+      const d = res.data?.data ?? {};
+      if (d.action === "already-queued") {
+        setAlert({ kind: "info", text: "This import is already queued — no duplicate job was created." });
+      } else if (d.action === "already-processing") {
+        setAlert({ kind: "info", text: "This import is already being processed." });
+      } else {
+        setAlert({
+          kind: "success",
+          text: `Retry accepted${
+            typeof d.pendingRows === "number" ? ` — ${d.pendingRows} row(s) still to process` : ""
+          }. The import runs in the background; this view refreshes automatically.`,
+        });
+      }
+      // Refresh immediately so FAILED → PENDING is observable, then the
+      // auto-refresh interval keeps polling until the run reaches a terminal
+      // state (PENDING → PROCESSING → COMPLETED).
+      await loadRuns();
+      if (activeRun?.uuid === run.uuid) await loadRows(run, rowsPage, rowsStatus);
+    } catch (e: unknown) {
+      setAlert({ kind: "danger", text: apiErrorMessage(e, "Retry failed.") });
+      await loadRuns();
+    } finally {
+      setRetryingUuid(null);
+    }
+  };
+
   const runsTotalPages = Math.max(1, Math.ceil(runsTotal / runsPageSize));
   const rowsTotalPages = Math.max(1, Math.ceil(rowsTotal / rowsPageSize));
 
@@ -179,7 +249,8 @@ const ImportHistoryPage: React.FC = () => {
         <div>
           <h2 className="text-xl font-bold text-gray-900">Import History</h2>
           <p className="text-sm text-gray-500 mt-1">
-            Open a run to inspect its rows, resend credentials, or download the credentials CSV.
+            Open a run to inspect its rows, resend credentials, or download the credentials CSV. Failed
+            imports with rows still pending can be recovered with Retry Import.
           </p>
         </div>
         <button
@@ -251,6 +322,18 @@ const ImportHistoryPage: React.FC = () => {
                   <Td style={{ color: "#64748b", fontSize: 12 }}>{r.finishedAt ? new Date(r.finishedAt).toLocaleString() : "—"}</Td>
                   <Td style={{ textAlign: "right" }}>
                     <div className="inline-flex items-center gap-2">
+                      {r.recovery?.retryable && (
+                        <button
+                          onClick={() => onRetry(r)}
+                          disabled={retryingUuid === r.uuid}
+                          title={`Recover this import — ${r.recovery.pendingRows} row(s) still pending`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold text-white disabled:opacity-40 disabled:cursor-not-allowed"
+                          style={{ background: "#b45309" }}
+                        >
+                          <RotateCcw className={`h-3.5 w-3.5 ${retryingUuid === r.uuid ? "animate-spin" : ""}`} />
+                          {retryingUuid === r.uuid ? "Retrying…" : "Retry Import"}
+                        </button>
+                      )}
                       <button
                         onClick={() => downloadCredentials(r)}
                         disabled={r.successCount < 1 || downloadingKey === r.uuid}

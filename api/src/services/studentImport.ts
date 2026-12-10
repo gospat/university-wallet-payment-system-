@@ -31,7 +31,8 @@ import { validateHierarchy } from './academic';
 import { Prisma, EmailType } from '@prisma/client';
 import { loadStudentCategoryIndex, resolveFromIndex } from './studentCategory';
 import { buildCredentialsCsv } from './studentImportRunner';
-import { enqueueStudentImport } from '../queues/studentImportQueue';
+import { enqueueStudentImport, inspectStudentImportJob } from '../queues/studentImportQueue';
+import type { StudentImportQueueState } from '../queues/studentImportQueue';
 import {
   csvLineSafe,
   assertStudentImportWithinBounds,
@@ -606,11 +607,14 @@ async function findOrCreateImportRun(
   actorId: number,
   stage: UploadStage,
   strategy: 'SKIP' | 'UPDATE',
-): Promise<{ id: number; uuid: string; totalRows: number; status: string; created: boolean }> {
+  sendCredentialEmails: boolean,
+): Promise<{ id: number; uuid: string; totalRows: number; status: string; sendCredentialEmails: boolean; created: boolean }> {
   const existing = await prisma.importRun.findUnique({
     where: { uuid: uploadId },
-    select: { id: true, uuid: true, totalRows: true, status: true },
+    select: { id: true, uuid: true, totalRows: true, status: true, sendCredentialEmails: true },
   });
+  // An EXISTING run keeps its ORIGINALLY CONFIRMED preference — a later call
+  // must never silently change the durable semantics of an already-started run.
   if (existing) return { ...existing, created: false };
   try {
     const created = await prisma.importRun.create({
@@ -624,15 +628,18 @@ async function findOrCreateImportRun(
         createdById: actorId,
         totalRows: stage.totalRecords,
         strategy,
+        // Persist the admin's confirmed choice WITH the durable import state so
+        // a retry after the staging record is consumed can reproduce it.
+        sendCredentialEmails,
       },
-      select: { id: true, uuid: true, totalRows: true, status: true },
+      select: { id: true, uuid: true, totalRows: true, status: true, sendCredentialEmails: true },
     });
     return { ...created, created: true };
   } catch (err) {
     if (isUniqueConstraintViolation(err)) {
       const raced = await prisma.importRun.findUnique({
         where: { uuid: uploadId },
-        select: { id: true, uuid: true, totalRows: true, status: true },
+        select: { id: true, uuid: true, totalRows: true, status: true, sendCredentialEmails: true },
       });
       if (raced) return { ...raced, created: false };
     }
@@ -658,6 +665,65 @@ async function ensureImportRows(importRunId: number, stage: UploadStage): Promis
 // -----------------------------------------------------------------------------
 // Public API
 // -----------------------------------------------------------------------------
+
+type RunStatusStr = 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED';
+
+/** Server-derived recovery information exposed to the UI (never browser-decided). */
+export interface RetryRecoveryInfo {
+  retryable: boolean;
+  reason:
+    | 'completed'
+    | 'processing'
+    | 'failed-with-pending-rows'
+    | 'failed-no-pending-rows'
+    | 'pending-queued'
+    | 'unknown';
+  pendingRows: number;
+}
+
+/**
+ * Central retry-eligibility rule. The FRONTEND never decides correctness — it
+ * only renders an action when this server-derived flag says the run COULD be
+ * retried; the retry endpoint remains authoritative (it re-inspects the queue).
+ *
+ *   COMPLETED  → never retryable.
+ *   FAILED     → retryable only while PENDING rows remain. A FAILED run whose
+ *                rows are all terminal (FAILED/SKIPPED, e.g. every row failed
+ *                validation) has nothing left to resume → not retryable. This
+ *                preserves the existing import contract: permanently-FAILED
+ *                rows are NEVER reprocessed.
+ *   PENDING    → retryable; the queue state is inspected server-side on retry.
+ *   PROCESSING → normally already processing; the exceptional orphan case is
+ *                handled server-side, so the UI does not offer a button.
+ */
+export function computeRecoveryInfo(status: RunStatusStr, pendingRows: number): RetryRecoveryInfo {
+  if (status === 'COMPLETED') return { retryable: false, reason: 'completed', pendingRows };
+  if (status === 'FAILED') {
+    return pendingRows > 0
+      ? { retryable: true, reason: 'failed-with-pending-rows', pendingRows }
+      : { retryable: false, reason: 'failed-no-pending-rows', pendingRows };
+  }
+  if (status === 'PENDING') return { retryable: true, reason: 'pending-queued', pendingRows };
+  if (status === 'PROCESSING') return { retryable: false, reason: 'processing', pendingRows };
+  return { retryable: false, reason: 'unknown', pendingRows };
+}
+
+export interface RetryImportRunResult {
+  importRunId: number;
+  uuid: string;
+  /** The DB status after the operation (PENDING when queued, PROCESSING when active). */
+  status: RunStatusStr;
+  /** Rows still awaiting processing. */
+  pendingRows: number;
+  /** What the recovery state machine actually did. */
+  action: 'enqueued' | 'already-queued' | 'already-processing' | 'recovered';
+  /** The queue state observed BEFORE any recovery (diagnostics). */
+  queueState: StudentImportQueueState;
+  /** The ORIGINAL, durably-persisted credential-email preference. */
+  sendCredentialEmails: boolean;
+  /** true → respond 202 Accepted; false → respond 200 OK (idempotent no-op). */
+  accepted: boolean;
+}
 
 export class BulkStudentUploadService {
   static async stageUpload(opts: { filePath: string; fileName: string; actorId: number }): Promise<{
@@ -765,14 +831,19 @@ export class BulkStudentUploadService {
     }
 
     const strategy: 'SKIP' | 'UPDATE' = opts.strategy;
-    const sendCredentialEmails = Boolean(opts.sendCredentialEmails);
+    const requestedSendCredentialEmails = Boolean(opts.sendCredentialEmails);
 
     // Finding #3: find-or-create so a retry after a queue-unavailable 503 (or
     // two racing retries) reuses the SAME durable StudentImport + ImportRun +
     // ImportRows instead of violating the UNIQUE importNumber / uuid constraints
     // and crashing. The unique constraints make this concurrency-safe.
     const importBatch = await findOrCreateImportBatch(opts.uploadId, opts.actorId, stage, strategy);
-    const run = await findOrCreateImportRun(opts.uploadId, opts.actorId, stage, strategy);
+    const run = await findOrCreateImportRun(opts.uploadId, opts.actorId, stage, strategy, requestedSendCredentialEmails);
+
+    // The DURABLE, originally-confirmed preference is authoritative. On a fresh
+    // create it equals the admin's choice; on a reused run it is whatever was
+    // persisted the first time (never silently overwritten).
+    const sendCredentialEmails = run.sendCredentialEmails;
 
     // Rows are idempotent: ensureImportRows is a no-op when the run already has
     // rows, and createMany+skipDuplicates covers a partial-crash re-run.
@@ -800,7 +871,7 @@ export class BulkStudentUploadService {
       userAgent: opts.userAgent,
       sendCredentialEmails,
       studentImportId: importBatch.id,
-    });
+    }, { allowCompletedRequeue: true });
 
     if (!enqueueResult.queued && process.env.NODE_ENV !== 'test') {
       // Preserve the run (and its rows) so the admin can see it and retry.
@@ -891,17 +962,43 @@ export class BulkStudentUploadService {
       }),
       prisma.importRun.count(),
     ]);
-    return { items, total, page, pageSize };
+
+    // Per-run PENDING row counts for the page (one grouped query) so the list
+    // carries server-derived recovery info without an N+1 query.
+    const ids = items.map((r) => r.id);
+    const pendingByRun = new Map<number, number>();
+    if (ids.length > 0) {
+      const grouped = await prisma.importRow.groupBy({
+        by: ['importRunId'],
+        where: { importRunId: { in: ids }, status: 'PENDING' },
+        _count: { _all: true },
+      });
+      for (const g of grouped) pendingByRun.set(g.importRunId, g._count._all);
+    }
+
+    return {
+      items: items.map((r) => {
+        const pendingRows = pendingByRun.get(r.id) ?? 0;
+        return { ...r, pendingRowCount: pendingRows, recovery: computeRecoveryInfo(r.status, pendingRows) };
+      }),
+      total,
+      page,
+      pageSize,
+    };
   }
 
   static async getRun(uuid: string, actorId: number) {
     const run = await prisma.importRun.findUnique({ where: { uuid } });
     if (!run) throw new AppError('Import run not found', 404);
     void actorId; // reading history is not restricted to the creator
+    const pendingRows = await prisma.importRow.count({ where: { importRunId: run.id, status: 'PENDING' } });
     const processedRows = run.successCount + run.failCount + run.skippedCount;
     const percent = run.totalRows > 0 ? Math.min(100, Math.round((processedRows / run.totalRows) * 100)) : 100;
     return {
       ...run,
+      pendingRowCount: pendingRows,
+      // Server-derived: the UI uses this ONLY to decide whether to offer Retry.
+      recovery: computeRecoveryInfo(run.status, pendingRows),
       progress: {
         totalRows: run.totalRows,
         processedRows,
@@ -999,6 +1096,201 @@ export class BulkStudentUploadService {
       queued: true,
       studentId: row.studentId,
     };
+  }
+
+  /**
+   * Retry a FAILED / PENDING import run.
+   *
+   * A DURABLE, IDEMPOTENT, CONVERGENT recovery state machine. It never relies on
+   * a distributed transaction between MySQL and Redis/BullMQ; instead it uses an
+   * idempotent, convergent procedure that survives a crash at every meaningful
+   * boundary (DB claim → queue inspection → stale-job removal → queue insertion
+   * → audit → response):
+   *
+   *   · MySQL remains authoritative for BUSINESS state (which rows are still
+   *     PENDING); the queue only controls EXECUTION.
+   *   · The FAILED → PENDING conditional `updateMany` is the concurrency claim:
+   *     exactly one simultaneous caller wins it; the losers observe PENDING and
+   *     converge through queue inspection.
+   *   · PENDING does NOT mean "already queued" — the queue is ALWAYS inspected.
+   *
+   * SINGLE LOGICAL EXECUTION — the safety argument is the COMBINATION of layers,
+   * NOT the runner:
+   *   · deterministic BullMQ job identity (`student-import-<id>`) — a re-add
+   *     with the same id is a silent no-op while a job is waiting / active / etc.;
+   *   · queue-state convergence here (inspect → no-op, or stale-remove + re-add)
+   *     so two racing retries converge on ONE job;
+   *   · the durable ImportRun status (COMPLETED rejected; FAILED → PENDING);
+   *   · the runner reads its rows in a PENDING-row SNAPSHOT taken at the start of
+   *     the run and writes per-row TERMINAL statuses, so a LATER resume skips
+   *     already-finished rows.
+   * The runner snapshot is NOT a mutual-exclusion lock: if two workers ever
+   * executed the SAME run at the SAME time they would share that snapshot and
+   * double-process it. What prevents that is the deterministic job identity plus
+   * BullMQ's single delivery (one job → one worker at a time) — never the runner
+   * by itself. Restart/resume is safe because already-terminal rows are skipped,
+   * not because the runner locks anything.
+   *
+   * The retry means "retry the EXISTING import": strategy + credential-email
+   * preference are read from the durable ImportRun, so the browser can never
+   * reconfigure the import semantics.
+   */
+  static async retryImportRun(
+    uuid: string,
+    actorId: number,
+    ctx: { ip?: string; userAgent?: string } = {},
+  ): Promise<RetryImportRunResult> {
+    const run = await prisma.importRun.findUnique({
+      where: { uuid },
+      select: { id: true, uuid: true, status: true, strategy: true, sendCredentialEmails: true },
+    });
+    if (!run) throw new AppError('Import run not found', 404);
+
+    const pendingRows = await prisma.importRow.count({
+      where: { importRunId: run.id, status: 'PENDING' },
+    });
+
+    // (5) RETRY ELIGIBILITY — central & authoritative; re-checked server-side.
+    if (run.status === 'COMPLETED') {
+      throw new AppError('This import has already completed and cannot be retried.', 409);
+    }
+    if (run.status === 'FAILED' && pendingRows === 0) {
+      throw new AppError('This import has no pending rows left to process.', 409);
+    }
+    // FAILED ImportRows are TERMINAL: the runner only ever works PENDING rows, so
+    // a retry can never reprocess a permanently-failed / invalid row.
+
+    const strategy: 'SKIP' | 'UPDATE' = run.strategy === 'UPDATE' ? 'UPDATE' : 'SKIP';
+
+    // (3) CONCURRENCY CLAIM: FAILED → PENDING, conditional on the OLD status so
+    // two simultaneous retries cannot both "win". The loser observes PENDING and
+    // converges below. If the process dies right after this, the run is left
+    // PENDING with no job — a deliberate, RECOVERABLE state handled by the
+    // `missing` branch below on the next attempt.
+    if (run.status === 'FAILED') {
+      await prisma.importRun
+        .updateMany({ where: { id: run.id, status: 'FAILED' }, data: { status: 'PENDING', finishedAt: null } })
+        .catch(() => { /* best-effort claim; convergence below still holds */ });
+    }
+
+    // (2)/(3) Convergent state machine driven by the OBSERVED queue state.
+    const inspection = await inspectStudentImportJob(run.id);
+
+    if (inspection.state === 'active') {
+      // A worker is executing the deterministic job right now. Idempotent: that
+      // execution IS the one logical execution — never add duplicate work.
+      await this.auditImportRetry(run, actorId, ctx, 'already-processing', pendingRows);
+      return {
+        importRunId: run.id, uuid: run.uuid, status: 'PROCESSING', pendingRows,
+        action: 'already-processing', queueState: inspection.state,
+        sendCredentialEmails: run.sendCredentialEmails, accepted: false,
+      };
+    }
+
+    if (
+      inspection.state === 'waiting' || inspection.state === 'waiting-children' ||
+      inspection.state === 'delayed' || inspection.state === 'prioritized'
+    ) {
+      // Already queued (possibly by a concurrent retry that won the claim).
+      await this.auditImportRetry(run, actorId, ctx, 'already-queued', pendingRows);
+      return {
+        importRunId: run.id, uuid: run.uuid, status: 'PENDING', pendingRows,
+        action: 'already-queued', queueState: inspection.state,
+        sendCredentialEmails: run.sendCredentialEmails, accepted: false,
+      };
+    }
+
+    if (inspection.state === 'unknown') {
+      // Producer Redis unreachable → the queue state is INDETERMINATE, so we must
+      // NOT report success. Keep the run retryable (PENDING) and return a
+      // controlled 503; a later retry recovers via the `missing` branch.
+      throw new AppError('The import queue is temporarily unavailable. Please retry in a moment.', 503);
+    }
+
+    // Remaining states: 'missing' | 'failed' | 'completed' → (re)enqueue. This
+    // also covers PROCESSING + missing (an orphaned run): the deterministic job
+    // is ABSENT, so no worker holds it, and re-enqueueing RESUMES from the rows
+    // that are still PENDING without recreating a terminal row. The runner works
+    // a PENDING-row SNAPSHOT (taken at run start) and writes terminal per-row
+    // statuses — it is NOT itself a lock; single execution comes from the
+    // deterministic job identity + queue convergence documented above.
+    const enq = await enqueueStudentImport(
+      {
+        importRunId: run.id,
+        strategy,
+        actorId,
+        ip: ctx.ip,
+        userAgent: ctx.userAgent,
+        // Durable, ORIGINAL preference — never taken from the browser.
+        sendCredentialEmails: run.sendCredentialEmails,
+      },
+      // The run is verified NOT COMPLETED above, so a stale COMPLETED queue job
+      // is an inconsistency we reconcile (remove + re-add) rather than trust.
+      { allowCompletedRequeue: true },
+    );
+
+    if (!enq.queued) {
+      throw new AppError('The import queue is temporarily unavailable. Please retry in a moment.', 503);
+    }
+
+    // Map the QUEUE's observed outcome (it inspected/acted again under its own
+    // idempotent guard) onto the reported action. A concurrent caller that lost
+    // the race — or a job that a worker picked up between our inspect and the
+    // add — must be reported as an idempotent no-op, never as fresh work.
+    const action: RetryImportRunResult['action'] =
+      enq.outcome === 'already-queued'
+        ? 'already-queued'
+        : enq.outcome === 'already-processing'
+          ? 'already-processing'
+          : enq.outcome === 'recovered-failed' || enq.outcome === 'recovered-completed'
+            ? 'recovered'
+            : 'enqueued';
+    const accepted = action === 'enqueued' || action === 'recovered';
+
+    // Audit AFTER a successful enqueue so a crash between enqueue and audit is
+    // safe: a repeated request finds the existing job ('already-queued') and
+    // never creates independent work.
+    await this.auditImportRetry(run, actorId, ctx, action, pendingRows);
+
+    return {
+      importRunId: run.id, uuid: run.uuid, status: 'PENDING', pendingRows,
+      action, queueState: inspection.state,
+      sendCredentialEmails: run.sendCredentialEmails, accepted,
+    };
+  }
+
+  /**
+   * Best-effort audit of an import-retry attempt. Records ONLY recovery metadata
+   * (no student PII, no credentials). Failures never break the retry: the enqueue
+   * is already idempotent, so a repeated request converges on the same job.
+   */
+  private static async auditImportRetry(
+    run: { id: number; uuid: string; strategy: string; sendCredentialEmails: boolean },
+    actorId: number,
+    ctx: { ip?: string; userAgent?: string },
+    action: RetryImportRunResult['action'],
+    pendingRows: number,
+  ): Promise<void> {
+    await prisma.auditLog
+      .create({
+        data: {
+          action: i18n.auditActions.studentImportRetried,
+          entityType: 'STUDENT_IMPORT_RUN',
+          entityId: run.uuid,
+          userId: actorId,
+          oldValue: JSON_DB_NULL,
+          newValue: {
+            importRunId: run.id,
+            action,
+            pendingRows,
+            strategy: run.strategy,
+            sendCredentialEmails: run.sendCredentialEmails,
+          } as Prisma.InputJsonValue,
+          ipAddress: ctx.ip,
+          userAgent: ctx.userAgent,
+        },
+      })
+      .catch(() => { /* audit is best-effort */ });
   }
 
   /**
