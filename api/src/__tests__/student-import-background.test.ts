@@ -102,6 +102,8 @@ describe('Student import runner — pure helpers', () => {
     expect(makeStudentImportJobId(987654)).toBe('student-import-987654');
     expect(makeStudentImportJobId(1)).not.toMatch(/^\\d+$/);
     expect(() => makeStudentImportJobId(0)).toThrow(/positive safe integer/i);
+    expect(() => makeStudentImportJobId(-1)).toThrow(/positive safe integer/i);
+    expect(() => makeStudentImportJobId(-987654)).toThrow(/positive safe integer/i);
     expect(() => makeStudentImportJobId(Number.MAX_SAFE_INTEGER + 1)).toThrow(/positive safe integer/i);
   });
 
