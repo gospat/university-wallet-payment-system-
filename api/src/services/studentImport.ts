@@ -28,11 +28,12 @@ import { i18n } from '../i18n/en';
 import { generateImportReference } from '../utils/paystack';
 import { StudentService } from './student';
 import { validateHierarchy } from './academic';
-import { Prisma, EmailType } from '@prisma/client';
+import { Prisma, EmailDeliveryStatus } from '@prisma/client';
 import { loadStudentCategoryIndex, resolveFromIndex } from './studentCategory';
 import { buildCredentialsCsv } from './studentImportRunner';
 import { enqueueStudentImport, inspectStudentImportJob } from '../queues/studentImportQueue';
 import type { StudentImportQueueState } from '../queues/studentImportQueue';
+import type { EmailDispatchOutcome } from '../queues/emailQueue';
 import {
   csvLineSafe,
   assertStudentImportWithinBounds,
@@ -1069,11 +1070,23 @@ export class BulkStudentUploadService {
   /**
    * Resend credentials for a single successfully-imported row, reusing the
    * existing StudentService credential-resend mechanism.
+   *
+   * §13/§14: the returned report is HONEST — `queued` reflects only a queue
+   * hand-off, and `sent` is true only when the durable EmailDeliveryLog recorded
+   * provider acceptance. Callers must not present `queued` as delivery.
    */
   static async resendCredentialsForRow(
     rowId: number,
     actorId: number,
-  ): Promise<{ jobId: string | null; queued: boolean; studentId: number }> {
+  ): Promise<{
+    deliveryLogId: string | null;
+    delivery: EmailDispatchOutcome;
+    status: EmailDeliveryStatus | null;
+    queued: boolean;
+    sent: boolean;
+    message: string;
+    studentId: number;
+  }> {
     const row = await prisma.importRow.findUnique({
       where: { id: rowId },
       select: { id: true, status: true, studentId: true },
@@ -1083,17 +1096,15 @@ export class BulkStudentUploadService {
       throw new AppError('Credentials can only be resent for a successfully imported row', 400);
     }
 
-    await StudentService.sendCredentialEmail(row.studentId, actorId, { forcePasswordReset: true });
-
-    const lastLog = await prisma.emailDeliveryLog.findFirst({
-      where: { recipientId: row.studentId, emailType: EmailType.STUDENT_CREDENTIALS },
-      orderBy: { createdAt: 'desc' },
-      select: { id: true, status: true },
-    });
+    const result = await StudentService.sendCredentialEmail(row.studentId, actorId, { forcePasswordReset: true });
 
     return {
-      jobId: lastLog?.id ? String(lastLog.id) : null,
-      queued: true,
+      deliveryLogId: result.deliveryLogId,
+      delivery: result.delivery,
+      status: result.status,
+      queued: result.queued,
+      sent: result.sent,
+      message: result.message,
       studentId: row.studentId,
     };
   }

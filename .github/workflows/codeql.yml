@@ -37,6 +37,9 @@ jobs:
           languages: ${{ matrix.language }}
           # JavaScript/TypeScript is analysed directly from source - no build needed.
           build-mode: none
+          # Scope analysis to shippable source (test harnesses excluded). See the
+          # in-repo config for the justification.
+          config-file: ./.github/codeql/codeql-config.yml
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v3

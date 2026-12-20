@@ -2976,19 +2976,19 @@ router.post('/users/:id/resend-credentials', requirePermission('RESEND_CREDENTIA
   const ip = reqIp(req);
   const ua = reqUa(req);
   if (!Number.isFinite(actorId)) return res.status(401).json({ status: 'fail', message: 'Unauthorized' });
-  await StudentService.sendCredentialEmail(targetId, actorId, { forcePasswordReset: true, ip, userAgent: ua });
-  // Most recent delivery log for this user is PENDING in DB; return 202.
-  const lastLog = await prisma.emailDeliveryLog.findFirst({
-    where: { recipientId: targetId, emailType: EmailType.STUDENT_CREDENTIALS },
-    orderBy: { createdAt: 'desc' },
-    select: { id: true, status: true, attempts: true, createdAt: true },
-  });
+  const result = await StudentService.sendCredentialEmail(targetId, actorId, { forcePasswordReset: true, ip, userAgent: ua });
+  // §13/§14: report honestly. `queued` reflects only a queue hand-off; `sent` is
+  // true only when the durable delivery log recorded provider acceptance. Never
+  // claim delivery from the fact that a job was merely enqueued.
   res.status(202).json({
     status: 'success',
     data: {
-      deliveryLogId: lastLog?.id ? String(lastLog.id) : null,
-      queued: true,
-      message: 'A new temporary password has been generated and the credentials email queued for delivery.',
+      deliveryLogId: result.deliveryLogId,
+      delivery: result.delivery,
+      status: result.status,
+      queued: result.queued,
+      sent: result.sent,
+      message: result.message,
     },
   });
 }));

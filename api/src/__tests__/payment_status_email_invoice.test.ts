@@ -291,8 +291,9 @@ describe('dispatchEmail — idempotency via emailDeliveryLog', () => {
       message: 'Unique constraint failed',
     });
 
-    // Should NOT throw
-    await expect(dispatchEmail(baseArgs)).resolves.toBeUndefined();
+    // Should NOT throw, and the concurrent duplicate is reported as deduped
+    // (the dispatch outcome now distinguishes a real enqueue from a dedup).
+    await expect(dispatchEmail(baseArgs)).resolves.toBe('deduped');
     expect(prisma.emailDeliveryLog.create).toHaveBeenCalled();
   });
 

@@ -306,7 +306,11 @@ describe('Failed student-import recovery — durable + convergent state machine'
       expect(await prisma.user.count({ where: { email: { startsWith: TAG } } })).toBe(1);
       const row = await prisma.importRow.findFirst({ where: { importRunId: run.id } });
       expect(row!.status).toBe('SUCCESS');
-      expect(row!.passwordSent).toBe(true); // durable preference honoured
+      // §13 CONTRACT CORRECTION: `passwordSent` means provider-CONFIRMED delivery,
+      // not "credential email requested". The import engine dispatches the email
+      // asynchronously and cannot observe provider acceptance at row-write time, so
+      // a successful row leaves it false until a delivery log records SENT.
+      expect(row!.passwordSent).toBe(false);
 
       // A duplicate delivery of the SAME job is a no-op — never double-imports.
       const again = await runStudentImport({
