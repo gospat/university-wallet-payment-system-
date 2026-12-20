@@ -1,0 +1,29 @@
+# CodeQL configuration — University Payment Gateway
+# =====================================================================
+# This is a SCOPE correction, NOT a suppression. No security query is
+# disabled and production source continues to be analysed with the full
+# default query suite.
+#
+# Rationale: test harnesses under `**/__tests__/` build throwaway in-process
+# Express apps (see `buildApp()` in `api/src/__tests__/*.test.ts`) purely to
+# exercise controllers over supertest. They are never imported by application
+# code, never bundled, and never deployed, so they expose no runtime attack
+# surface. Analysing them produces findings that cannot be — and should not
+# be — resolved in production code (e.g. `js/missing-token-validation` firing
+# on a test-only `cookieParser()` mount, where the real CSRF control is the
+# origin-allowlist `csrfOriginGuard` that the query does not model).
+#
+# Production CSRF posture is unaffected by this file: `api/src/app.ts` and
+# `api/src/routes/auth.ts` remain fully analysed.
+name: 'University Payment Gateway CodeQL config'
+
+paths-ignore:
+  - '**/node_modules/**'
+  - '**/dist/**'
+  - '**/build/**'
+  - '**/coverage/**'
+  - '**/__tests__/**'
+  - '**/*.test.ts'
+  - '**/*.test.tsx'
+  - '**/*.spec.ts'
+  - '**/*.spec.tsx'
