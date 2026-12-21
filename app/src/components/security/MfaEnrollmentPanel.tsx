@@ -4,7 +4,6 @@ import api, { apiErrorMessage } from '../../services/api';
 import {
   ShieldCheck,
   ShieldOff,
-  Loader2,
   Copy,
   Check,
   KeyRound,
@@ -12,9 +11,10 @@ import {
   RefreshCw,
   AlertTriangle,
   CheckCircle2,
-  XCircle,
   Download,
 } from 'lucide-react';
+import { Alert, Badge, Button, Card, Field, Input, Spinner } from '../ui';
+import { cn } from '../../lib/cn';
 
 /**
  * TWO-FACTOR AUTHENTICATION MANAGEMENT PANEL
@@ -227,32 +227,31 @@ const MfaEnrollmentPanel: React.FC<Props> = ({ onEnabled, onDisabled, dense }) =
   // ---------------------------------------------------------------- loading
   if (phase === 'loading') {
     return (
-      <div className={`bg-white border border-gray-100 rounded-2xl shadow-sm ${cardPad}`}>
-        <div className="h-24 flex items-center justify-center gap-2 text-gray-400 text-sm">
-          <Loader2 className="h-4 w-4 animate-spin" /> Loading two-factor settings…
+      <Card className={cardPad}>
+        <div className="flex h-24 items-center justify-center gap-2 text-body-sm text-ink-400">
+          <Spinner className="h-4 w-4" /> Loading two-factor settings…
         </div>
-      </div>
+      </Card>
     );
   }
 
   if (phase === 'error') {
     return (
-      <div className={`bg-white border border-red-100 rounded-2xl shadow-sm ${cardPad}`}>
-        <div className="flex items-start gap-3">
-          <XCircle className="h-5 w-5 text-red-500 mt-0.5 shrink-0" />
-          <div className="text-sm text-red-700">
-            <p className="font-semibold">Two-factor settings unavailable</p>
-            <p className="mt-0.5">{loadError}</p>
-            <button
-              type="button"
-              onClick={loadStatus}
-              className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-red-700 hover:text-red-900"
-            >
-              <RefreshCw className="h-3.5 w-3.5" /> Retry
-            </button>
-          </div>
-        </div>
-      </div>
+      <Alert
+        tone="danger"
+        title="Two-factor settings unavailable"
+        action={
+          <button
+            type="button"
+            onClick={loadStatus}
+            className="inline-flex items-center gap-1.5 text-body-sm font-semibold text-danger hover:opacity-80"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Retry
+          </button>
+        }
+      >
+        {loadError}
+      </Alert>
     );
   }
 
@@ -260,19 +259,19 @@ const MfaEnrollmentPanel: React.FC<Props> = ({ onEnabled, onDisabled, dense }) =
   if (newCodes) {
     const codesText = newCodes.join('\n');
     return (
-      <div className={`bg-white border border-gray-100 rounded-2xl shadow-sm ${cardPad}`}>
+      <Card className={cardPad}>
         <header className="mb-4">
-          <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-            <CheckCircle2 className="h-5 w-5 text-emerald-600" /> Save your recovery codes
+          <h3 className="flex items-center gap-2 text-card-title text-ink-900">
+            <CheckCircle2 className="h-5 w-5 text-success" /> Save your recovery codes
           </h3>
-          <p className="text-sm text-gray-600 mt-1 leading-relaxed">
+          <p className="mt-1 text-body-sm leading-relaxed text-ink-600">
             These one-time codes let you sign in if you ever lose access to your authenticator
             app. Each code works once. <strong>They will not be shown again.</strong>
           </p>
         </header>
 
-        <div className="rounded-xl border border-gray-200 bg-gray-50 p-4">
-          <div className="grid grid-cols-2 gap-2 font-mono text-sm text-gray-800">
+        <div className="rounded-card border border-line-200 bg-surface-muted p-4">
+          <div className="grid grid-cols-2 gap-2 font-mono text-body-sm text-ink-900">
             {newCodes.map((code) => (
               <span key={code} className="select-all tracking-wider">{code}</span>
             ))}
@@ -280,124 +279,118 @@ const MfaEnrollmentPanel: React.FC<Props> = ({ onEnabled, onDisabled, dense }) =
         </div>
 
         {actionError && (
-          <div role="alert" className="mt-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-            <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" /> {actionError}
-          </div>
+          <Alert tone="danger" className="mt-4">{actionError}</Alert>
         )}
 
         <div className="mt-5 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
             onClick={() => copy(codesText, 'codes')}
-            className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+            leadingIcon={copied === 'codes' ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
           >
-            {copied === 'codes' ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
             {copied === 'codes' ? 'Copied' : 'Copy codes'}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="secondary"
             onClick={downloadCodes}
-            className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+            leadingIcon={<Download className="h-4 w-4" />}
           >
-            <Download className="h-4 w-4" /> Download .txt
-          </button>
-          <button
-            type="button"
+            Download .txt
+          </Button>
+          <Button
             onClick={finishRecoveryView}
-            className="inline-flex items-center gap-2 rounded-lg bg-gray-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-gray-800 ml-auto"
+            leadingIcon={<CheckCircle2 className="h-4 w-4" />}
+            className="ml-auto"
           >
-            <CheckCircle2 className="h-4 w-4" /> I have saved these codes
-          </button>
+            I have saved these codes
+          </Button>
         </div>
-      </div>
+      </Card>
     );
   }
 
   // -------------------------------------------------------------- setup flow
   if (setup) {
     return (
-      <div className={`bg-white border border-gray-100 rounded-2xl shadow-sm ${cardPad}`}>
+      <Card className={cardPad}>
         <header className="mb-4">
-          <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-            <Smartphone className="h-5 w-5 text-blue-600" /> Set up your authenticator
+          <h3 className="flex items-center gap-2 text-card-title text-ink-900">
+            <Smartphone className="h-5 w-5 text-brand-600" /> Set up your authenticator
           </h3>
-          <p className="text-sm text-gray-600 mt-1 leading-relaxed">
+          <p className="mt-1 text-body-sm leading-relaxed text-ink-600">
             Scan the QR code with an authenticator app (Google Authenticator, Authy, Microsoft
             Authenticator, 1Password), then enter the 6-digit code it shows.
           </p>
         </header>
 
-        <div className="flex flex-col sm:flex-row gap-6 items-start">
-          <div className="bg-white border border-gray-200 rounded-xl p-3 shrink-0 mx-auto sm:mx-0">
+        <div className="flex flex-col items-start gap-6 sm:flex-row">
+          <div className="mx-auto shrink-0 rounded-card border border-line-200 bg-surface p-3 sm:mx-0">
             <QRCodeSVG value={setup.otpauthUrl} size={172} level="M" marginSize={2} aria-label="Two-factor QR code" />
           </div>
 
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1.5">
+            <p className="mb-1.5 text-caption font-semibold uppercase tracking-wider text-ink-500">
               Can&apos;t scan? Enter this key manually
             </p>
             <div className="flex items-center gap-2">
-              <code className="flex-1 truncate rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-mono text-gray-800">
+              <code className="flex-1 truncate rounded-control border border-line-200 bg-surface-muted px-3 py-2 font-mono text-body-sm text-ink-900">
                 {formatManualKey(setup.secret)}
               </code>
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
                 onClick={() => copy(setup.secret, 'secret')}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                leadingIcon={copied === 'secret' ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
               >
-                {copied === 'secret' ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
                 {copied === 'secret' ? 'Copied' : 'Copy'}
-              </button>
+              </Button>
             </div>
-            <p className="mt-1.5 text-xs text-gray-500">
-              Account: <span className="font-medium text-gray-700">{setup.issuer}</span> ·
+            <p className="mt-1.5 text-caption text-ink-500">
+              Account: <span className="font-medium text-ink-700">{setup.issuer}</span> ·
               Type: time-based ({setup.digits} digits, {setup.period}s)
             </p>
 
             <form onSubmit={handleEnable} className="mt-4 space-y-3">
-              <label htmlFor="mfa-enable-code" className="block text-sm font-medium text-gray-700">
-                Enter the 6-digit code from your app
-              </label>
-              <input
-                id="mfa-enable-code"
-                type="text"
-                value={enableCode}
-                onChange={(e) => setEnableCode(e.target.value)}
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                placeholder="••••••"
-                className="w-full sm:w-48 rounded-lg border border-gray-300 px-4 py-2.5 text-center font-mono text-lg tracking-[0.5em] focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                disabled={busy}
-              />
+              <Field label="Enter the 6-digit code from your app" htmlFor="mfa-enable-code">
+                <Input
+                  id="mfa-enable-code"
+                  type="text"
+                  value={enableCode}
+                  onChange={(e) => setEnableCode(e.target.value)}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  placeholder="••••••"
+                  className="text-center font-mono text-lg tracking-[0.5em] sm:w-48"
+                  disabled={busy}
+                />
+              </Field>
 
               {actionError && (
-                <div role="alert" className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-                  <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" /> {actionError}
-                </div>
+                <Alert tone="danger">{actionError}</Alert>
               )}
 
               <div className="flex flex-wrap items-center gap-3">
-                <button
+                <Button
                   type="submit"
                   disabled={busy || !enableCode.trim()}
-                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+                  loading={busy}
+                  leadingIcon={<KeyRound className="h-4 w-4" />}
                 >
-                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
                   {busy ? 'Verifying…' : 'Verify & enable'}
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  variant="ghost"
                   onClick={() => { setSetup(null); setEnableCode(''); setActionError(null); }}
-                  className="text-sm font-semibold text-gray-500 hover:text-gray-700"
                 >
                   Cancel
-                </button>
+                </Button>
               </div>
             </form>
           </div>
         </div>
-      </div>
+      </Card>
     );
   }
 
@@ -405,56 +398,47 @@ const MfaEnrollmentPanel: React.FC<Props> = ({ onEnabled, onDisabled, dense }) =
   const enabled = status?.enabled === true;
 
   return (
-    <div className={`bg-white border border-gray-100 rounded-2xl shadow-sm ${cardPad}`}>
-      <header className="flex items-start justify-between gap-4 mb-4">
+    <Card className={cardPad}>
+      <header className="mb-4 flex items-start justify-between gap-4">
         <div>
-          <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-            <ShieldCheck className={`h-5 w-5 ${enabled ? 'text-emerald-600' : 'text-gray-400'}`} />
+          <h3 className="flex items-center gap-2 text-card-title text-ink-900">
+            <ShieldCheck className={cn('h-5 w-5', enabled ? 'text-success' : 'text-ink-400')} />
             Two-Factor Authentication
           </h3>
-          <p className="text-sm text-gray-500 mt-1">
+          <p className="mt-1 text-body-sm text-ink-500">
             {enabled
               ? 'Your account is protected by a time-based one-time code.'
               : 'Add a second step to your sign-in using an authenticator app.'}
           </p>
         </div>
-        <span
-          className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${
-            enabled
-              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-              : status?.required
-              ? 'bg-red-50 text-red-700 border-red-200'
-              : 'bg-gray-100 text-gray-600 border-gray-200'
-          }`}
+        <Badge
+          tone={enabled ? 'success' : status?.required ? 'danger' : 'neutral'}
+          className="shrink-0"
         >
           {enabled ? 'On' : status?.required ? 'Required' : 'Off'}
-        </span>
+        </Badge>
       </header>
 
       {notice && (
-        <div role="status" className="mb-4 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
-          <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" /> {notice}
-        </div>
+        <Alert tone="success" className="mb-4">{notice}</Alert>
       )}
       {actionError && (
-        <div role="alert" className="mb-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-          <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" /> {actionError}
-        </div>
+        <Alert tone="danger" className="mb-4">{actionError}</Alert>
       )}
 
       {enabled ? (
         <>
-          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="bg-gray-50 rounded-lg px-3 py-2 border border-gray-100">
-              <dt className="text-xs uppercase tracking-wider text-gray-500 font-semibold">Enabled on</dt>
-              <dd className="mt-0.5 text-gray-900 font-medium">{formatDateTime(status?.enrolledAt)}</dd>
+          <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="rounded-card border border-line-200 bg-surface-muted px-3 py-2">
+              <dt className="text-caption font-semibold uppercase tracking-wider text-ink-500">Enabled on</dt>
+              <dd className="mt-0.5 font-medium text-ink-900">{formatDateTime(status?.enrolledAt)}</dd>
             </div>
-            <div className="bg-gray-50 rounded-lg px-3 py-2 border border-gray-100">
-              <dt className="text-xs uppercase tracking-wider text-gray-500 font-semibold">Recovery codes left</dt>
-              <dd className="mt-0.5 text-gray-900 font-medium">
+            <div className="rounded-card border border-line-200 bg-surface-muted px-3 py-2">
+              <dt className="text-caption font-semibold uppercase tracking-wider text-ink-500">Recovery codes left</dt>
+              <dd className="mt-0.5 font-medium text-ink-900">
                 {status?.recoveryCodesRemaining ?? 0}
                 {typeof status?.recoveryCodesRemaining === 'number' && status.recoveryCodesRemaining <= 2 && (
-                  <span className="ml-2 text-xs font-semibold text-amber-700">running low — regenerate</span>
+                  <span className="ml-2 text-caption font-semibold text-warning">running low — regenerate</span>
                 )}
               </dd>
             </div>
@@ -462,64 +446,64 @@ const MfaEnrollmentPanel: React.FC<Props> = ({ onEnabled, onDisabled, dense }) =
 
           {pendingAction === 'none' ? (
             <div className="mt-5 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
+              <Button
+                variant="secondary"
                 onClick={() => { setPendingAction('regenerate'); setProofPassword(''); setActionError(null); setNotice(null); }}
-                className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                leadingIcon={<RefreshCw className="h-4 w-4" />}
               >
-                <RefreshCw className="h-4 w-4" /> Regenerate recovery codes
-              </button>
+                Regenerate recovery codes
+              </Button>
               {status?.required ? (
-                <span className="inline-flex items-center gap-1.5 text-xs text-gray-500">
+                <span className="inline-flex items-center gap-1.5 text-caption text-ink-500">
                   <ShieldCheck className="h-3.5 w-3.5" />
                   Required for your role — cannot be turned off.
                 </span>
               ) : (
-                <button
-                  type="button"
+                <Button
+                  variant="destructive"
                   onClick={() => { setPendingAction('disable'); setProofPassword(''); setActionError(null); setNotice(null); }}
-                  className="inline-flex items-center gap-2 rounded-lg border border-red-200 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-50"
+                  leadingIcon={<ShieldOff className="h-4 w-4" />}
                 >
-                  <ShieldOff className="h-4 w-4" /> Turn off
-                </button>
+                  Turn off
+                </Button>
               )}
             </div>
           ) : (
-            <form onSubmit={handleProofSubmit} className="mt-5 rounded-xl border border-gray-200 bg-gray-50 p-4">
-              <p className="text-sm font-semibold text-gray-800 mb-2">
+            <form onSubmit={handleProofSubmit} className="mt-5 rounded-card border border-line-200 bg-surface-muted p-4">
+              <p className="mb-2 text-body-sm font-semibold text-ink-700">
                 {pendingAction === 'disable'
                   ? 'Confirm your password to turn off two-factor authentication'
                   : 'Confirm your password to generate new recovery codes'}
               </p>
               <div className="flex items-center gap-2">
-                <input
-                  type="password"
-                  value={proofPassword}
-                  onChange={(e) => setProofPassword(e.target.value)}
-                  autoComplete="current-password"
-                  placeholder="Current password"
-                  className="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                  disabled={busy}
-                />
-                <button
+                <div className="flex-1">
+                  <Input
+                    type="password"
+                    value={proofPassword}
+                    onChange={(e) => setProofPassword(e.target.value)}
+                    autoComplete="current-password"
+                    placeholder="Current password"
+                    disabled={busy}
+                  />
+                </div>
+                <Button
                   type="submit"
+                  variant={pendingAction === 'disable' ? 'destructive' : 'primary'}
                   disabled={busy || !proofPassword.trim()}
-                  className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-bold text-white disabled:opacity-60 ${
-                    pendingAction === 'disable' ? 'bg-red-600 hover:bg-red-700' : 'bg-gray-900 hover:bg-gray-800'
-                  }`}
+                  loading={busy}
+                  leadingIcon={<KeyRound className="h-4 w-4" />}
                 >
-                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
                   {pendingAction === 'disable' ? 'Turn off' : 'Regenerate'}
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  variant="ghost"
                   onClick={() => { setPendingAction('none'); setProofPassword(''); setActionError(null); }}
-                  className="text-sm font-semibold text-gray-500 hover:text-gray-700"
                 >
                   Cancel
-                </button>
+                </Button>
               </div>
-              <p className="mt-2 text-xs text-gray-500">
+              <p className="mt-2 text-caption text-ink-500">
                 You can alternatively use a current 6-digit code instead of your password.
               </p>
             </form>
@@ -527,23 +511,22 @@ const MfaEnrollmentPanel: React.FC<Props> = ({ onEnabled, onDisabled, dense }) =
         </>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
-          <button
-            type="button"
+          <Button
             onClick={handleStartSetup}
             disabled={busy}
-            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-60"
+            loading={busy}
+            leadingIcon={<ShieldCheck className="h-4 w-4" />}
           >
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
             {busy ? 'Preparing…' : 'Set up two-factor authentication'}
-          </button>
+          </Button>
           {status?.required && (
-            <span className="inline-flex items-center gap-1.5 text-xs text-red-700">
+            <span className="inline-flex items-center gap-1.5 text-caption text-danger">
               <AlertTriangle className="h-3.5 w-3.5" /> Required for your role before you can continue.
             </span>
           )}
         </div>
       )}
-    </div>
+    </Card>
   );
 };
 
