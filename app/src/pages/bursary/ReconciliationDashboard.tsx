@@ -195,7 +195,6 @@ const ReconciliationDashboardPage: React.FC<ReconciliationDashboardPageProps> = 
     return () => {
       abortRef.current?.abort();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dateFrom, dateTo, gateway, chargeSource, classification, pageSize, page, canView]);
 
   // Reset to page 1 when filters change

@@ -47,7 +47,6 @@ const PublicVerifyReceiptPage: React.FC<{ initialToken?: string }> = ({ initialT
       setInput(tokenFromPath);
       void runVerify(tokenFromPath);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tokenFromPath]);
 
   const runVerify = async (token: string) => {

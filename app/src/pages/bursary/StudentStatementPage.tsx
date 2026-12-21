@@ -93,7 +93,6 @@ const StudentStatementPage: React.FC<StudentStatementPageProps> = ({ role, activ
       if (m) setMatricInput(m);
       doFetch(sid ? Number(sid) : undefined, m ?? undefined);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const brand = role === 'BURSARY' ? i18n.portals.bursary.dashboardBrand : i18n.portals.admin.dashboardBrand;

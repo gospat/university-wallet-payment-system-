@@ -16,7 +16,9 @@ import PrivateRoute, {
   REPORTS_VIEW_PERMISSION_PREFIX,
 } from './components/PrivateRoute';
 import PortalShell from './components/PortalShell';
-import { FileQuestion, Home, ShieldAlert, Loader2 } from 'lucide-react';
+import { FileQuestion, Home, ShieldAlert, Loader2, GraduationCap, Briefcase, ShieldCheck, ArrowRight } from 'lucide-react';
+import UniversityLogo from './components/ui/UniversityLogo';
+import { cn } from './lib/cn';
 import { StudentFeesPage, InvoiceDetailPage } from './pages/student/Fees';
 import PublicVerifyReceiptPage from './pages/public/PublicVerifyReceipt';
 import StudentProfilePage from './pages/student/Profile';
@@ -128,57 +130,80 @@ const NotFoundPage: React.FC = () => {
 const PortalChooser: React.FC = () => {
   const { brand, loading } = useBranding();
   const title = loading ? 'University Payment Platform' : (brand?.name || 'University Payment Platform');
-  const logoUrl = brand?.logoUrl ?? null;
-  const cards = [
+  const portals = [
     {
       title: 'Student Portal',
-      sub: 'Fees, payments, receipts',
+      sub: 'Pay fees, view invoices and download receipts.',
       to: '/student/login',
-      accent: 'from-blue-50 to-blue-100 border-blue-200 text-blue-700',
+      chip: 'bg-brand-50 text-brand-600',
+      accentText: 'text-brand-600',
+      icon: GraduationCap,
     },
     {
       title: 'Administrative Portal',
-      sub: 'System management',
+      sub: 'Manage students, users and platform settings.',
       to: '/admin/login',
-      accent: 'from-gray-50 to-gray-100 border-gray-300 text-gray-800',
+      chip: 'bg-line-100 text-navy-700',
+      accentText: 'text-navy-700',
+      icon: ShieldCheck,
     },
     {
       title: 'Bursary Portal',
-      sub: 'Finance & operations',
+      sub: 'Finance operations, reconciliation and reporting.',
       to: '/bursary/login',
-      accent: 'from-amber-50 to-amber-100 border-amber-200 text-amber-700',
+      chip: 'bg-gold-50 text-gold-600',
+      accentText: 'text-gold-600',
+      icon: Briefcase,
     },
   ];
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 flex items-center justify-center px-4 py-12">
-      <div className="max-w-4xl w-full">
-        <div className="text-center mb-12">
-          {logoUrl && (
-            <img
-              src={logoUrl}
-              alt={title}
-              className="h-20 w-auto mx-auto mb-6 object-contain"
-              onError={(e) => ((e.currentTarget as HTMLImageElement).style.display = 'none')}
-            />
-          )}
-          <h1 className="text-4xl font-black text-gray-900 mb-3 tracking-tight">
-            {title}
-          </h1>
-          <p className="text-lg text-gray-500">
+    <div className="flex min-h-screen items-center justify-center bg-page px-4 py-12">
+      <div className="w-full max-w-4xl">
+        <div className="mb-10 text-center">
+          <div className="mb-6 flex justify-center">
+            <UniversityLogo size="xl" showName nameVariant="brand" />
+          </div>
+          <h1 className="text-display text-ink-900">{title}</h1>
+          <p className="mt-2 text-body text-ink-500">
             Choose the portal you would like to access.
           </p>
         </div>
-        <div className="grid md:grid-cols-3 gap-6">
-          {cards.map((c) => (
-            <a
-              key={c.to}
-              href={c.to}
-              className={`block bg-gradient-to-br ${c.accent} rounded-2xl border p-8 shadow-lg hover:shadow-xl transition-all hover:-translate-y-1`}
-            >
-              <h2 className="text-xl font-bold mb-1">{c.title}</h2>
-              <p className="text-sm opacity-80">{c.sub}</p>
-            </a>
-          ))}
+        <div className="grid gap-5 md:grid-cols-3">
+          {portals.map((p) => {
+            const Icon = p.icon;
+            return (
+              <a
+                key={p.to}
+                href={p.to}
+                className={cn(
+                  'group flex flex-col rounded-card border border-line-200 bg-surface p-6 shadow-card',
+                  'transition-[box-shadow,transform,border-color] duration-[var(--dur-page)] ease-standard',
+                  'hover:-translate-y-0.5 hover:border-line-300 hover:shadow-dropdown',
+                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40',
+                )}
+              >
+                <span
+                  className={cn(
+                    'mb-4 flex h-11 w-11 items-center justify-center rounded-control',
+                    p.chip,
+                  )}
+                >
+                  <Icon className="h-5 w-5" />
+                </span>
+                <h2 className="text-section text-ink-900">{p.title}</h2>
+                <p className="mt-1 flex-1 text-body-sm text-ink-500">{p.sub}</p>
+                <span
+                  className={cn(
+                    'mt-4 inline-flex items-center gap-1.5 text-body-sm font-medium',
+                    p.accentText,
+                  )}
+                >
+                  Continue
+                  <ArrowRight className="h-4 w-4 transition-transform duration-[var(--dur-micro)] group-hover:translate-x-0.5" />
+                </span>
+              </a>
+            );
+          })}
         </div>
       </div>
     </div>

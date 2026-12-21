@@ -74,6 +74,7 @@ vi.mock('lucide-react', () => {
   const icons = [
     'Copy', 'Eye', 'EyeOff', 'RefreshCw', 'CheckCircle2', 'Loader2', 'XCircle',
     'AlertTriangle', 'GraduationCap', 'ShieldAlert', 'Key', 'Lock', 'Send', 'Trash2',
+    'Search', 'SlidersHorizontal', 'X',
   ];
   const out: any = {};
   icons.forEach((n) => { out[n] = () => null; });

@@ -26,9 +26,9 @@ const formatNGN = (value: string | number): string => {
 };
 
 const VARIANT_STYLES: Record<NonNullable<ConfirmActionProps['confirmVariant']>, string> = {
-  danger: 'bg-red-600 hover:bg-red-700 text-white',
-  warning: 'bg-amber-600 hover:bg-amber-700 text-white',
-  primary: 'bg-blue-600 hover:bg-blue-700 text-white',
+  danger: 'bg-danger hover:opacity-90 text-white',
+  warning: 'bg-warning hover:opacity-90 text-white',
+  primary: 'bg-brand-500 hover:bg-brand-600 text-white',
 };
 
 const ConfirmAction: React.FC<ConfirmActionProps> = ({
@@ -71,7 +71,7 @@ const ConfirmAction: React.FC<ConfirmActionProps> = ({
         type="button"
         onClick={handleClose}
         disabled={loading}
-        className="px-4 py-2 text-sm font-medium text-gray-600 hover:text-gray-800 hover:bg-gray-100 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed"
+        className="rounded-control px-4 py-2 text-body-sm font-medium text-ink-600 transition-colors duration-[var(--dur-micro)] hover:bg-line-100 hover:text-ink-900 disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {cancelLabel ?? i18n.confirmAction.cancelLabel}
       </button>
@@ -79,7 +79,7 @@ const ConfirmAction: React.FC<ConfirmActionProps> = ({
         type="button"
         onClick={handleConfirm}
         disabled={confirmDisabled}
-        className={`px-6 py-2 text-sm font-semibold rounded-lg inline-flex items-center gap-2 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed ${variantStyle}`}
+        className={`inline-flex items-center gap-2 rounded-control px-5 py-2 text-body-sm font-semibold shadow-sm transition-colors duration-[var(--dur-micro)] disabled:opacity-50 disabled:cursor-not-allowed ${variantStyle}`}
       >
         {loading && (
           <svg
@@ -125,22 +125,22 @@ const ConfirmAction: React.FC<ConfirmActionProps> = ({
       footer={footer}
     >
       <div className="space-y-5">
-        <p className="text-sm text-gray-600 leading-relaxed">{description}</p>
+        <p className="text-body-sm leading-relaxed text-ink-600">{description}</p>
 
-        <div className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-lg border border-gray-100 bg-gray-50/50 p-4">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-control border border-line-100 bg-surface-muted p-4">
           {attributeRows.map((row) => (
-            <div key={row.label} className="col-span-2 sm:col-span-1 min-w-0">
-              <div className="text-xs text-gray-500 mb-0.5">{row.label}</div>
-              <div className="text-sm font-medium text-gray-900 truncate">{row.value}</div>
+            <div key={row.label} className="col-span-2 min-w-0 sm:col-span-1">
+              <div className="mb-0.5 text-helper text-ink-500">{row.label}</div>
+              <div className="truncate text-body-sm font-medium text-ink-900">{row.value}</div>
             </div>
           ))}
         </div>
 
         {reasonRequired && (
           <div>
-            <label htmlFor="confirm-action-reason" className="block text-sm font-medium text-gray-700 mb-1.5">
+            <label htmlFor="confirm-action-reason" className="mb-1.5 block text-label text-ink-700">
               {i18n.confirmAction.reasonLabel}
-              <span className="text-red-500 ml-0.5">*</span>
+              <span className="ml-0.5 text-danger">*</span>
             </label>
             <textarea
               id="confirm-action-reason"
@@ -149,10 +149,10 @@ const ConfirmAction: React.FC<ConfirmActionProps> = ({
               onChange={(e) => setReason(e.target.value)}
               placeholder={i18n.confirmAction.reasonPlaceholder}
               disabled={loading}
-              className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-gray-300 focus:ring-1 focus:ring-gray-200 disabled:bg-gray-50 disabled:text-gray-500 resize-y"
+              className="w-full resize-y rounded-control border border-line-200 px-3 py-2 text-body-sm text-ink-900 placeholder-ink-400 transition-colors focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/25 disabled:bg-surface-muted disabled:text-ink-500"
             />
             {!reasonValid && reasonRequired && reason.length === 0 && (
-              <p className="mt-1.5 text-xs text-red-600">{i18n.confirmAction.reasonRequired}</p>
+              <p className="mt-1.5 text-helper text-danger">{i18n.confirmAction.reasonRequired}</p>
             )}
           </div>
         )}

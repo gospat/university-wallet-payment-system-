@@ -1,8 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { useLocation } from 'react-router-dom';
-import api from '../../services/api';
-import { useAuth } from '../../context/AuthContext';
-import { getAccessToken } from '../../utils/tokenStore';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Download,
   BookOpen,
@@ -10,21 +7,41 @@ import {
   GraduationCap,
   FileText,
   Receipt,
-  CheckCircle2,
-  XCircle,
   ChevronLeft,
   ChevronRight,
   Layers,
-  CircleDollarSign,
   Banknote,
   ArrowRight,
   CreditCard,
   Clock,
+  Wallet,
+  ShieldCheck,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
 import Modal from '../../components/Modal';
 import PortalShell from '../../components/PortalShell';
 import { i18n } from '../../i18n/en';
+import {
+  PageHeader,
+  Card,
+  Stat,
+  Tabs,
+  TableWrap,
+  Table,
+  THead,
+  TBody,
+  TR,
+  TH,
+  TD,
+  Badge,
+  StatusBadge,
+  EmptyState,
+  ErrorState,
+  TableSkeleton,
+  Button,
+} from '../../components/ui';
+import { useAuth } from '../../context/AuthContext';
+import { getAccessToken } from '../../utils/tokenStore';
+import api from '../../services/api';
 import studentFeeApi, {
   type InvoiceSummary,
   type ReceiptSummary,
@@ -43,27 +60,6 @@ const fmtDateShort = (d: any) => {
     return new Date(d).toLocaleDateString('en-NG', { year: 'numeric', month: 'short', day: 'numeric' });
   } catch {
     return '—';
-  }
-};
-
-const invoiceStatusChip = (s: string) => {
-  switch (s) {
-    case 'PAID':
-      return { label: s, cls: 'bg-emerald-50 text-emerald-700 ring-emerald-600/10' };
-    case 'PARTIALLY_PAID':
-      return { label: 'PARTIAL', cls: 'bg-amber-50 text-amber-700 ring-amber-600/10' };
-    case 'PENDING':
-      return { label: s, cls: 'bg-blue-50 text-blue-700 ring-blue-600/10' };
-    case 'FAILED':
-    case 'CANCELLED':
-    case 'REFUNDED':
-    case 'REVERSED':
-      return { label: s, cls: 'bg-slate-100 text-slate-600 ring-slate-500/10' };
-    case 'UNPAID':
-    case 'OVERDUE':
-      return { label: s, cls: 'bg-rose-50 text-rose-700 ring-rose-600/10' };
-    default:
-      return { label: s, cls: 'bg-slate-50 text-slate-600 ring-slate-500/10' };
   }
 };
 
@@ -86,7 +82,7 @@ const STUDENT_DASH_TABS = [
   { id: 'overview', label: 'Overview', icon: Layers },
   { id: 'invoices', label: 'Payment History', icon: FileText },
   { id: 'receipts', label: 'Receipts', icon: Receipt },
-];
+] as const;
 
 type TabId = (typeof STUDENT_DASH_TABS)[number]['id'];
 
@@ -106,6 +102,7 @@ const StudentDashboard: React.FC = () => {
   // ---------- T19: Fee/Invoice/Receipt state --------------------------------
   const [schedule, setSchedule] = useState<FeeScheduleResponse | null>(null);
   const [scheduleLoading, setScheduleLoading] = useState(true);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<TabId>('overview');
 
@@ -143,10 +140,16 @@ const StudentDashboard: React.FC = () => {
   const kpis = useMemo(() => {
     const s = schedule?.schedule || [];
     let paid = 0;
+    let outstanding = 0;
+    let active = 0;
     for (const sess of s) {
       paid += Number(sess.totalPaid || 0);
+      outstanding += Number(sess.totalOutstanding || 0);
+      for (const row of sess.rows || []) {
+        if (Number(row.balance || 0) > 0) active += 1;
+      }
     }
-    return { totalPaid: paid };
+    return { totalPaid: paid, outstanding, activeInvoices: active };
   }, [schedule]);
 
   // ---------- Initial load --------------------------------------------------
@@ -154,17 +157,18 @@ const StudentDashboard: React.FC = () => {
     void loadSchedule();
     void loadInvoices(1, invFilter);
     void loadReceipts(1, rcptFilter);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ---------- T19: Data loaders ---------------------------------------------
   const loadSchedule = async () => {
     setScheduleLoading(true);
+    setScheduleError(null);
     try {
       const data = await studentFeeApi.schedule();
       setSchedule(data);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setScheduleError(err?.response?.data?.message || 'Could not load your fee schedule.');
     } finally {
       setScheduleLoading(false);
     }
@@ -244,6 +248,15 @@ const StudentDashboard: React.FC = () => {
   const invTotalPages = Math.max(1, Math.ceil(invTotal / PAGE_SIZE));
   const rcptTotalPages = Math.max(1, Math.ceil(rcptTotal / PAGE_SIZE));
 
+  const hasOutstanding = kpis.outstanding > 0;
+
+  // §9 — the primary header action is derived from the balance state. While the
+  // fee schedule is still loading (or failed) the balance is not yet known, so
+  // the action stays on the primary "Pay" path; it only favours the fee
+  // catalogue once we positively know nothing is owed. No financial logic is
+  // changed — this reads the existing aggregate.
+  const showBrowseCatalogue = !scheduleLoading && !scheduleError && !hasOutstanding;
+
   // =========================================================================
   // RENDER
   // =========================================================================
@@ -259,260 +272,286 @@ const StudentDashboard: React.FC = () => {
       showGlobalSearch={false}
     >
       <div className="w-full space-y-6">
-        {/* Student Profile Section */}
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 flex flex-col md:flex-row items-center md:items-start gap-6 relative overflow-hidden">
-          <div className="absolute top-0 right-0 -mt-4 -mr-4 w-40 h-40 bg-blue-50 rounded-full blur-3xl opacity-60"></div>
-          <div className="h-20 w-20 bg-blue-100 rounded-2xl flex items-center justify-center text-blue-600 text-2xl font-bold shrink-0 border-4 border-white shadow-sm z-10">
-            {user?.firstName?.[0]}
-            {user?.lastName?.[0]}
-          </div>
-          <div className="flex-1 text-center md:text-left z-10 w-full">
-            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
-              {user?.firstName} {user?.lastName}
-            </h1>
-            <p className="text-slate-500 font-medium mb-3 font-mono text-sm">{user?.matricNumber || 'N/A'}</p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 w-full">
-              <div className="flex items-center gap-2 text-sm text-slate-600 bg-slate-50 px-3 py-2 rounded-lg border border-slate-100">
-                <BookOpen className="h-4 w-4 text-blue-500 shrink-0" />
-                <span className="truncate font-medium" title={user?.college || 'N/A'}>
-                  {user?.college || 'N/A'}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 text-sm text-slate-600 bg-slate-50 px-3 py-2 rounded-lg border border-slate-100">
-                <Building2 className="h-4 w-4 text-blue-500 shrink-0" />
-                <span className="truncate font-medium" title={user?.department || 'N/A'}>
-                  {user?.department || 'N/A'}
-                </span>
-              </div>
-              <div className="flex items-center gap-2 text-sm text-slate-600 bg-slate-50 px-3 py-2 rounded-lg border border-slate-100">
-                <GraduationCap className="h-4 w-4 text-blue-500 shrink-0" />
-                <span className="truncate font-medium" title={user?.program || 'N/A'}>
-                  {user?.program || 'N/A'}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
+        <PageHeader
+          title={`Welcome back, ${user?.firstName || 'Student'}`}
+          description={
+            <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="font-mono text-ink-700">{user?.matricNumber || 'N/A'}</span>
+              {user?.program ? <span>{user.program}</span> : null}
+            </span>
+          }
+          actions={
+            showBrowseCatalogue ? (
+              <Button
+                variant="secondary"
+                leadingIcon={<BookOpen className="h-4 w-4" />}
+                onClick={() => navigate('/student/payments')}
+              >
+                Browse Fee Catalogue
+              </Button>
+            ) : (
+              <Button
+                accent="brand"
+                leadingIcon={<CreditCard className="h-4 w-4" />}
+                onClick={() => navigate('/student/payments')}
+              >
+                Pay Outstanding Fees
+              </Button>
+            )
+          }
+        />
 
-        {/* Browse Available Payments CTA Banner */}
-        <div className="bg-gradient-to-r from-[#0a3d91] via-[#0b46a8] to-[#0e53c5] rounded-2xl shadow-lg border border-[#0a3d91]/20 p-5 md:p-6 relative overflow-hidden">
-          <div className="absolute top-0 right-0 -mt-10 -mr-10 w-56 h-56 bg-white/10 rounded-full blur-3xl pointer-events-none"></div>
-          <div className="absolute bottom-0 left-0 -mb-10 -ml-10 w-40 h-40 bg-white/5 rounded-full blur-2xl pointer-events-none"></div>
-          <div className="flex flex-col md:flex-row items-start md:items-center gap-5 relative z-10">
-            <div className="w-14 h-14 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center text-white ring-1 ring-white/20 shrink-0">
-              <CreditCard className="h-7 w-7" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <h2 className="text-xl md:text-2xl font-black text-white tracking-tight">
-                Browse Available Payments
-              </h2>
-              <p className="text-blue-100 text-sm md:text-base font-medium mt-1">
-                Pay any fee you need — no pre-billing required.
-              </p>
-            </div>
-            <button
-              onClick={() => navigate('/student/payments')}
-              className="inline-flex items-center gap-2 bg-white hover:bg-blue-50 text-[#0a3d91] font-black px-5 py-3 rounded-xl shadow-lg transition-all hover:scale-[1.02] shrink-0"
-            >
-              Browse Catalogue <ArrowRight className="h-4 w-4" />
-            </button>
+        {/* Academic context — collapsed into a single compact card (§10) so the
+            financial summary reaches the top of the mobile viewport sooner. */}
+        <Card>
+          <div className="grid grid-cols-1 divide-y divide-line-100 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+            {[
+              { icon: BookOpen, label: 'College', value: user?.college || 'N/A' },
+              { icon: Building2, label: 'Department', value: user?.department || 'N/A' },
+              { icon: GraduationCap, label: 'Programme', value: user?.program || 'N/A' },
+            ].map((item) => (
+              <div key={item.label} className="flex items-center gap-3 px-4 py-3">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-brand-50 text-brand-600">
+                  <item.icon className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-caption uppercase tracking-wide text-ink-400">{item.label}</p>
+                  <p className="truncate text-body-sm font-medium text-ink-900" title={String(item.value)}>
+                    {item.value}
+                  </p>
+                </div>
+              </div>
+            ))}
           </div>
-        </div>
+        </Card>
+
+        {/* Financial status + primary action */}
+        {scheduleLoading ? (
+          <Card className="p-5">
+            <div className="flex items-center gap-4">
+              <span className="h-12 w-12 shrink-0 animate-pulse rounded-control bg-line-100" />
+              <div className="flex-1 space-y-2">
+                <span className="block h-4 w-48 animate-pulse rounded bg-line-100" />
+                <span className="block h-3 w-72 animate-pulse rounded bg-line-100" />
+              </div>
+            </div>
+          </Card>
+        ) : scheduleError ? (
+          <Card>
+            <ErrorState
+              title="Fee schedule unavailable"
+              description={scheduleError}
+              action={
+                <Button variant="secondary" onClick={() => void loadSchedule()}>
+                  Retry
+                </Button>
+              }
+            />
+          </Card>
+        ) : hasOutstanding ? (
+          <Card className="overflow-hidden border-warning-line bg-warning-soft">
+            <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-card bg-white text-warning shadow-card">
+                <Clock className="h-6 w-6" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-section text-ink-900">
+                  Outstanding balance of {naira(kpis.outstanding)}
+                </p>
+                <p className="mt-0.5 text-body-sm text-ink-600">
+                  You have {kpis.activeInvoices} invoice{kpis.activeInvoices === 1 ? '' : 's'} awaiting payment this
+                  session. Settle outstanding fees to keep your account in good standing.
+                </p>
+              </div>
+              <Button
+                accent="brand"
+                className="shrink-0"
+                trailingIcon={<ArrowRight className="h-4 w-4" />}
+                onClick={() => navigate('/student/payments')}
+              >
+                Pay Outstanding Fees
+              </Button>
+            </div>
+          </Card>
+        ) : (
+          <Card className="overflow-hidden border-success-line bg-success-soft">
+            <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-card bg-white text-success shadow-card">
+                <ShieldCheck className="h-6 w-6" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-section text-ink-900">You have no outstanding balance</p>
+                <p className="mt-0.5 text-body-sm text-ink-600">
+                  All billed fees are settled. You can still browse the catalogue to pay additional fees at any time.
+                </p>
+              </div>
+              <Button
+                variant="secondary"
+                className="shrink-0"
+                trailingIcon={<ArrowRight className="h-4 w-4" />}
+                onClick={() => navigate('/student/payments')}
+              >
+                Browse Fee Catalogue
+              </Button>
+            </div>
+          </Card>
+        )}
 
         {/* KPI cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
-            <div className="flex items-start justify-between">
-              <div>
-                <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg ring-1 ring-emerald-100">
-                  <CheckCircle2 className="h-3 w-3" /> Amount Paid
-                </div>
-                <div className="mt-3 text-2xl font-black text-slate-900 tracking-tight">
-                  {scheduleLoading ? '—' : naira(kpis.totalPaid)}
-                </div>
-              </div>
-              <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center ring-1 ring-emerald-100">
-                <Banknote className="h-5 w-5" />
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
-            <div className="flex items-start justify-between">
-              <div>
-                <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg ring-1 ring-blue-100">
-                  <Layers className="h-3 w-3" /> Payment Attempts
-                </div>
-                <div className="mt-3 text-2xl font-black text-slate-900 tracking-tight">
-                  {invLoading ? '—' : invTotal.toLocaleString()}
-                </div>
-              </div>
-              <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center ring-1 ring-blue-100">
-                <Clock className="h-5 w-5" />
-              </div>
-            </div>
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {['PAID', 'PARTIALLY_PAID', 'PENDING', 'FAILED'].map((k) => {
-                const cnt = invoices.filter((i) => i.status === k).length;
-                if (!cnt) return null;
-                return (
-                  <span
-                    key={k}
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-md ring-1 ${invoiceStatusChip(k).cls}`}
-                  >
-                    {k} {cnt}
-                  </span>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5">
-            <div className="flex items-start justify-between">
-              <div>
-                <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-lg ring-1 ring-indigo-100">
-                  <Receipt className="h-3 w-3" /> Receipts Issued
-                </div>
-                <div className="mt-3 text-2xl font-black text-slate-900 tracking-tight">
-                  {rcptLoading ? '—' : rcptTotal.toLocaleString()}
-                </div>
-              </div>
-              <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center ring-1 ring-indigo-100">
-                <CircleDollarSign className="h-5 w-5" />
-              </div>
-            </div>
-          </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Stat
+            label="Outstanding Balance"
+            value={scheduleLoading || scheduleError ? '—' : naira(kpis.outstanding)}
+            tone={hasOutstanding ? 'danger' : 'success'}
+            icon={<Wallet className="h-4 w-4" />}
+          />
+          <Stat
+            label="Amount Paid"
+            value={scheduleLoading || scheduleError ? '—' : naira(kpis.totalPaid)}
+            tone="success"
+            icon={<Banknote className="h-4 w-4" />}
+          />
+          <Stat
+            label="Active Invoices"
+            value={scheduleLoading || scheduleError ? '—' : kpis.activeInvoices.toLocaleString()}
+            tone="brand"
+            icon={<Layers className="h-4 w-4" />}
+          />
+          <Stat
+            label="Receipts Issued"
+            value={rcptLoading ? '—' : rcptTotal.toLocaleString()}
+            tone="neutral"
+            icon={<Receipt className="h-4 w-4" />}
+          />
         </div>
 
-        {/* Tabs: Overview / Invoices / Receipts */}
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-          <div className="border-b border-slate-200 px-4 sm:px-6 pt-4">
-            <div className="flex flex-wrap gap-1 sm:gap-2">
-              {STUDENT_DASH_TABS.map((t) => {
+        {/* Tabs: Overview / Payment History / Receipts */}
+        <Card className="overflow-hidden">
+          <div className="px-4 pt-3 sm:px-5">
+            <Tabs
+              variant="underline"
+              value={activeTab}
+              onChange={(id) => setActiveTab(id as TabId)}
+              items={STUDENT_DASH_TABS.map((t) => {
                 const Icon = t.icon;
-                const active = activeTab === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    onClick={() => setActiveTab(t.id)}
-                    className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-t-xl border-b-2 -mb-px transition-colors ${
-                      active
-                        ? 'border-[#0a3d91] text-[#0a3d91] bg-blue-50/40'
-                        : 'border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-50'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                    {t.label}
-                  </button>
-                );
+                return {
+                  id: t.id,
+                  label: (
+                    <span className="inline-flex items-center gap-2">
+                      <Icon className="h-4 w-4" />
+                      {t.label}
+                    </span>
+                  ),
+                };
               })}
-            </div>
+            />
           </div>
 
           <div className="p-4 sm:p-6">
             {activeTab === 'overview' && (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                 {/* Recent invoices */}
                 <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                      <FileText className="h-4 w-4 text-slate-500" /> Recent Payment Attempts
+                  <div className="mb-3 flex items-center justify-between">
+                    <h3 className="inline-flex items-center gap-2 text-card-title text-ink-900">
+                      <FileText className="h-4 w-4 text-ink-400" /> Recent Payment Attempts
                     </h3>
-                    <button
-                      onClick={() => setActiveTab('invoices')}
-                      className="text-xs font-semibold text-[#0a3d91] hover:underline"
-                    >
-                      View all →
-                    </button>
+                    <Button variant="link" size="sm" onClick={() => setActiveTab('invoices')}>
+                      View all
+                    </Button>
                   </div>
-                  <div className="rounded-xl border border-slate-200 overflow-hidden">
-                    {invLoading || !invoices.length ? (
-                      <div className="p-8 text-center text-sm text-slate-500">
-                        {invLoading ? 'Loading…' : 'No payment attempts yet. Browse the catalogue to start paying.'}
-                      </div>
+                  <Card className="overflow-hidden">
+                    {invLoading ? (
+                      <TableSkeleton rows={4} cols={2} />
+                    ) : !recentInvoices.length ? (
+                      <EmptyState
+                        icon={<FileText className="h-6 w-6" />}
+                        title="No payment attempts yet"
+                        description="Browse the fee catalogue to start a payment."
+                        action={
+                          <Button variant="secondary" size="sm" onClick={() => navigate('/student/payments')}>
+                            Browse catalogue
+                          </Button>
+                        }
+                      />
                     ) : (
-                      <ul className="divide-y divide-slate-100">
-                        {recentInvoices.map((iv) => {
-                          const chip = invoiceStatusChip(iv.status);
-                          return (
-                            <li key={iv.id} className="p-4 hover:bg-slate-50 transition-colors">
-                              <div className="flex items-start justify-between gap-3">
-                                <div className="min-w-0">
-                                  <div className="text-sm font-semibold text-slate-900 truncate">
-                                    {iv.fee?.name || `Invoice ${iv.invoiceNumber}`}
-                                  </div>
-                                  <div className="text-xs text-slate-500 mt-0.5 font-mono">
-                                    {iv.invoiceNumber} • {fmtDateShort(iv.dueDate)}
-                                  </div>
-                                  <div className="text-xs text-slate-500 mt-0.5">
-                                    {iv.session || ''} {iv.semester ? `• ${iv.semester}` : ''}
-                                  </div>
-                                </div>
-                                <div className="text-right shrink-0">
-                                  <div className="text-sm font-bold text-slate-900">{naira(iv.balance)}</div>
-                                  <span className={`mt-1 inline-block text-[10px] font-bold px-2 py-0.5 rounded ring-1 ${chip.cls}`}>
-                                    {chip.label}
-                                  </span>
-                                </div>
+                      <ul className="divide-y divide-line-100">
+                        {recentInvoices.map((iv) => (
+                          <li key={iv.id} className="flex items-start justify-between gap-3 px-4 py-3.5">
+                            <div className="min-w-0">
+                              <div className="truncate text-body font-medium text-ink-900">
+                                {iv.fee?.name || `Invoice ${iv.invoiceNumber}`}
                               </div>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </div>
-                </div>
-
-                {/* Recent receipts */}
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                      <Receipt className="h-4 w-4 text-slate-500" /> Recent Receipts
-                    </h3>
-                    <button
-                      onClick={() => setActiveTab('receipts')}
-                      className="text-xs font-semibold text-[#0a3d91] hover:underline"
-                    >
-                      View all →
-                    </button>
-                  </div>
-                  <div className="rounded-xl border border-slate-200 overflow-hidden">
-                    {rcptLoading || !receipts.length ? (
-                      <div className="p-8 text-center text-sm text-slate-500">
-                        {rcptLoading ? 'Loading receipts…' : 'No receipts yet. Complete a payment to receive one.'}
-                      </div>
-                    ) : (
-                      <ul className="divide-y divide-slate-100">
-                        {recentReceipts.map((r) => (
-                          <li key={r.id} className="p-4 hover:bg-slate-50 transition-colors">
-                            <div className="flex items-start justify-between gap-3">
-                              <div className="min-w-0">
-                                <div className="text-sm font-semibold text-slate-900 font-mono truncate">
-                                  {r.receiptNumber}
-                                </div>
-                                <div className="text-xs text-slate-500 mt-0.5 truncate">
-                                  {r.invoice?.fee?.name || 'Fee payment'}
-                                </div>
-                                <div className="text-xs text-slate-500 mt-0.5">{fmtDateShort(r.paidAt)}</div>
+                              <div className="mt-0.5 font-mono text-caption text-ink-500">
+                                {iv.invoiceNumber} · {fmtDateShort(iv.dueDate)}
                               </div>
-                              <div className="text-right shrink-0 flex flex-col items-end gap-1.5">
-                                <div className="text-sm font-bold text-slate-900">{naira(r.paidAmount)}</div>
-                                <span
-                                  className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded ring-1 ${
-                                    r.isVoided
-                                      ? 'bg-amber-50 text-amber-700 ring-amber-600/10'
-                                      : 'bg-emerald-50 text-emerald-700 ring-emerald-600/10'
-                                  }`}
-                                >
-                                  {r.isVoided ? 'VOIDED' : 'VALID'}
-                                </span>
+                              <div className="mt-0.5 text-caption text-ink-500">
+                                {iv.session || ''} {iv.semester ? `· ${iv.semester}` : ''}
+                              </div>
+                            </div>
+                            <div className="shrink-0 text-right">
+                              <div className="text-body font-semibold tabular-nums text-ink-900">
+                                {naira(iv.balance)}
+                              </div>
+                              <div className="mt-1">
+                                <StatusBadge
+                                  status={iv.status}
+                                  label={iv.status === 'PARTIALLY_PAID' ? 'PARTIAL' : iv.status}
+                                />
                               </div>
                             </div>
                           </li>
                         ))}
                       </ul>
                     )}
+                  </Card>
+                </div>
+
+                {/* Recent receipts */}
+                <div>
+                  <div className="mb-3 flex items-center justify-between">
+                    <h3 className="inline-flex items-center gap-2 text-card-title text-ink-900">
+                      <Receipt className="h-4 w-4 text-ink-400" /> Recent Receipts
+                    </h3>
+                    <Button variant="link" size="sm" onClick={() => setActiveTab('receipts')}>
+                      View all
+                    </Button>
                   </div>
+                  <Card className="overflow-hidden">
+                    {rcptLoading ? (
+                      <TableSkeleton rows={4} cols={2} />
+                    ) : !recentReceipts.length ? (
+                      <EmptyState
+                        icon={<Receipt className="h-6 w-6" />}
+                        title="No receipts yet"
+                        description="Complete a payment to receive a downloadable receipt."
+                      />
+                    ) : (
+                      <ul className="divide-y divide-line-100">
+                        {recentReceipts.map((r) => (
+                          <li key={r.id} className="flex items-start justify-between gap-3 px-4 py-3.5">
+                            <div className="min-w-0">
+                              <div className="truncate font-mono text-body font-medium text-ink-900">
+                                {r.receiptNumber}
+                              </div>
+                              <div className="mt-0.5 truncate text-caption text-ink-500">
+                                {r.invoice?.fee?.name || 'Fee payment'}
+                              </div>
+                              <div className="mt-0.5 text-caption text-ink-500">{fmtDateShort(r.paidAt)}</div>
+                            </div>
+                            <div className="flex shrink-0 flex-col items-end gap-1.5">
+                              <div className="text-body font-semibold tabular-nums text-ink-900">
+                                {naira(r.paidAmount)}
+                              </div>
+                              <Badge tone={r.isVoided ? 'warning' : 'success'} dot>
+                                {r.isVoided ? 'VOIDED' : 'VALID'}
+                              </Badge>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </Card>
                 </div>
               </div>
             )}
@@ -520,115 +559,107 @@ const StudentDashboard: React.FC = () => {
             {activeTab === 'invoices' && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap bg-slate-100 p-1 rounded-lg">
-                    {INVOICE_FILTERS.map((f) => (
-                      <button
-                        key={f.key}
-                        onClick={() => {
-                          setInvFilter(f.key);
-                          void loadInvoices(1, f.key);
-                        }}
-                        className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                          invFilter === f.key
-                            ? 'bg-white text-slate-900 shadow-sm'
-                            : 'text-slate-500 hover:text-slate-700'
-                        }`}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="text-xs text-slate-500 font-medium">
+                  <Tabs
+                    variant="pill"
+                    value={invFilter}
+                    onChange={(key) => {
+                      setInvFilter(key);
+                      void loadInvoices(1, key);
+                    }}
+                    items={INVOICE_FILTERS.map((f) => ({ id: f.key, label: f.label }))}
+                  />
+                  <div className="text-caption font-medium text-ink-500">
                     {invTotal.toLocaleString()} payment attempt{invTotal === 1 ? '' : 's'}
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-200 overflow-x-auto">
-                  <table className="w-full min-w-[720px]">
-                    <thead className="bg-slate-50">
+                <TableWrap>
+                  <Table className="min-w-[720px]">
+                    <THead>
                       <tr>
-                        <th className="px-4 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Invoice</th>
-                        <th className="px-4 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Fee / Purpose</th>
-                        <th className="px-4 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Due Date</th>
-                        <th className="px-4 py-3 text-right text-xs font-bold text-slate-500 uppercase tracking-wider">Amount Due</th>
-                        <th className="px-4 py-3 text-right text-xs font-bold text-slate-500 uppercase tracking-wider">Paid</th>
-                        <th className="px-4 py-3 text-right text-xs font-bold text-slate-500 uppercase tracking-wider">Remaining</th>
-                        <th className="px-4 py-3 text-center text-xs font-bold text-slate-500 uppercase tracking-wider">Status</th>
+                        <TH>Invoice</TH>
+                        <TH>Fee / Purpose</TH>
+                        <TH>Due Date</TH>
+                        <TH className="text-right">Amount Due</TH>
+                        <TH className="text-right">Paid</TH>
+                        <TH className="text-right">Remaining</TH>
+                        <TH className="text-center">Status</TH>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    </THead>
+                    <TBody>
                       {invLoading ? (
                         <tr>
-                          <td colSpan={7} className="px-4 py-12 text-center text-sm text-slate-500">
-                            Loading invoices…
+                          <td colSpan={7}>
+                            <TableSkeleton rows={5} cols={7} />
                           </td>
                         </tr>
                       ) : !invoices.length ? (
                         <tr>
-                          <td colSpan={7} className="px-4 py-12 text-center text-sm text-slate-500">
-                            <FileText className="h-8 w-8 text-slate-300 mx-auto mb-2" />
-                            No payment attempts match this filter.
+                          <td colSpan={7}>
+                            <EmptyState
+                              icon={<FileText className="h-6 w-6" />}
+                              title="No payment attempts match this filter"
+                              description="Try a different status filter to see other attempts."
+                            />
                           </td>
                         </tr>
                       ) : (
-                        invoices.map((iv) => {
-                          const chip = invoiceStatusChip(iv.status);
-                          return (
-                            <tr key={iv.id} className="hover:bg-slate-50">
-                              <td className="px-4 py-3 align-top">
-                                <div className="font-mono text-xs font-semibold text-slate-900">{iv.invoiceNumber}</div>
-                                <div className="text-[11px] text-slate-500 mt-0.5">
-                                  {iv.session} {iv.semester ? `• ${iv.semester}` : ''}
-                                </div>
-                              </td>
-                              <td className="px-4 py-3 align-top">
-                                <div className="text-sm font-semibold text-slate-900">{iv.fee?.name || '—'}</div>
-                              </td>
-                              <td className="px-4 py-3 align-top text-xs text-slate-600">{fmtDateShort(iv.dueDate)}</td>
-                              <td className="px-4 py-3 align-top text-right text-sm font-semibold text-slate-900">
-                                {naira(iv.amountDue)}
-                              </td>
-                              <td className="px-4 py-3 align-top text-right text-sm text-slate-600">{naira(iv.amountPaid)}</td>
-                              <td className="px-4 py-3 align-top text-right text-sm font-bold text-slate-900">{naira(iv.balance)}</td>
-                              <td className="px-4 py-3 align-top text-center">
-                                <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ring-1 ${chip.cls}`}>
-                                  {chip.label}
-                                </span>
-                              </td>
-                            </tr>
-                          );
-                        })
+                        invoices.map((iv) => (
+                          <TR key={iv.id}>
+                            <TD>
+                              <div className="font-mono text-caption font-semibold text-ink-900">
+                                {iv.invoiceNumber}
+                              </div>
+                              <div className="mt-0.5 text-caption text-ink-500">
+                                {iv.session} {iv.semester ? `· ${iv.semester}` : ''}
+                              </div>
+                            </TD>
+                            <TD className="font-medium text-ink-900">{iv.fee?.name || '—'}</TD>
+                            <TD className="text-caption text-ink-600">{fmtDateShort(iv.dueDate)}</TD>
+                            <TD className="text-right font-semibold tabular-nums text-ink-900">
+                              {naira(iv.amountDue)}
+                            </TD>
+                            <TD className="text-right tabular-nums text-ink-600">{naira(iv.amountPaid)}</TD>
+                            <TD className="text-right font-semibold tabular-nums text-ink-900">
+                              {naira(iv.balance)}
+                            </TD>
+                            <TD className="text-center">
+                              <StatusBadge
+                                status={iv.status}
+                                label={iv.status === 'PARTIALLY_PAID' ? 'PARTIAL' : iv.status}
+                              />
+                            </TD>
+                          </TR>
+                        ))
                       )}
-                    </tbody>
-                  </table>
-                </div>
+                    </TBody>
+                  </Table>
+                </TableWrap>
 
                 {invTotalPages > 1 && (
-                  <div className="flex items-center justify-between pt-2">
-                    <div className="text-xs text-slate-500 font-medium">
+                  <div className="flex items-center justify-between pt-1">
+                    <div className="text-caption font-medium text-ink-500">
                       Page {invPage} of {invTotalPages}
                     </div>
                     <div className="flex gap-2">
-                      <button
-                        onClick={() => {
-                          const p = Math.max(invPage - 1, 1);
-                          void loadInvoices(p, invFilter);
-                        }}
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        leadingIcon={<ChevronLeft className="h-3.5 w-3.5" />}
                         disabled={invPage <= 1 || invLoading}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 border border-slate-300 rounded-md text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50"
+                        onClick={() => void loadInvoices(Math.max(invPage - 1, 1), invFilter)}
                       >
-                        <ChevronLeft className="h-3.5 w-3.5" /> Prev
-                      </button>
-                      <button
-                        onClick={() => {
-                          const p = Math.min(invPage + 1, invTotalPages);
-                          void loadInvoices(p, invFilter);
-                        }}
+                        Prev
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        trailingIcon={<ChevronRight className="h-3.5 w-3.5" />}
                         disabled={invPage >= invTotalPages || invLoading}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 border border-slate-300 rounded-md text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50"
+                        onClick={() => void loadInvoices(Math.min(invPage + 1, invTotalPages), invFilter)}
                       >
-                        Next <ChevronRight className="h-3.5 w-3.5" />
-                      </button>
+                        Next
+                      </Button>
                     </div>
                   </div>
                 )}
@@ -638,154 +669,132 @@ const StudentDashboard: React.FC = () => {
             {activeTab === 'receipts' && (
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap bg-slate-100 p-1 rounded-lg">
-                    {RECEIPT_FILTERS.map((f) => (
-                      <button
-                        key={f.key}
-                        onClick={() => {
-                          setRcptFilter(f.key);
-                          void loadReceipts(1, f.key);
-                        }}
-                        className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                          rcptFilter === f.key
-                            ? 'bg-white text-slate-900 shadow-sm'
-                            : 'text-slate-500 hover:text-slate-700'
-                        }`}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="text-xs text-slate-500 font-medium">
+                  <Tabs
+                    variant="pill"
+                    value={rcptFilter}
+                    onChange={(key) => {
+                      setRcptFilter(key);
+                      void loadReceipts(1, key);
+                    }}
+                    items={RECEIPT_FILTERS.map((f) => ({ id: f.key, label: f.label }))}
+                  />
+                  <div className="text-caption font-medium text-ink-500">
                     {rcptTotal.toLocaleString()} receipt{rcptTotal === 1 ? '' : 's'} on record
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-200 overflow-x-auto">
-                  <table className="w-full min-w-[720px]">
-                    <thead className="bg-slate-50">
+                <TableWrap>
+                  <Table className="min-w-[720px]">
+                    <THead>
                       <tr>
-                        <th className="px-4 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Receipt #</th>
-                        <th className="px-4 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Fee / Purpose</th>
-                        <th className="px-4 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Date Paid</th>
-                        <th className="px-4 py-3 text-left text-xs font-bold text-slate-500 uppercase tracking-wider">Channel</th>
-                        <th className="px-4 py-3 text-right text-xs font-bold text-slate-500 uppercase tracking-wider">Amount</th>
-                        <th className="px-4 py-3 text-center text-xs font-bold text-slate-500 uppercase tracking-wider">Status</th>
-                        <th className="px-4 py-3 text-center text-xs font-bold text-slate-500 uppercase tracking-wider">Action</th>
+                        <TH>Receipt #</TH>
+                        <TH>Fee / Purpose</TH>
+                        <TH>Date Paid</TH>
+                        <TH>Channel</TH>
+                        <TH className="text-right">Amount</TH>
+                        <TH className="text-center">Status</TH>
+                        <TH className="text-center">Action</TH>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    </THead>
+                    <TBody>
                       {rcptLoading ? (
                         <tr>
-                          <td colSpan={7} className="px-4 py-12 text-center text-sm text-slate-500">
-                            Loading receipts…
+                          <td colSpan={7}>
+                            <TableSkeleton rows={5} cols={7} />
                           </td>
                         </tr>
                       ) : !receipts.length ? (
                         <tr>
-                          <td colSpan={7} className="px-4 py-12 text-center text-sm text-slate-500">
-                            <Receipt className="h-8 w-8 text-slate-300 mx-auto mb-2" />
-                            No receipts match this filter.
+                          <td colSpan={7}>
+                            <EmptyState
+                              icon={<Receipt className="h-6 w-6" />}
+                              title="No receipts match this filter"
+                              description="Receipts appear here once a fee payment is confirmed."
+                            />
                           </td>
                         </tr>
                       ) : (
                         receipts.map((r) => (
-                          <tr key={r.id} className="hover:bg-slate-50">
-                            <td className="px-4 py-3 align-top">
-                              <div className="font-mono text-xs font-bold text-slate-900">{r.receiptNumber}</div>
-                              <div className="text-[11px] text-slate-500 mt-0.5 font-mono truncate max-w-[160px]">
+                          <TR key={r.id}>
+                            <TD>
+                              <div className="font-mono text-caption font-semibold text-ink-900">
+                                {r.receiptNumber}
+                              </div>
+                              <div className="mt-0.5 max-w-[160px] truncate font-mono text-caption text-ink-500">
                                 {r.verificationToken}
                               </div>
-                            </td>
-                            <td className="px-4 py-3 align-top">
-                              <div className="text-sm font-semibold text-slate-900">
+                            </TD>
+                            <TD>
+                              <div className="font-medium text-ink-900">
                                 {r.invoice?.fee?.name || r.transaction?.type || 'Fee payment'}
                               </div>
                               {r.invoice?.invoiceNumber && (
-                                <div className="text-[11px] text-slate-500 mt-0.5 font-mono">
+                                <div className="mt-0.5 font-mono text-caption text-ink-500">
                                   Inv: {r.invoice.invoiceNumber}
                                 </div>
                               )}
-                            </td>
-                            <td className="px-4 py-3 align-top text-xs text-slate-600">{fmtDateShort(r.paidAt)}</td>
-                            <td className="px-4 py-3 align-top text-xs text-slate-600 capitalize">
+                            </TD>
+                            <TD className="text-caption text-ink-600">{fmtDateShort(r.paidAt)}</TD>
+                            <TD className="text-caption capitalize text-ink-600">
                               {r.transaction?.paystackChannel || r.paymentChannel || '—'}
-                            </td>
-                            <td className="px-4 py-3 align-top text-right text-sm font-bold text-slate-900">
+                            </TD>
+                            <TD className="text-right font-semibold tabular-nums text-ink-900">
                               {naira(r.paidAmount)}
-                            </td>
-                            <td className="px-4 py-3 align-top text-center">
-                              <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ring-1 ${
-                                  r.isVoided
-                                    ? 'bg-amber-50 text-amber-700 ring-amber-600/10'
-                                    : 'bg-emerald-50 text-emerald-700 ring-emerald-600/10'
-                                }`}
-                              >
-                                {r.isVoided ? (
-                                  <>
-                                    <XCircle className="h-3 w-3" /> VOIDED
-                                  </>
-                                ) : (
-                                  <>
-                                    <CheckCircle2 className="h-3 w-3" /> VALID
-                                  </>
-                                )}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3 align-top text-center">
-                              <button
-                                onClick={() => downloadFormalReceipt(r)}
+                            </TD>
+                            <TD className="text-center">
+                              <Badge tone={r.isVoided ? 'warning' : 'success'} dot>
+                                {r.isVoided ? 'VOIDED' : 'VALID'}
+                              </Badge>
+                            </TD>
+                            <TD className="text-center">
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                leadingIcon={<Download className="h-3.5 w-3.5" />}
                                 disabled={r.isVoided}
-                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ring-1 ${
-                                  r.isVoided
-                                    ? 'bg-slate-50 text-slate-400 ring-slate-200 cursor-not-allowed'
-                                    : 'bg-[#0a3d91] hover:bg-[#0b46a8] text-white ring-[#0a3d91]/10 shadow-sm'
-                                }`}
+                                onClick={() => downloadFormalReceipt(r)}
                               >
-                                <Download className="h-3.5 w-3.5" /> PDF
-                              </button>
-                            </td>
-                          </tr>
+                                PDF
+                              </Button>
+                            </TD>
+                          </TR>
                         ))
                       )}
-                    </tbody>
-                  </table>
-                </div>
+                    </TBody>
+                  </Table>
+                </TableWrap>
 
                 {rcptTotalPages > 1 && (
-                  <div className="flex items-center justify-between pt-2">
-                    <div className="text-xs text-slate-500 font-medium">
+                  <div className="flex items-center justify-between pt-1">
+                    <div className="text-caption font-medium text-ink-500">
                       Page {rcptPage} of {rcptTotalPages}
                     </div>
                     <div className="flex gap-2">
-                      <button
-                        onClick={() => {
-                          const p = Math.max(rcptPage - 1, 1);
-                          void loadReceipts(p, rcptFilter);
-                        }}
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        leadingIcon={<ChevronLeft className="h-3.5 w-3.5" />}
                         disabled={rcptPage <= 1 || rcptLoading}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 border border-slate-300 rounded-md text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50"
+                        onClick={() => void loadReceipts(Math.max(rcptPage - 1, 1), rcptFilter)}
                       >
-                        <ChevronLeft className="h-3.5 w-3.5" /> Prev
-                      </button>
-                      <button
-                        onClick={() => {
-                          const p = Math.min(rcptPage + 1, rcptTotalPages);
-                          void loadReceipts(p, rcptFilter);
-                        }}
+                        Prev
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        trailingIcon={<ChevronRight className="h-3.5 w-3.5" />}
                         disabled={rcptPage >= rcptTotalPages || rcptLoading}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 border border-slate-300 rounded-md text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50"
+                        onClick={() => void loadReceipts(Math.min(rcptPage + 1, rcptTotalPages), rcptFilter)}
                       >
-                        Next <ChevronRight className="h-3.5 w-3.5" />
-                      </button>
+                        Next
+                      </Button>
                     </div>
                   </div>
                 )}
               </div>
             )}
           </div>
-        </div>
+        </Card>
       </div>
 
       {/* General Alert Modal */}
@@ -794,21 +803,15 @@ const StudentDashboard: React.FC = () => {
         onClose={() => setAlertModal({ ...alertModal, isOpen: false })}
         title={alertModal.title}
         footer={
-          <button
+          <Button
+            variant={alertModal.type === 'success' ? 'primary' : 'destructive'}
             onClick={() => setAlertModal({ ...alertModal, isOpen: false })}
-            className={`px-6 py-2 rounded-lg font-bold text-white shadow-sm transition-all ${
-              alertModal.type === 'success'
-                ? 'bg-emerald-600 hover:bg-emerald-700'
-                : 'bg-red-600 hover:bg-red-700'
-            }`}
           >
             Acknowledge
-          </button>
+          </Button>
         }
       >
-        <div className="py-4">
-          <p className="text-slate-700 text-base">{alertModal.message}</p>
-        </div>
+        <p className="text-body text-ink-700">{alertModal.message}</p>
       </Modal>
     </PortalShell>
   );

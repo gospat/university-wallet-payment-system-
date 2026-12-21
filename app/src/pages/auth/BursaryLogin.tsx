@@ -2,10 +2,11 @@ import React, { useState } from 'react';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
-import { Briefcase, Mail } from 'lucide-react';
+import { Briefcase, Mail, LogIn } from 'lucide-react';
 import PasswordInput from '../../components/ui/PasswordInput';
-import UniversityLogo from '../../components/ui/UniversityLogo';
 import MfaChallengeStep from '../../components/security/MfaChallengeStep';
+import { AuthLayout, AuthHeading } from '../../components/auth/AuthLayout';
+import { Alert, Button, Field, Input } from '../../components/ui';
 
 const BursaryLogin: React.FC = () => {
   const [identifier, setIdentifier] = useState('');
@@ -58,95 +59,86 @@ const BursaryLogin: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-amber-50 via-white to-orange-50 px-4 py-8">
-      <div className="max-w-md w-full">
-        <div className="flex justify-center mb-6">
-          <Link to="/bursary/login" className="inline-flex items-center gap-3">
-            <UniversityLogo size="lg" showName />
-          </Link>
-        </div>
+    <AuthLayout
+      homeHref="/bursary/login"
+      footer={
+        <>&copy; {new Date().getFullYear()} Bells University of Technology — Bursary Dept. All rights reserved.</>
+      }
+    >
+      {mfaToken ? (
+        <MfaChallengeStep
+          variant="bursary"
+          challengeToken={mfaToken}
+          accountHint={identifier.trim() || undefined}
+          onVerified={({ token, user }) => finishLogin(token, user)}
+          onBack={() => {
+            setMfaToken(null);
+            setPassword('');
+            setError('');
+          }}
+        />
+      ) : (
+        <>
+          <AuthHeading
+            accent="gold"
+            icon={<Briefcase className="h-6 w-6" />}
+            title="Bursary Portal"
+            description="Sign in to manage finance operations, reconciliation and reporting."
+          />
 
-        <div className="bg-white rounded-2xl shadow-xl p-8 border border-gray-100">
-          {mfaToken ? (
-            <MfaChallengeStep
-              variant="bursary"
-              challengeToken={mfaToken}
-              accountHint={identifier.trim() || undefined}
-              onVerified={({ token, user }) => finishLogin(token, user)}
-              onBack={() => {
-                setMfaToken(null);
-                setPassword('');
-                setError('');
-              }}
-            />
-          ) : (
-            <>
-              <div className="text-center mb-8">
-                <div className="bg-amber-100 p-3 rounded-full w-16 h-16 flex items-center justify-center mx-auto mb-4 border border-amber-200">
-                  <Briefcase className="h-8 w-8 text-amber-600" />
-                </div>
-                <h1 className="text-2xl font-bold text-gray-900">Bursary Portal</h1>
-              </div>
-
-              {error && (
-                <div className="bg-red-50 text-red-600 p-4 rounded-lg mb-6 text-sm border border-red-100">
-                  {error}
-                </div>
-              )}
-
-              <form onSubmit={handleSubmit} className="space-y-6">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Staff Email</label>
-                  <div className="relative">
-                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-400" />
-                    <input
-                      type="text"
-                      value={identifier}
-                      onChange={(e) => setIdentifier(e.target.value)}
-                      className="w-full pl-10 pr-4 py-3 bg-white border border-gray-300 rounded-lg text-gray-900 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-none transition-all placeholder-gray-400"
-                      placeholder="finance@bellsuniversity.edu.ng"
-                      autoComplete="username"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <PasswordInput
-                  label="Password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                  placeholder="••••••••"
-                  inputClassName="border-gray-300 focus:ring-amber-500 focus:border-amber-500"
-                  required
-                />
-
-                <div className="flex items-center justify-end">
-                  <Link
-                    to="/forgot-password"
-                    className="text-sm font-medium text-amber-700 hover:text-amber-900 transition"
-                  >
-                    Forgot Password?
-                  </Link>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-3 rounded-lg transition-all transform hover:scale-[1.02] active:scale-95 disabled:opacity-70 disabled:cursor-not-allowed shadow-lg shadow-amber-200"
-                >
-                  {loading ? 'Authenticating...' : 'Login to Finance'}
-                </button>
-              </form>
-            </>
+          {error && (
+            <Alert tone="danger" className="mb-5">
+              {error}
+            </Alert>
           )}
-        </div>
 
-        <p className="text-center text-xs text-gray-500 mt-6">
-          &copy; {new Date().getFullYear()} Bells University of Technology — Bursary Dept. All rights reserved.
-        </p>
-      </div>
-    </div>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <Field label="Staff Email" htmlFor="bursary-identifier" required>
+              <Input
+                id="bursary-identifier"
+                type="text"
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                autoComplete="username"
+                placeholder="finance@bellsuniversity.edu.ng"
+                leadingIcon={<Mail className="h-4.5 w-4.5" />}
+                required
+              />
+            </Field>
+
+            <PasswordInput
+              label="Password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              placeholder="••••••••"
+              inputClassName="h-10"
+              required
+            />
+
+            <div className="flex items-center justify-end">
+              <Link
+                to="/forgot-password"
+                className="text-body-sm font-medium text-brand-600 transition-colors hover:text-brand-700"
+              >
+                Forgot Password?
+              </Link>
+            </div>
+
+            <Button
+              type="submit"
+              accent="gold"
+              size="lg"
+              fullWidth
+              loading={loading}
+              leadingIcon={<LogIn className="h-4 w-4" />}
+            >
+              {loading ? 'Authenticating…' : 'Login to Finance'}
+            </Button>
+          </form>
+        </>
+      )}
+    </AuthLayout>
   );
 };
 
