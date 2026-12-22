@@ -8,10 +8,10 @@
  *
  * Proved here (the browser renders ONLY what the server reports — it never
  * fabricates delivery):
- *   • provider-confirmed SENT       -> success alert (bg-emerald-50)
- *   • queue hand-off  (queued)      -> info alert    (bg-blue-50), not "sent"
- *   • inline/deduped/unresolved     -> warning alert (bg-amber-50), never "sent"
- *   • API failure                   -> danger alert  (bg-red-50)
+ *   • provider-confirmed SENT       -> success alert (data-tone="success")
+ *   • queue hand-off  (queued)      -> info alert    (data-tone="info"), not "sent"
+ *   • inline/deduped/unresolved     -> warning alert (data-tone="warning"), never "sent"
+ *   • API failure                   -> danger alert  (data-tone="danger")
  *   • the request is ONE POST to /admin/students/imports/rows/:id/resend-credentials
  *   • the column is labelled "Email Delivered" (not "Email Sent") and explains
  *     that a queued request is not shown as delivered.
@@ -185,7 +185,7 @@ describe('Import History — resend outcome → alert mapping (§14)', () => {
     expect(body).toBeUndefined();
   });
 
-  it('presents a provider-confirmed SENT as success (bg-emerald-50) with the server message', async () => {
+  it('presents a provider-confirmed SENT as success (data-tone="success") with the server message', async () => {
     apiPostMock.mockResolvedValue({
       data: { data: { deliveryLogId: '77', delivery: 'queued', status: 'SENT', queued: false, sent: true, message: 'Credential email delivered to student11@uni.edu.ng.' } },
     });
@@ -199,7 +199,7 @@ describe('Import History — resend outcome → alert mapping (§14)', () => {
     expect(el!.getAttribute('data-tone')).toBe('success');
   });
 
-  it('presents a queue hand-off as informational (bg-blue-50) and NEVER claims success', async () => {
+  it('presents a queue hand-off as informational (data-tone="info") and NEVER claims success', async () => {
     await openRunWithRows();
     await act(async () => { resendButton()!.click(); });
     await flush();
@@ -211,7 +211,7 @@ describe('Import History — resend outcome → alert mapping (§14)', () => {
     expect(el!.getAttribute('data-tone')).not.toBe('success');
   });
 
-  it('presents an inline/deduped outcome as a WARNING (bg-amber-50) — never "sent"', async () => {
+  it('presents an inline/deduped outcome as a WARNING (data-tone="warning") — never "sent"', async () => {
     apiPostMock.mockResolvedValue({
       data: { data: { deliveryLogId: null, delivery: 'inline', status: null, queued: false, sent: false, message: 'Credential email could not be handed to the delivery queue and delivery is not yet confirmed.' } },
     });
@@ -240,7 +240,7 @@ describe('Import History — resend outcome → alert mapping (§14)', () => {
     expect(el!.getAttribute('data-tone')).toBe('warning');
   });
 
-  it('presents an API failure as a danger alert (bg-red-50)', async () => {
+  it('presents an API failure as a danger alert (data-tone="danger")', async () => {
     apiPostMock.mockRejectedValue({});
     await openRunWithRows();
     await act(async () => { resendButton()!.click(); });
