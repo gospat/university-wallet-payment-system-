@@ -12,16 +12,40 @@ import {
   type Classification,
   type ChargeSource,
 } from '../../services/reconciliationApi';
+import { cn } from '../../lib/cn';
 import {
   RefreshCw, Download, Filter as FilterIcon,
-  ChevronLeft, ChevronRight, Loader2, AlertTriangle,
+  ChevronLeft, ChevronRight, AlertTriangle,
   CheckCircle2, XCircle, Clock, HelpCircle,
   Database, Building2, CreditCard, Link2Off, Copy, RotateCcw, FileQuestion, FileText,
 } from 'lucide-react';
+import {
+  PageHeader,
+  Card,
+  CardBody,
+  Stat,
+  Badge,
+  Button,
+  Table,
+  TableWrap,
+  THead,
+  TBody,
+  TR,
+  TH,
+  TD,
+  TableSkeleton,
+  EmptyState,
+  ErrorState,
+  Alert,
+  Drawer,
+  Field,
+  Input,
+  Select,
+  type BadgeTone,
+  type StatProps,
+} from '../../components/ui';
 
 type Role = 'BURSARY' | 'ADMIN';
-
-const PAGE_SIZES = [25, 50, 100, 200];
 
 const CLASSIFICATION_LABELS: Record<Classification, string> = {
   MATCHED: 'Matched',
@@ -49,30 +73,30 @@ const CLASSIFICATION_OPTIONS: Classification[] = [
   'UNABLE_TO_VERIFY',
 ];
 
-function classificationBadge(c: Classification): { cls: string; icon: React.ElementType } {
+function classificationBadge(c: Classification): { tone: BadgeTone; icon: React.ElementType } {
   switch (c) {
     case 'MATCHED':
-      return { cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', icon: CheckCircle2 };
+      return { tone: 'success', icon: CheckCircle2 };
     case 'AMOUNT_MISMATCH':
-      return { cls: 'bg-amber-50 text-amber-700 border-amber-200', icon: AlertTriangle };
+      return { tone: 'warning', icon: AlertTriangle };
     case 'MISSING_INTERNAL':
-      return { cls: 'bg-rose-50 text-rose-700 border-rose-200', icon: Link2Off };
+      return { tone: 'danger', icon: Link2Off };
     case 'MISSING_GATEWAY':
-      return { cls: 'bg-orange-50 text-orange-700 border-orange-200', icon: Database };
+      return { tone: 'warning', icon: Database };
     case 'DUPLICATE_REFERENCE':
-      return { cls: 'bg-purple-50 text-purple-700 border-purple-200', icon: Copy };
+      return { tone: 'warning', icon: Copy };
     case 'REVERSED_TXN':
-      return { cls: 'bg-slate-100 text-slate-700 border-slate-300', icon: RotateCcw };
+      return { tone: 'info', icon: RotateCcw };
     case 'MISSING_RECEIPT':
-      return { cls: 'bg-sky-50 text-sky-700 border-sky-200', icon: FileQuestion };
+      return { tone: 'warning', icon: FileQuestion };
     case 'PENDING_ATTEMPT':
-      return { cls: 'bg-blue-50 text-blue-700 border-blue-200', icon: Clock };
+      return { tone: 'warning', icon: Clock };
     case 'FAILED_ATTEMPT':
-      return { cls: 'bg-red-50 text-red-700 border-red-200', icon: XCircle };
+      return { tone: 'danger', icon: XCircle };
     case 'UNABLE_TO_VERIFY':
-      return { cls: 'bg-gray-100 text-gray-700 border-gray-300', icon: HelpCircle };
+      return { tone: 'neutral', icon: HelpCircle };
     default:
-      return { cls: 'bg-gray-50 text-gray-700 border-gray-200', icon: AlertTriangle };
+      return { tone: 'neutral', icon: AlertTriangle };
   }
 }
 
@@ -122,7 +146,7 @@ const ReconciliationDashboardPage: React.FC<ReconciliationDashboardPageProps> = 
   const [gateway, setGateway] = useState<'' | 'PAYSTACK' | 'ALATPAY'>('');
   const [chargeSource, setChargeSource] = useState<ChargeSource>('ALL');
   const [classification, setClassification] = useState<'' | Classification>('');
-  const [pageSize, setPageSize] = useState<number>(50);
+  const [pageSize] = useState<number>(50);
   const [page, setPage] = useState<number>(1);
 
   const [loading, setLoading] = useState(false);
@@ -132,6 +156,9 @@ const ReconciliationDashboardPage: React.FC<ReconciliationDashboardPageProps> = 
   const [pagination, setPagination] = useState<ReconciliationPagination | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [emptyState, setEmptyState] = useState(false);
+  const [selected, setSelected] = useState<ReconciliationItem | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -217,22 +244,82 @@ const ReconciliationDashboardPage: React.FC<ReconciliationDashboardPageProps> = 
     }
   };
 
-  const summaryCards: { label: string; value: number; icon: React.ElementType; cls: string }[] = summary
+  const summaryCards: { label: string; value: number; icon: React.ElementType; tone: StatProps['tone'] }[] = summary
     ? [
-        { label: 'System Records', value: summary.systemRecords, icon: Database, cls: 'text-slate-700' },
-        { label: 'Gateway Records', value: summary.gatewayRecords, icon: Building2, cls: 'text-blue-700' },
-        { label: 'Matched', value: summary.matched, icon: CheckCircle2, cls: 'text-emerald-600' },
-        { label: 'Amount Mismatch', value: summary.amountMismatch, icon: AlertTriangle, cls: 'text-amber-600' },
-        { label: 'Missing Internal', value: summary.missingInternal, icon: Link2Off, cls: 'text-rose-600' },
-        { label: 'Missing Gateway', value: summary.missingGateway, icon: Database, cls: 'text-orange-600' },
-        { label: 'Missing Receipt', value: summary.missingReceipt, icon: FileQuestion, cls: 'text-sky-600' },
-        { label: 'Reversed', value: summary.reversedTxn, icon: RotateCcw, cls: 'text-slate-500' },
-        { label: 'Duplicate Refs', value: summary.duplicateReference, icon: Copy, cls: 'text-purple-600' },
-        { label: 'Pending Attempts', value: summary.pendingAttempts, icon: Clock, cls: 'text-blue-600' },
-        { label: 'Failed Attempts', value: summary.failedAttempts, icon: XCircle, cls: 'text-red-600' },
-        { label: 'Unable to Verify', value: summary.unableToVerify, icon: HelpCircle, cls: 'text-gray-600' },
+        { label: 'System Records', value: summary.systemRecords, icon: Database, tone: 'neutral' },
+        { label: 'Gateway Records', value: summary.gatewayRecords, icon: Building2, tone: 'brand' },
+        { label: 'Matched', value: summary.matched, icon: CheckCircle2, tone: 'success' },
+        { label: 'Amount Mismatch', value: summary.amountMismatch, icon: AlertTriangle, tone: 'warning' },
+        { label: 'Missing Internal', value: summary.missingInternal, icon: Link2Off, tone: 'danger' },
+        { label: 'Missing Gateway', value: summary.missingGateway, icon: Database, tone: 'warning' },
+        { label: 'Missing Receipt', value: summary.missingReceipt, icon: FileQuestion, tone: 'warning' },
+        { label: 'Reversed', value: summary.reversedTxn, icon: RotateCcw, tone: 'neutral' },
+        { label: 'Duplicate Refs', value: summary.duplicateReference, icon: Copy, tone: 'warning' },
+        { label: 'Pending Attempts', value: summary.pendingAttempts, icon: Clock, tone: 'warning' },
+        { label: 'Failed Attempts', value: summary.failedAttempts, icon: XCircle, tone: 'danger' },
+        { label: 'Unable to Verify', value: summary.unableToVerify, icon: HelpCircle, tone: 'neutral' },
       ]
     : [];
+
+  // Presentation-only helpers: derived from the SAME existing filter state.
+  const firstOfMonthIso = toISODate(firstOfMonth);
+  const todayIso = toISODate(today);
+  const dateRangeChanged = dateFrom !== firstOfMonthIso || dateTo !== todayIso;
+
+  const activeFilters = useMemo(() => {
+    const chips: { key: string; label: string; onRemove: () => void }[] = [];
+    if (gateway) {
+      chips.push({
+        key: 'gateway',
+        label: `Gateway: ${gateway === 'PAYSTACK' ? 'Paystack' : 'ALATPay'}`,
+        onRemove: () => setGateway(''),
+      });
+    }
+    if (chargeSource !== 'ALL') {
+      chips.push({
+        key: 'chargeSource',
+        label: `Charge Source: ${chargeSource === 'CATALOGUE' ? 'Catalogue' : 'Direct Bill'}`,
+        onRemove: () => setChargeSource('ALL'),
+      });
+    }
+    if (classification) {
+      chips.push({
+        key: 'classification',
+        label: `Classification: ${CLASSIFICATION_LABELS[classification]}`,
+        onRemove: () => setClassification(''),
+      });
+    }
+    if (dateRangeChanged) {
+      chips.push({
+        key: 'date',
+        label: `Date: ${dateFrom} to ${dateTo}`,
+        onRemove: () => {
+          setDateFrom(firstOfMonthIso);
+          setDateTo(todayIso);
+        },
+      });
+    }
+    return chips;
+  }, [gateway, chargeSource, classification, dateRangeChanged, dateFrom, dateTo, firstOfMonthIso, todayIso]);
+
+  const clearFilters = useCallback(() => {
+    setGateway('');
+    setChargeSource('ALL');
+    setClassification('');
+    setDateFrom(firstOfMonthIso);
+    setDateTo(todayIso);
+    setPage(1);
+  }, [firstOfMonthIso, todayIso]);
+
+  const openDetails = useCallback((item: ReconciliationItem) => {
+    setSelected(item);
+    setDetailsOpen(true);
+  }, []);
+
+  const closeDetails = useCallback(() => {
+    setDetailsOpen(false);
+    setSelected(null);
+  }, []);
 
   return (
     <PortalShell
@@ -244,328 +331,599 @@ const ReconciliationDashboardPage: React.FC<ReconciliationDashboardPageProps> = 
       onLogout={onLogout}
       userPermissions={userPerms}
     >
-      <div className="p-6 max-w-[1600px] mx-auto space-y-6">
-        {/* Page header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">Reconciliation</h1>
-          </div>
-          <div className="flex items-center gap-3">
-            {canExport && (
-              <button
-                onClick={handleExportCsv}
-                disabled={exporting || loading || !dateValid}
-                className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 rounded-md border border-emerald-700"
-                title="Download reconciliation report as CSV"
+      <div className="mx-auto max-w-[1600px] space-y-6 p-6">
+        <PageHeader
+          title="Reconciliation"
+          description="Compare internal Bells records against gateway settlements to surface matches, mismatches and exceptions for the selected period."
+          breadcrumb={[
+            { label: 'Dashboard', to: role === 'ADMIN' ? '/admin/dashboard' : '/bursary/dashboard' },
+            { label: 'Reconciliation' },
+          ]}
+          actions={
+            <>
+              {canExport && (
+                <Button
+                  variant="secondary"
+                  onClick={handleExportCsv}
+                  loading={exporting}
+                  disabled={exporting || loading || !dateValid}
+                  leadingIcon={<Download className="h-4 w-4" />}
+                  title="Download reconciliation report as CSV"
+                >
+                  Export CSV
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                onClick={refresh}
+                loading={loading}
+                disabled={loading || !dateValid}
+                leadingIcon={<RefreshCw className="h-4 w-4" />}
+                title="Refresh reconciliation data"
               >
-                {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                Export CSV
-              </button>
-            )}
-            <button
-              onClick={refresh}
-              disabled={loading || !dateValid}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-50 rounded-md border border-slate-300"
-              title="Refresh reconciliation data"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-              Refresh
-            </button>
-          </div>
-        </div>
+                Refresh
+              </Button>
+            </>
+          }
+        />
 
         {/* Date range + filters */}
-        <div className="bg-white rounded-lg border border-slate-200 shadow-sm p-4 space-y-4">
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-700">
-            <FilterIcon className="w-4 h-4" />
-            Filters
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Date From</label>
-              <input
-                type="date"
-                value={dateFrom}
-                onChange={(e) => setDateFrom(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-amber-500"
-              />
+        {canView && (
+          <Card>
+            <CardBody className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-body-sm font-medium text-ink-700">
+                  <FilterIcon className="h-4 w-4 text-ink-500" />
+                  Filters
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="lg:hidden"
+                  leadingIcon={<FilterIcon className="h-4 w-4" />}
+                  onClick={() => setFiltersOpen(true)}
+                >
+                  Filters{activeFilters.length > 0 ? ` (${activeFilters.length})` : ''}
+                </Button>
+              </div>
+
+              {/* Inline filters on large screens */}
+              <div className="hidden gap-3 lg:grid lg:grid-cols-5">
+                <Field label="Date From" htmlFor="recon-date-from">
+                  <Input
+                    id="recon-date-from"
+                    type="date"
+                    value={dateFrom}
+                    onChange={(e) => setDateFrom(e.target.value)}
+                    invalid={!dateValid}
+                  />
+                </Field>
+                <Field label="Date To" htmlFor="recon-date-to">
+                  <Input
+                    id="recon-date-to"
+                    type="date"
+                    value={dateTo}
+                    onChange={(e) => setDateTo(e.target.value)}
+                    invalid={!dateValid}
+                  />
+                </Field>
+                <Field label="Gateway" htmlFor="recon-gateway">
+                  <Select
+                    id="recon-gateway"
+                    value={gateway}
+                    onChange={(e) => setGateway(e.target.value as '' | 'PAYSTACK' | 'ALATPAY')}
+                  >
+                    <option value="">All</option>
+                    <option value="PAYSTACK">Paystack</option>
+                    <option value="ALATPAY">ALATPay</option>
+                  </Select>
+                </Field>
+                <Field label="Charge Source" htmlFor="recon-charge-source">
+                  <Select
+                    id="recon-charge-source"
+                    value={chargeSource}
+                    onChange={(e) => setChargeSource(e.target.value as ChargeSource)}
+                  >
+                    <option value="ALL">All</option>
+                    <option value="CATALOGUE">Catalogue</option>
+                    <option value="DIRECT_BILL">Direct Bill</option>
+                  </Select>
+                </Field>
+                <Field label="Classification" htmlFor="recon-classification">
+                  <Select
+                    id="recon-classification"
+                    value={classification}
+                    onChange={(e) => setClassification(e.target.value as '' | Classification)}
+                  >
+                    <option value="">All</option>
+                    {CLASSIFICATION_OPTIONS.map((c) => (
+                      <option key={c} value={c}>{CLASSIFICATION_LABELS[c]}</option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+
+              {/* Active filter chips */}
+              {activeFilters.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {activeFilters.map((chip) => (
+                    <button
+                      key={chip.key}
+                      type="button"
+                      onClick={chip.onRemove}
+                      aria-label={`Remove ${chip.label} filter`}
+                      className="inline-flex items-center gap-1 rounded-badge bg-line-100 px-2 py-0.5 text-badge text-ink-600 transition-colors duration-[var(--dur-micro)] hover:bg-line-200"
+                    >
+                      {chip.label}
+                      <span aria-hidden="true" className="text-ink-400">×</span>
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={clearFilters}
+                    className="text-body-sm font-medium text-brand-600 underline-offset-2 hover:text-brand-700 hover:underline"
+                  >
+                    Clear all
+                  </button>
+                </div>
+              )}
+
+              {!dateValid && (
+                <Alert tone="warning" title="Invalid date range">
+                  Date From must be on or before Date To.
+                </Alert>
+              )}
+            </CardBody>
+          </Card>
+        )}
+
+        {/* Mobile filter panel */}
+        {canView && (
+          <Drawer
+            isOpen={filtersOpen}
+            onClose={() => setFiltersOpen(false)}
+            title="Filters"
+            description="Refine the reconciliation comparison."
+            side="right"
+            size="md"
+            footer={
+              <>
+                <Button variant="secondary" size="sm" onClick={clearFilters}>
+                  Clear all
+                </Button>
+                <Button size="sm" onClick={() => setFiltersOpen(false)}>
+                  Done
+                </Button>
+              </>
+            }
+          >
+            <div className="space-y-4">
+              <Field label="Date From" htmlFor="recon-m-date-from">
+                <Input
+                  id="recon-m-date-from"
+                  type="date"
+                  value={dateFrom}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                  invalid={!dateValid}
+                />
+              </Field>
+              <Field label="Date To" htmlFor="recon-m-date-to">
+                <Input
+                  id="recon-m-date-to"
+                  type="date"
+                  value={dateTo}
+                  onChange={(e) => setDateTo(e.target.value)}
+                  invalid={!dateValid}
+                />
+              </Field>
+              <Field label="Gateway" htmlFor="recon-m-gateway">
+                <Select
+                  id="recon-m-gateway"
+                  value={gateway}
+                  onChange={(e) => setGateway(e.target.value as '' | 'PAYSTACK' | 'ALATPAY')}
+                >
+                  <option value="">All</option>
+                  <option value="PAYSTACK">Paystack</option>
+                  <option value="ALATPAY">ALATPay</option>
+                </Select>
+              </Field>
+              <Field label="Charge Source" htmlFor="recon-m-charge-source">
+                <Select
+                  id="recon-m-charge-source"
+                  value={chargeSource}
+                  onChange={(e) => setChargeSource(e.target.value as ChargeSource)}
+                >
+                  <option value="ALL">All</option>
+                  <option value="CATALOGUE">Catalogue</option>
+                  <option value="DIRECT_BILL">Direct Bill</option>
+                </Select>
+              </Field>
+              <Field label="Classification" htmlFor="recon-m-classification">
+                <Select
+                  id="recon-m-classification"
+                  value={classification}
+                  onChange={(e) => setClassification(e.target.value as '' | Classification)}
+                >
+                  <option value="">All</option>
+                  {CLASSIFICATION_OPTIONS.map((c) => (
+                    <option key={c} value={c}>{CLASSIFICATION_LABELS[c]}</option>
+                  ))}
+                </Select>
+              </Field>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Date To</label>
-              <input
-                type="date"
-                value={dateTo}
-                onChange={(e) => setDateTo(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-amber-500"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Gateway</label>
-              <select
-                value={gateway}
-                onChange={(e) => setGateway(e.target.value as '' | 'PAYSTACK' | 'ALATPAY')}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white"
-              >
-                <option value="">All</option>
-                <option value="PAYSTACK">Paystack</option>
-                <option value="ALATPAY">ALATPay</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Charge Source</label>
-              <select
-                value={chargeSource}
-                onChange={(e) => setChargeSource(e.target.value as ChargeSource)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white"
-              >
-                <option value="ALL">All</option>
-                <option value="CATALOGUE">Catalogue</option>
-                <option value="DIRECT_BILL">Direct Bill</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Classification</label>
-              <select
-                value={classification}
-                onChange={(e) => setClassification(e.target.value as '' | Classification)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white"
-              >
-                <option value="">All</option>
-                {CLASSIFICATION_OPTIONS.map((c) => (
-                  <option key={c} value={c}>{CLASSIFICATION_LABELS[c]}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Page Size</label>
-              <select
-                value={pageSize}
-                onChange={(e) => setPageSize(Number(e.target.value))}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white"
-              >
-                {PAGE_SIZES.map((s) => (
-                  <option key={s} value={s}>{s} per page</option>
-                ))}
-              </select>
-            </div>
-          </div>
-          {!dateValid && (
-            <div className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
-              <AlertTriangle className="inline w-4 h-4 mr-1 align-text-bottom" />
-              Date From must be on or before Date To.
-            </div>
-          )}
-        </div>
+          </Drawer>
+        )}
 
         {/* Permission / error states */}
         {!canView && (
-          <div className="bg-rose-50 border border-rose-200 rounded-lg p-6 text-center">
-            <XCircle className="w-8 h-8 text-rose-500 mx-auto mb-2" />
-            <p className="text-sm text-rose-800 font-medium">Access denied</p>
-            <p className="text-xs text-rose-600 mt-1">
-              You do not have the VIEW_RECONCILIATION permission.
-            </p>
-          </div>
+          <Card>
+            <ErrorState
+              title="Access denied"
+              description="You do not have the VIEW_RECONCILIATION permission."
+            />
+          </Card>
         )}
 
         {canView && error && (
-          <div className="bg-rose-50 border border-rose-200 rounded-lg p-6 flex items-start gap-3">
-            <XCircle className="w-5 h-5 text-rose-500 mt-0.5 flex-shrink-0" />
-            <div className="flex-1">
-              <p className="text-sm font-medium text-rose-800">Failed to load reconciliation data</p>
-              <p className="text-xs text-rose-600 mt-1">{error}</p>
-            </div>
-            <button
-              onClick={refresh}
-              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-rose-700 bg-white border border-rose-300 rounded-md hover:bg-rose-100"
-            >
-              <RefreshCw className="w-3.5 h-3.5" /> Retry
-            </button>
-          </div>
+          <Alert
+            tone="danger"
+            title="Failed to load reconciliation data"
+            action={
+              <Button
+                variant="secondary"
+                size="sm"
+                leadingIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                onClick={refresh}
+              >
+                Retry
+              </Button>
+            }
+          >
+            {error}
+          </Alert>
         )}
 
         {/* Provider availability warning */}
         {canView && summary && summary.incompleteCoverage && (
-          <div className="rounded-lg border border-amber-300 bg-amber-50 p-4">
-            <div className="flex items-start gap-3">
-              <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
-              <div className="flex-1">
-                <p className="text-sm font-semibold text-amber-800">
-                  Incomplete gateway coverage — reconciliation totals are not fully reconciled
-                </p>
-                <ul className="mt-1 text-xs text-amber-700 space-y-0.5">
-                  {summary.providerAvailability.paystack === 'UNAVAILABLE' && (
-                    <li>
-                      Paystack transaction listing is unavailable. Some Paystack payments
-                      could not be independently reconciled.
-                    </li>
-                  )}
-                  {summary.providerAvailability.paystack === 'PARTIALLY_AVAILABLE' && (
-                    <li>
-                      Paystack transaction listing is unavailable; individual transaction
-                      lookups are available. Gateway-only Paystack transactions cannot be
-                      discovered.
-                    </li>
-                  )}
-                  {summary.providerAvailability.alatpay === 'UNAVAILABLE' && (
-                    <li>
-                      ALATPay transaction listing is unavailable. Some ALATPay payments
-                      could not be independently reconciled.
-                    </li>
-                  )}
-                  {summary.providerAvailability.alatpay === 'PARTIALLY_AVAILABLE' && (
-                    <li>
-                      ALATPay transaction listing is unavailable; individual transaction
-                      lookups are available. Gateway-only ALATPay transactions cannot be
-                      discovered.
-                    </li>
-                  )}
-                </ul>
-              </div>
-            </div>
-          </div>
+          <Alert
+            tone="warning"
+            title="Incomplete gateway coverage — reconciliation totals are not fully reconciled"
+          >
+            <ul className="list-disc space-y-0.5 pl-4">
+              {summary.providerAvailability.paystack === 'UNAVAILABLE' && (
+                <li>
+                  Paystack transaction listing is unavailable. Some Paystack payments
+                  could not be independently reconciled.
+                </li>
+              )}
+              {summary.providerAvailability.paystack === 'PARTIALLY_AVAILABLE' && (
+                <li>
+                  Paystack transaction listing is unavailable; individual transaction
+                  lookups are available. Gateway-only Paystack transactions cannot be
+                  discovered.
+                </li>
+              )}
+              {summary.providerAvailability.alatpay === 'UNAVAILABLE' && (
+                <li>
+                  ALATPay transaction listing is unavailable. Some ALATPay payments
+                  could not be independently reconciled.
+                </li>
+              )}
+              {summary.providerAvailability.alatpay === 'PARTIALLY_AVAILABLE' && (
+                <li>
+                  ALATPay transaction listing is unavailable; individual transaction
+                  lookups are available. Gateway-only ALATPay transactions cannot be
+                  discovered.
+                </li>
+              )}
+            </ul>
+          </Alert>
         )}
 
-        {/* Summary cards */}
+        {/* Summary metrics — every backend reconciliation category, no invented metrics */}
         {canView && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
             {summaryCards.map((card) => (
-              <div key={card.label} className="bg-white rounded-lg border border-slate-200 shadow-sm p-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wide">
-                    {card.label}
-                  </span>
-                  <card.icon className={`w-4 h-4 ${card.cls}`} />
-                </div>
-                <div className="text-xl font-bold text-slate-900 mt-1">
-                  {loading ? '—' : card.value.toLocaleString()}
-                </div>
-              </div>
+              <Stat
+                key={card.label}
+                label={card.label}
+                value={loading ? '—' : card.value.toLocaleString()}
+                icon={<card.icon className="h-4 w-4" />}
+                tone={card.tone}
+              />
             ))}
           </div>
         )}
 
-        {/* Table */}
+        {/* Results */}
         {canView && (
-          <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-200 text-sm">
-                <thead className="bg-slate-50">
-                  <tr>
-                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Date</th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Gateway</th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Gateway Ref</th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Internal Ref</th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Student</th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Charge Source</th>
-                    <th className="px-3 py-3 text-right text-xs font-semibold text-slate-600 uppercase tracking-wider">Bells Amount</th>
-                    <th className="px-3 py-3 text-right text-xs font-semibold text-slate-600 uppercase tracking-wider">Provider Gross</th>
-                    <th className="px-3 py-3 text-right text-xs font-semibold text-slate-600 uppercase tracking-wider">Provider Fee</th>
-                    <th className="px-3 py-3 text-right text-xs font-semibold text-slate-600 uppercase tracking-wider">Provider Effective</th>
-                    <th className="px-3 py-3 text-right text-xs font-semibold text-slate-600 uppercase tracking-wider">Variance</th>
-                    <th className="px-3 py-3 text-left text-xs font-semibold text-slate-600 uppercase tracking-wider">Classification</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 bg-white">
-                  {loading && (
-                    <tr>
-                      <td colSpan={12} className="px-3 py-12 text-center text-slate-500">
-                        <Loader2 className="w-5 h-5 animate-spin inline mr-2 align-text-bottom" />
-                        Loading reconciliation records…
-                      </td>
-                    </tr>
-                  )}
-                  {!loading && emptyState && (
-                    <tr>
-                      <td colSpan={12} className="px-3 py-12 text-center text-slate-500">
-                        <FileText className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-                        No reconciliation records found for the selected period.
-                      </td>
-                    </tr>
-                  )}
-                  {!loading && !emptyState && items.map((it, idx) => {
+          <div className="space-y-4">
+            {loading && (
+              <TableWrap>
+                <TableSkeleton rows={8} cols={6} />
+              </TableWrap>
+            )}
+
+            {!loading && !error && emptyState && (
+              <TableWrap>
+                <EmptyState
+                  icon={<FileText className="h-6 w-6" aria-hidden="true" />}
+                  title="No reconciliation records"
+                  description="No reconciliation records found for the selected period."
+                />
+              </TableWrap>
+            )}
+
+            {!loading && !error && !emptyState && (
+              <>
+                {/* Mobile card list — mirrors the backend figures without a desktop-width table */}
+                <ul className="space-y-3 md:hidden">
+                  {items.map((it, idx) => {
                     const badge = classificationBadge(it.classification);
-                    // Variance and provider figures are calculated by the backend
-                    // (single authoritative source shared with the CSV export).
                     const variance = it.variance;
                     const varianceCls =
-                      variance == null ? 'text-slate-400' : variance === 0 ? 'text-slate-600' : variance < 0 ? 'text-rose-600' : 'text-emerald-600';
+                      variance == null ? 'text-ink-400' : variance === 0 ? 'text-ink-600' : variance < 0 ? 'text-danger' : 'text-success';
                     return (
-                      <tr key={`${it.gatewayReference ?? ''}-${it.paymentReference ?? ''}-${idx}`} className="hover:bg-slate-50">
-                        <td className="px-3 py-2.5 whitespace-nowrap text-slate-700">{fmtDate(it.date)}</td>
-                        <td className="px-3 py-2.5 whitespace-nowrap">
-                          <span className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full border ${
-                            it.gateway === 'PAYSTACK'
-                              ? 'bg-blue-50 text-blue-700 border-blue-200'
-                              : 'bg-amber-50 text-amber-700 border-amber-200'
-                          }`}>
-                            <CreditCard className="w-3 h-3" />
-                            {it.gateway}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2.5 whitespace-nowrap font-mono text-xs text-slate-600">
-                          {it.gatewayReference ?? '—'}
-                        </td>
-                        <td className="px-3 py-2.5 whitespace-nowrap font-mono text-xs text-slate-600">
-                          {it.paymentReference ?? '—'}
-                        </td>
-                        <td className="px-3 py-2.5 whitespace-nowrap text-slate-700">
-                          {it.studentName ?? (it.studentId != null ? `#${it.studentId}` : '—')}
-                        </td>
-                        <td className="px-3 py-2.5 whitespace-nowrap text-xs text-slate-600">
-                          {it.chargeSource === 'DIRECT_BILL' ? 'Direct Bill' : it.chargeSource === 'CATALOGUE' ? 'Catalogue' : '—'}
-                        </td>
-                        <td className="px-3 py-2.5 whitespace-nowrap text-right text-slate-700">{fmtNgn(it.bellsAmount)}</td>
-                        <td className="px-3 py-2.5 whitespace-nowrap text-right text-slate-700">{fmtNgn(it.providerGross)}</td>
-                        <td className="px-3 py-2.5 whitespace-nowrap text-right text-slate-700">
-                          {it.providerFee == null ? 'unavailable' : fmtNgn(it.providerFee)}
-                        </td>
-                        <td className="px-3 py-2.5 whitespace-nowrap text-right text-slate-700">{fmtNgn(it.providerEffective)}</td>
-                        <td className={`px-3 py-2.5 whitespace-nowrap text-right font-medium ${varianceCls}`}>
-                          {variance == null ? '—' : variance === 0 ? '0.00' : (variance > 0 ? '+' : '') + fmtNgn(variance)}
-                        </td>
-                        <td className="px-3 py-2.5 whitespace-nowrap">
-                          <span className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full border ${badge.cls}`}>
-                            <badge.icon className="w-3 h-3" />
-                            {CLASSIFICATION_LABELS[it.classification]}
-                          </span>
-                        </td>
-                      </tr>
+                      <li key={`${it.gatewayReference ?? ''}-${it.paymentReference ?? ''}-${idx}`}>
+                        <Card padded>
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="text-body-sm text-ink-500">{fmtDate(it.date)}</p>
+                              <p className="mt-0.5 truncate text-body font-medium text-ink-900">
+                                {it.studentName ?? (it.studentId != null ? `#${it.studentId}` : '—')}
+                              </p>
+                            </div>
+                            <Badge tone={it.gateway === 'PAYSTACK' ? 'brand' : 'gold'}>
+                              <CreditCard className="h-3 w-3" />
+                              {it.gateway}
+                            </Badge>
+                          </div>
+                          <dl className="mt-3 grid grid-cols-2 gap-y-2 text-body-sm">
+                            <dt className="text-ink-500">Bells Amount</dt>
+                            <dd className="text-right tabular-nums text-ink-900">{fmtNgn(it.bellsAmount)}</dd>
+                            <dt className="text-ink-500">Variance</dt>
+                            <dd className={cn('text-right font-medium tabular-nums', varianceCls)}>
+                              {variance == null ? '—' : variance === 0 ? '0.00' : (variance > 0 ? '+' : '') + fmtNgn(variance)}
+                            </dd>
+                          </dl>
+                          <div className="mt-3 flex items-center justify-between gap-2">
+                            <Badge tone={badge.tone}>
+                              <badge.icon className="h-3 w-3" />
+                              {CLASSIFICATION_LABELS[it.classification]}
+                            </Badge>
+                            <Button variant="secondary" size="sm" onClick={() => openDetails(it)}>
+                              View details
+                            </Button>
+                          </div>
+                        </Card>
+                      </li>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
+                </ul>
+
+                {/* Desktop table (md+); reduced columns, remaining fields in the details drawer */}
+                <div className="hidden md:block">
+                  <TableWrap>
+                    <Table>
+                      <THead>
+                        <TR>
+                          <TH>Date</TH>
+                          <TH>Gateway</TH>
+                          <TH className="hidden lg:table-cell">Gateway Ref</TH>
+                          <TH className="hidden lg:table-cell">Internal Ref</TH>
+                          <TH>Student</TH>
+                          <TH className="hidden xl:table-cell">Charge Source</TH>
+                          <TH className="text-right">Bells Amount</TH>
+                          <TH className="hidden text-right xl:table-cell">Provider Gross</TH>
+                          <TH className="hidden text-right xl:table-cell">Provider Fee</TH>
+                          <TH className="hidden text-right xl:table-cell">Provider Effective</TH>
+                          <TH className="text-right">Variance</TH>
+                          <TH>Classification</TH>
+                          <TH><span className="sr-only">Details</span></TH>
+                        </TR>
+                      </THead>
+                      <TBody>
+                        {items.map((it, idx) => {
+                          const badge = classificationBadge(it.classification);
+                          // Variance and provider figures are calculated by the backend
+                          // (single authoritative source shared with the CSV export).
+                          const variance = it.variance;
+                          const varianceCls =
+                            variance == null ? 'text-ink-400' : variance === 0 ? 'text-ink-600' : variance < 0 ? 'text-danger' : 'text-success';
+                          return (
+                            <TR key={`${it.gatewayReference ?? ''}-${it.paymentReference ?? ''}-${idx}`}>
+                              <TD className="whitespace-nowrap">{fmtDate(it.date)}</TD>
+                              <TD className="whitespace-nowrap">
+                                <Badge tone={it.gateway === 'PAYSTACK' ? 'brand' : 'gold'}>
+                                  <CreditCard className="h-3 w-3" />
+                                  {it.gateway}
+                                </Badge>
+                              </TD>
+                              <TD className="hidden whitespace-nowrap font-mono text-caption lg:table-cell">
+                                {it.gatewayReference ?? '—'}
+                              </TD>
+                              <TD className="hidden whitespace-nowrap font-mono text-caption lg:table-cell">
+                                {it.paymentReference ?? '—'}
+                              </TD>
+                              <TD className="whitespace-nowrap">
+                                {it.studentName ?? (it.studentId != null ? `#${it.studentId}` : '—')}
+                              </TD>
+                              <TD className="hidden whitespace-nowrap text-body-sm xl:table-cell">
+                                {it.chargeSource === 'DIRECT_BILL' ? 'Direct Bill' : it.chargeSource === 'CATALOGUE' ? 'Catalogue' : '—'}
+                              </TD>
+                              <TD className="whitespace-nowrap text-right tabular-nums">{fmtNgn(it.bellsAmount)}</TD>
+                              <TD className="hidden whitespace-nowrap text-right tabular-nums xl:table-cell">{fmtNgn(it.providerGross)}</TD>
+                              <TD className="hidden whitespace-nowrap text-right tabular-nums xl:table-cell">
+                                {it.providerFee == null ? 'unavailable' : fmtNgn(it.providerFee)}
+                              </TD>
+                              <TD className="hidden whitespace-nowrap text-right tabular-nums xl:table-cell">{fmtNgn(it.providerEffective)}</TD>
+                              <TD className={cn('whitespace-nowrap text-right font-medium tabular-nums', varianceCls)}>
+                                {variance == null ? '—' : variance === 0 ? '0.00' : (variance > 0 ? '+' : '') + fmtNgn(variance)}
+                              </TD>
+                              <TD className="whitespace-nowrap">
+                                <Badge tone={badge.tone}>
+                                  <badge.icon className="h-3 w-3" />
+                                  {CLASSIFICATION_LABELS[it.classification]}
+                                </Badge>
+                              </TD>
+                              <TD className="whitespace-nowrap text-right">
+                                <Button variant="secondary" size="sm" onClick={() => openDetails(it)}>
+                                  Details
+                                </Button>
+                              </TD>
+                            </TR>
+                          );
+                        })}
+                      </TBody>
+                    </Table>
+                  </TableWrap>
+                </div>
+              </>
+            )}
 
             {/* Pagination */}
-            {pagination && pagination.total > 0 && (
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 border-t border-slate-200 bg-slate-50">
-                <div className="text-xs text-slate-600">
+            {!loading && !error && pagination && pagination.total > 0 && (
+              <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
+                <p className="text-body-sm text-ink-500">
                   Showing page {pagination.page} of {pagination.totalPages} · {pagination.total} record{pagination.total !== 1 ? 's' : ''}
-                </div>
+                </p>
                 <div className="flex items-center gap-2">
-                  <button
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    leadingIcon={<ChevronLeft className="h-3.5 w-3.5" />}
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
                     disabled={pagination.page <= 1 || loading}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-100 disabled:opacity-40"
                   >
-                    <ChevronLeft className="w-3.5 h-3.5" /> Previous
-                  </button>
-                  <span className="text-xs text-slate-600 px-2">
+                    Previous
+                  </Button>
+                  <span className="px-2 text-body-sm text-ink-600">
                     {pagination.page} / {pagination.totalPages}
                   </span>
-                  <button
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    trailingIcon={<ChevronRight className="h-3.5 w-3.5" />}
                     onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
                     disabled={pagination.page >= pagination.totalPages || loading}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-100 disabled:opacity-40"
                   >
-                    Next <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
+                    Next
+                  </Button>
                 </div>
               </div>
             )}
           </div>
         )}
+
+        {/* Full record details — every field remains reachable, nothing hidden */}
+        <Drawer
+          isOpen={detailsOpen}
+          onClose={closeDetails}
+          title="Reconciliation record"
+          description={selected ? CLASSIFICATION_LABELS[selected.classification] : undefined}
+          side="right"
+          size="lg"
+        >
+          {selected && (
+            <dl className="divide-y divide-line-100 text-body-sm">
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Date</dt>
+                <dd className="text-right text-ink-900">{fmtDate(selected.date)}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Gateway</dt>
+                <dd className="text-right">
+                  <Badge tone={selected.gateway === 'PAYSTACK' ? 'brand' : 'gold'}>
+                    <CreditCard className="h-3 w-3" />
+                    {selected.gateway}
+                  </Badge>
+                </dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Gateway Reference</dt>
+                <dd className="text-right font-mono text-caption text-ink-900">{selected.gatewayReference ?? '—'}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Provider Reference</dt>
+                <dd className="text-right font-mono text-caption text-ink-900">{selected.providerReference ?? '—'}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Payment Reference</dt>
+                <dd className="text-right font-mono text-caption text-ink-900">{selected.paymentReference ?? '—'}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Student</dt>
+                <dd className="text-right text-ink-900">
+                  {selected.studentName ?? (selected.studentId != null ? `#${selected.studentId}` : '—')}
+                </dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Student ID</dt>
+                <dd className="text-right text-ink-900">{selected.studentId ?? '—'}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Charge Source</dt>
+                <dd className="text-right text-ink-900">
+                  {selected.chargeSource === 'DIRECT_BILL' ? 'Direct Bill' : selected.chargeSource === 'CATALOGUE' ? 'Catalogue' : '—'}
+                </dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Assignment ID</dt>
+                <dd className="text-right text-ink-900">{selected.assignmentId ?? '—'}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Expected Amount</dt>
+                <dd className="text-right tabular-nums text-ink-900">{fmtNgn(selected.expectedAmount)}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Actual Amount</dt>
+                <dd className="text-right tabular-nums text-ink-900">{fmtNgn(selected.actualAmount)}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Bells Amount</dt>
+                <dd className="text-right tabular-nums text-ink-900">{fmtNgn(selected.bellsAmount)}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Provider Gross</dt>
+                <dd className="text-right tabular-nums text-ink-900">{fmtNgn(selected.providerGross)}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Provider Fee</dt>
+                <dd className="text-right tabular-nums text-ink-900">
+                  {selected.providerFee == null ? 'unavailable' : fmtNgn(selected.providerFee)}
+                </dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Provider Effective</dt>
+                <dd className="text-right tabular-nums text-ink-900">{fmtNgn(selected.providerEffective)}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Variance</dt>
+                <dd className="text-right tabular-nums text-ink-900">
+                  {selected.variance == null ? '—' : selected.variance === 0 ? '0.00' : (selected.variance > 0 ? '+' : '') + fmtNgn(selected.variance)}
+                </dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Classification</dt>
+                <dd className="text-right">
+                  <Badge tone={classificationBadge(selected.classification).tone}>
+                    {CLASSIFICATION_LABELS[selected.classification]}
+                  </Badge>
+                </dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Verification Method</dt>
+                <dd className="text-right text-ink-900">{selected.verificationMethod ?? '—'}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-4 py-2.5">
+                <dt className="text-ink-500">Provider Available</dt>
+                <dd className="text-right text-ink-900">
+                  {selected.providerAvailable == null ? '—' : selected.providerAvailable ? 'Yes' : 'No'}
+                </dd>
+              </div>
+            </dl>
+          )}
+        </Drawer>
       </div>
     </PortalShell>
   );
