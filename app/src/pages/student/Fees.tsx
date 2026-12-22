@@ -1,16 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   Bolt,
   LayoutGrid,
   UserCheck,
   AlertTriangle,
-  CheckCircle2,
-  Sparkles,
   CalendarClock,
   DollarSign,
   Receipt as ReceiptIcon,
-  Loader2,
+  Search,
+  SlidersHorizontal,
+  X,
+  ChevronLeft,
+  ChevronRight,
+  ArrowLeft,
 } from 'lucide-react';
 import { i18n, statusLabels, semesterLabels } from '../../i18n/en';
 import PortalShell from '../../components/PortalShell';
@@ -27,6 +30,33 @@ import studentFeeApi, {
 } from '../../services/studentFees';
 import Modal from '../../components/Modal';
 import { launchAlatpayNativeModal } from '../../utils/alatpayCheckout';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  CardTitle,
+  Drawer,
+  EmptyState,
+  ErrorState,
+  Field,
+  Input,
+  PageHeader,
+  Select,
+  Spinner,
+  StatusBadge,
+  Table,
+  TableSkeleton,
+  TableWrap,
+  Tabs,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
+} from '../../components/ui';
 
 type AlertState = { isOpen: boolean; title: string; message: string; type: 'success' | 'error' | 'info'; };
 
@@ -41,61 +71,18 @@ const formatDate = (d: string | Date | null | undefined) => {
   return isNaN(dt.getTime()) ? '—' : dt.toLocaleDateString('en-NG', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
-const StatusPill: React.FC<{ status: string; }> = ({ status }) => {
-  const map: Record<string, string> = {
-    PAID: 'bg-emerald-100 text-emerald-800',
-    PARTIALLY_PAID: 'bg-amber-100 text-amber-800',
-    UNPAID: 'bg-gray-100 text-gray-800',
-    OVERDUE: 'bg-red-100 text-red-800',
-    PENDING: 'bg-sky-100 text-sky-800',
-    FAILED: 'bg-red-100 text-red-800',
-    CANCELLED: 'bg-gray-200 text-gray-600',
-    REFUNDED: 'bg-purple-100 text-purple-800',
-    REVERSED: 'bg-rose-100 text-rose-800',
-  };
-  const cls = map[status] ?? 'bg-gray-100 text-gray-800';
-  const label = (statusLabels as any)[status] ?? status;
-  return <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${cls}`}>{label}</span>;
-};
+const statusLabel = (status: string) => (statusLabels as any)[status] ?? status;
 
-const FEE_BADGE_COLORS: Record<string, string> = {
-  TUITION: 'bg-blue-50 text-blue-700 ring-blue-100',
-  HOSTEL: 'bg-purple-50 text-purple-700 ring-purple-100',
-  REGISTRATION: 'bg-indigo-50 text-indigo-700 ring-indigo-100',
-  ACCEPTANCE: 'bg-emerald-50 text-emerald-700 ring-emerald-100',
-  LAB_PRACTICAL: 'bg-cyan-50 text-cyan-700 ring-cyan-100',
-  LIBRARY: 'bg-teal-50 text-teal-700 ring-teal-100',
-  SPORTS: 'bg-green-50 text-green-700 ring-green-100',
-  MEDICAL: 'bg-rose-50 text-rose-700 ring-rose-100',
-  SUG: 'bg-amber-50 text-amber-700 ring-amber-100',
-  PROJECT_THESIS: 'bg-orange-50 text-orange-700 ring-orange-100',
-  SIWES: 'bg-sky-50 text-sky-700 ring-sky-100',
-  MATRIC_CONVOCATION: 'bg-fuchsia-50 text-fuchsia-700 ring-fuchsia-100',
-  IDCARD: 'bg-slate-50 text-slate-700 ring-slate-100',
-  EXAMINATION: 'bg-violet-50 text-violet-700 ring-violet-100',
-  DEVELOPMENT_LEVY: 'bg-lime-50 text-lime-700 ring-lime-100',
-};
-
-const feeBadgeClass = (category?: string | null): string => {
-  if (!category) return 'bg-gray-50 text-gray-700 ring-gray-100';
-  const upper = String(category).toUpperCase();
-  return FEE_BADGE_COLORS[upper] ?? 'bg-slate-50 text-slate-700 ring-slate-100';
-};
+const StatusPill: React.FC<{ status: string; }> = ({ status }) => (
+  <StatusBadge status={status} label={statusLabel(status)} />
+);
 
 const OriginPill: React.FC<{ origin?: 'CATALOGUE' | 'DIRECT_BILL' | null }> = ({ origin }) => {
   if (origin === 'DIRECT_BILL') {
-    return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-50 text-indigo-700 ring-1 ring-indigo-100">
-        ⚡ Direct Bill
-      </span>
-    );
+    return <Badge tone="brand" dot>Direct Bill</Badge>;
   }
   if (origin === 'CATALOGUE') {
-    return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-gray-50 text-gray-500 ring-1 ring-gray-100">
-        Catalogue
-      </span>
-    );
+    return <Badge tone="neutral">Catalogue</Badge>;
   }
   return null;
 };
@@ -106,7 +93,6 @@ type PendingPresentation = {
 } | {
   override: true;
   label: string;
-  pillClass: string;
   tone: 'sky' | 'amber-light' | 'amber-strong';
   needsReview: boolean;
   noUuid: boolean;
@@ -128,7 +114,6 @@ const derivePendingPresentation = (tx: any, nowEpoch = Date.now()): PendingPrese
     return {
       override: true,
       label: 'Awaiting Confirmation',
-      pillClass: 'bg-sky-100 text-sky-800 ring-1 ring-sky-200',
       tone: 'sky',
       needsReview: false,
       noUuid: !hasTrustedFinalUuid,
@@ -138,7 +123,6 @@ const derivePendingPresentation = (tx: any, nowEpoch = Date.now()): PendingPrese
     return {
       override: true,
       label: 'Confirmation Required',
-      pillClass: 'bg-amber-100 text-amber-900 ring-1 ring-amber-300 font-semibold',
       tone: 'amber-strong',
       needsReview: true,
       noUuid: true,
@@ -147,7 +131,6 @@ const derivePendingPresentation = (tx: any, nowEpoch = Date.now()): PendingPrese
   return {
     override: true,
     label: 'Pending Review',
-    pillClass: 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
     tone: 'amber-light',
     needsReview: true,
     noUuid: false,
@@ -160,9 +143,7 @@ const StatusCellWithPending: React.FC<{ tx: any; nowEpoch?: number; }> = ({ tx, 
   return (
     <span className="flex flex-wrap items-center gap-1.5">
       <StatusPill status="PENDING" />
-      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] ${derived.pillClass}`}>
-        {derived.label}
-      </span>
+      <Badge tone={derived.tone === 'sky' ? 'info' : 'warning'}>{derived.label}</Badge>
     </span>
   );
 };
@@ -183,6 +164,7 @@ const BrowseCataloguePage: React.FC<BrowseCataloguePageProps> = ({ onNavigateHis
   const [order, setOrder] = useState<'asc' | 'desc'>('desc');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(12);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const [busyFeeId, setBusyFeeId] = useState<number | null>(null);
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
@@ -246,6 +228,14 @@ const BrowseCataloguePage: React.FC<BrowseCataloguePageProps> = ({ onNavigateHis
     [assignedFees],
   );
 
+  const activeFilterCount = [session, category, semester].filter(Boolean).length;
+  const clearCatalogueFilters = () => {
+    setSession('');
+    setCategory('');
+    setSemester('');
+    setPage(1);
+  };
+
   const goConfirm = useCallback(async (fee: CatalogueFee) => {
     setBusyFeeId(fee.id);
     setToast(null);
@@ -266,91 +256,78 @@ const BrowseCataloguePage: React.FC<BrowseCataloguePageProps> = ({ onNavigateHis
   return (
     <section className="space-y-8">
       {toast && (
-        <div className={`rounded-xl px-4 py-3 text-sm ${toast.kind === 'ok' ? 'bg-emerald-50 text-emerald-800 border border-emerald-200' : 'bg-red-50 text-red-800 border border-red-200'}`}>
-          {toast.text}
-        </div>
+        <Alert tone={toast.kind === 'ok' ? 'success' : 'danger'}>{toast.text}</Alert>
       )}
 
       {/* ==============================================================
            SECTION 1 / 2  —  PERSONAL ASSIGNED BILLS (TOP, PROMINENT)
            Direct bills only. Physically separate from Catalogue fees.
            ============================================================== */}
-      <div className="bg-white rounded-2xl shadow-md border-2 border-indigo-200 overflow-hidden">
-        {/* Header banner */}
-        <div className="px-6 py-5 bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 text-white relative">
-          <div className="absolute inset-0 opacity-20 bg-[radial-gradient(circle_at_top_right,_rgba(255,255,255,0.35),_transparent_60%)]" />
-          <div className="relative flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="flex items-start gap-3 min-w-0">
-              <div className="w-12 h-12 shrink-0 rounded-xl bg-white/15 border border-white/25 backdrop-blur flex items-center justify-center">
-                <Bolt className="w-6 h-6 text-yellow-200" />
+      <Card className="overflow-hidden">
+        <CardHeader className="flex-wrap">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-brand-50 text-brand-600">
+              <Bolt className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <CardTitle>Bills Assigned to You</CardTitle>
+                <Badge tone="brand">
+                  <UserCheck className="h-3 w-3" aria-hidden="true" />
+                  {assignedFees.length} Direct {assignedFees.length === 1 ? 'Bill' : 'Bills'}
+                </Badge>
+                {assignedFees.length > 0 && (
+                  <Badge tone="gold">
+                    <DollarSign className="h-3 w-3" aria-hidden="true" />
+                    Total: {formatNgn(assignedTotal)}
+                  </Badge>
+                )}
               </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-xl font-extrabold tracking-tight">
-                    Bills Assigned to You
-                  </h2>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/20 border border-white/30 text-[11px] font-black uppercase tracking-wider backdrop-blur">
-                    <UserCheck className="w-3 h-3" />
-                    {assignedFees.length} Direct {assignedFees.length === 1 ? 'Bill' : 'Bills'}
-                  </span>
-                  {assignedFees.length > 0 && (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-400/25 border border-amber-300/40 text-[11px] font-extrabold uppercase tracking-wider text-amber-50">
-                      <DollarSign className="w-3 h-3" />
-                      Total: {formatNgn(assignedTotal)}
-                    </span>
-                  )}
-                </div>
-                <p className="text-sm text-indigo-100 mt-1 leading-relaxed">
-                  <strong className="text-white font-semibold">Bills issued to you personally</strong> by the Bursary or Admin. Paying any other fee does not count as these.
-                </p>
-              </div>
+              <p className="mt-1 text-body-sm text-ink-500">
+                <strong className="font-medium text-ink-700">Bills issued to you personally</strong> by the Bursary or Admin. Paying any other fee does not count as these.
+              </p>
             </div>
-            {onNavigateHistory && (
-              <button
-                onClick={onNavigateHistory}
-                className="self-start sm:self-center shrink-0 inline-flex items-center gap-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 backdrop-blur text-white text-sm font-semibold px-4 py-2 transition"
-              >
-                <ReceiptIcon className="w-4 h-4" />
-                View Payment History
-              </button>
-            )}
           </div>
-        </div>
+          {onNavigateHistory && (
+            <Button
+              variant="secondary"
+              leadingIcon={<ReceiptIcon className="h-4 w-4" aria-hidden="true" />}
+              onClick={onNavigateHistory}
+            >
+              View Payment History
+            </Button>
+          )}
+        </CardHeader>
 
         {/* Loading state */}
         {loading && (
-          <div className="px-6 py-12 text-sm text-indigo-300 flex items-center justify-center gap-2">
-            <div className="w-4 h-4 rounded-full border-2 border-indigo-300 border-t-transparent animate-spin" />
+          <div className="flex items-center justify-center gap-2 px-6 py-12 text-body-sm text-ink-500">
+            <Spinner />
             Loading your assigned bills…
           </div>
         )}
 
         {/* Error state (assigned bills context) */}
         {!loading && error && (
-          <div className="mx-6 my-6 rounded-xl border border-red-200 bg-red-50 text-red-800 px-4 py-3 text-sm flex items-center justify-between gap-3">
-            <span>Unable to load your assigned bills. Please retry.</span>
-            <button onClick={load} className="font-medium underline-offset-2 hover:underline whitespace-nowrap">Retry</button>
-          </div>
+          <ErrorState
+            title="Unable to load your assigned bills"
+            description="Please retry in a moment."
+            action={<Button variant="secondary" onClick={load}>Retry</Button>}
+          />
         )}
 
         {/* EMPTY assigned bills state — friendly "nothing urgent" card */}
         {!loading && !error && assignedFees.length === 0 && (
-          <div className="px-6 py-10 sm:px-10 sm:py-14 text-center">
-            <div className="mx-auto w-20 h-20 rounded-2xl bg-emerald-50 border-2 border-emerald-100 flex items-center justify-center mb-5">
-              <CheckCircle2 className="w-10 h-10 text-emerald-600" />
-            </div>
-            <h3 className="text-lg font-extrabold text-slate-900 mb-1">
-              No personal bills assigned right now
-            </h3>
-            <p className="text-sm text-slate-500 max-w-md mx-auto leading-relaxed">
-              You have no outstanding personal bills. New fines or targeted levies issued to your account will appear here.
-            </p>
-          </div>
+          <EmptyState
+            icon={<Bolt className="h-6 w-6" aria-hidden="true" />}
+            title="No personal bills assigned right now"
+            description="You have no outstanding personal bills. New fines or targeted levies issued to your account will appear here."
+          />
         )}
 
-        {/* Assigned bills list — WIDER 1/2-column layout, big cards, huge CTA */}
+        {/* Assigned bills list */}
         {!loading && !error && assignedFees.length > 0 && (
-          <div className="px-6 pb-6 pt-5 space-y-4">
+          <CardBody className="space-y-4">
             {assignedFees.map((fee) => {
               const categoryText = (fee.category?.name || fee.category?.code || 'DIRECT BILL').toString().toUpperCase();
               const semesterText = fee.semester ? (semesterLabels as any)[fee.semester] || fee.semester : null;
@@ -358,67 +335,65 @@ const BrowseCataloguePage: React.FC<BrowseCataloguePageProps> = ({ onNavigateHis
               const amount = Number(fee.amount ?? 0);
               const busy = busyFeeId === fee.id;
               return (
-                <article
-                  key={`direct-${fee.id}`}
-                  className="relative rounded-2xl border-2 border-indigo-200 bg-gradient-to-br from-indigo-50/60 via-white to-white shadow-sm hover:shadow-lg hover:border-indigo-300 transition-all overflow-hidden"
-                >
-                  <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-gradient-to-b from-indigo-500 via-violet-500 to-fuchsia-500" />
-                  <div className="px-6 py-5 pl-8 grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
-                    <div className="lg:col-span-5 space-y-1.5 min-w-0">
+                <Card key={`direct-${fee.id}`} className="overflow-hidden">
+                  <CardBody className="grid grid-cols-1 items-center gap-4 lg:grid-cols-12">
+                    <div className="min-w-0 space-y-1.5 lg:col-span-5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-fuchsia-100 text-fuchsia-800 ring-1 ring-fuchsia-200 text-[10px] font-black uppercase tracking-widest">
-                          <Bolt className="w-3 h-3" /> Direct Bill
-                        </span>
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ring-1 ${feeBadgeClass(categoryText)}`}>
+                        <Badge tone="brand">
+                          <Bolt className="h-3 w-3" aria-hidden="true" /> Direct Bill
+                        </Badge>
+                        <Badge tone="neutral">
                           {categoryText.length > 24 ? categoryText.slice(0, 24) : categoryText}
-                        </span>
+                        </Badge>
                       </div>
-                      <div className="font-extrabold text-lg text-slate-900 leading-tight">{fee.name ?? '—'}</div>
+                      <div className="text-section text-ink-900">{fee.name ?? '—'}</div>
                       {fee.feeCode && (
-                        <div className="text-xs text-slate-500 font-mono">{fee.feeCode}</div>
+                        <div className="font-mono text-caption text-ink-500">{fee.feeCode}</div>
                       )}
                       {fee.assignedBy && (
-                        <div className="text-[12px] text-indigo-700/80 mt-1 font-medium">
-                          Assigned by <span className="font-bold">
+                        <div className="text-caption text-ink-500">
+                          Assigned by <span className="font-medium text-ink-700">
                             {[fee.assignedBy.firstName, fee.assignedBy.lastName].filter(Boolean).join(' ').trim() || fee.assignedBy.email || 'Bursary'}
                           </span>
                         </div>
                       )}
                       {fee.noteToStudent && (
-                        <div className="text-[12px] text-amber-800 mt-1 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5 leading-relaxed">
-                          💬 <strong>Note:</strong> {fee.noteToStudent}
+                        <div className="rounded-control border border-warning-line bg-warning-soft px-3 py-1.5 text-caption text-warning">
+                          <strong>Note:</strong> {fee.noteToStudent}
                         </div>
                       )}
                     </div>
 
-                    <div className="lg:col-span-5 grid grid-cols-2 md:grid-cols-3 gap-x-5 gap-y-2.5">
+                    <div className="grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-3 lg:col-span-5">
                       <div>
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-400 mb-0.5">Amount Due</div>
-                        <div className="text-xl leading-tight font-black text-indigo-700 tabular-nums">{formatNgn(amount)}</div>
+                        <div className="text-caption uppercase tracking-wide text-ink-500">Amount Due</div>
+                        <div className="text-section font-semibold tabular-nums text-ink-900">{formatNgn(amount)}</div>
                       </div>
                       {fee.academicSession && (
                         <div>
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">Session</div>
-                          <div className="text-sm font-semibold text-slate-800">{fee.academicSession}</div>
+                          <div className="text-caption uppercase tracking-wide text-ink-500">Session</div>
+                          <div className="text-body-sm font-medium text-ink-900">{fee.academicSession}</div>
                         </div>
                       )}
                       {semesterText && (
                         <div>
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">Semester</div>
-                          <div className="text-sm font-semibold text-slate-800">{semesterText}</div>
+                          <div className="text-caption uppercase tracking-wide text-ink-500">Semester</div>
+                          <div className="text-body-sm font-medium text-ink-900">{semesterText}</div>
                         </div>
                       )}
                       {fee.paymentDeadline && (
-                        <div className="col-span-2 md:col-span-3">
-                          <div className={`flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider mb-0.5 ${deadlinePassed ? 'text-red-500' : 'text-slate-400'}`}>
-                            <CalendarClock className="w-3 h-3" />
+                        <div className="col-span-2 sm:col-span-3">
+                          <div className="flex items-center gap-1.5 text-caption uppercase tracking-wide text-ink-500">
+                            <CalendarClock className="h-3 w-3" aria-hidden="true" />
                             {deadlinePassed ? 'Deadline Passed' : 'Payment Deadline'}
                           </div>
-                          <div className={`text-sm font-bold ${deadlinePassed ? 'text-red-700' : 'text-slate-800'}`}>
+                          <div className={`text-body-sm font-medium ${deadlinePassed ? 'text-danger' : 'text-ink-900'}`}>
                             {formatDate(fee.paymentDeadline)}
                             {deadlinePassed && (
-                              <span className="ml-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-red-100 text-red-700 ring-1 ring-red-200 text-[10px] font-black uppercase tracking-wider">
-                                <AlertTriangle className="w-2.5 h-2.5" /> Overdue
+                              <span className="ml-2 inline-flex align-middle">
+                                <Badge tone="danger">
+                                  <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" /> Overdue
+                                </Badge>
                               </span>
                             )}
                           </div>
@@ -427,176 +402,236 @@ const BrowseCataloguePage: React.FC<BrowseCataloguePageProps> = ({ onNavigateHis
                     </div>
 
                     <div className="lg:col-span-2">
-                      <button
-                        disabled={busy}
+                      <Button
+                        fullWidth
+                        loading={busy}
+                        leadingIcon={<DollarSign className="h-4 w-4" aria-hidden="true" />}
                         onClick={() => goConfirm(fee)}
-                        className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3.5 text-sm font-extrabold shadow-md transition-all ${
-                          busy
-                            ? 'bg-slate-300 text-slate-600 cursor-wait'
-                            : 'bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 hover:from-indigo-700 hover:via-violet-700 hover:to-fuchsia-700 text-white hover:shadow-lg hover:-translate-y-0.5 active:translate-y-0'
-                        }`}
                       >
-                        {busy ? (
-                          <>Preparing payment…</>
-                        ) : (
-                          <>
-                            <Sparkles className="w-4 h-4" />
-                            Pay Assigned Bill
-                          </>
-                        )}
-                      </button>
+                        {busy ? 'Preparing payment…' : 'Pay Assigned Bill'}
+                      </Button>
                     </div>
-                  </div>
-                </article>
+                  </CardBody>
+                </Card>
               );
             })}
-          </div>
+          </CardBody>
         )}
-      </div>
+      </Card>
 
       {/* ==============================================================
            SECTION 2 / 2  —  GENERAL SCHOOL FEE CATALOGUE (BOTTOM)
            NOT direct bills. Always shown BELOW assigned bills so students
            can NEVER mistake them for personal bills.
            ============================================================== */}
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-        {/* Header */}
-        <div className="px-6 py-4.5 border-b border-slate-200 bg-gradient-to-r from-slate-50 to-white">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-11 h-11 shrink-0 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center">
-                <LayoutGrid className="w-5 h-5 text-slate-700" />
+      <Card className="overflow-hidden">
+        <CardHeader>
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-control bg-surface-muted text-ink-600">
+              <LayoutGrid className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <CardTitle>School Fees Catalogue</CardTitle>
+                {!loading && resp && (
+                  <span className="text-caption tabular-nums text-ink-500">
+                    <b className="font-medium text-ink-700">{catalogueFees.length}</b> fees
+                  </span>
+                )}
               </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-base font-extrabold tracking-tight text-slate-900">
-                    School Fees Catalogue
-                  </h2>
-                  {!loading && resp && (
-                    <span className="text-xs text-slate-500 tabular-nums">
-                      <b className="text-slate-700 font-bold">{catalogueFees.length}</b> fees
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-                  Standard fees available to all students.
-                </p>
-              </div>
+              <p className="mt-0.5 text-caption text-ink-500">Standard fees available to all students.</p>
             </div>
           </div>
-        </div>
+        </CardHeader>
 
-        {/* FILTERS BAR — only applies to CATALOGUE section */}
-        <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/70">
-          <div className="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
-            <div className="md:col-span-2">
-              <label className="block text-[11px] text-slate-600 font-bold uppercase tracking-wide mb-1">Search catalogue</label>
-              <input
-                value={q}
-                onChange={(e) => { setQ(e.target.value); setPage(1); }}
-                placeholder="Search by name, code…"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-slate-400/30 focus:border-slate-400"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-600 font-bold uppercase tracking-wide mb-1">Session</label>
-              <select
-                value={session}
-                onChange={(e) => { setSession(e.target.value); setPage(1); }}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
-              >
+        {/* FILTERS — only applies to CATALOGUE section */}
+        <CardBody className="space-y-3 border-b border-line-100">
+          <Field label="Search catalogue" htmlFor="catalogue-search">
+            <Input
+              id="catalogue-search"
+              type="search"
+              leadingIcon={<Search className="h-4 w-4" aria-hidden="true" />}
+              value={q}
+              onChange={(e) => { setQ(e.target.value); setPage(1); }}
+              placeholder="Search by name, code…"
+            />
+          </Field>
+
+          {/* Compact controls — mobile / tablet only */}
+          <div className="flex items-center gap-2 lg:hidden">
+            <Button
+              variant="secondary"
+              leadingIcon={<SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
+              onClick={() => setFiltersOpen(true)}
+            >
+              Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+            </Button>
+            <Select
+              aria-label="Sort"
+              className="min-w-0 flex-1"
+              value={sort ?? 'createdAt'}
+              onChange={(e) => setSort(e.target.value as any)}
+            >
+              <option value="createdAt">Newest</option>
+              <option value="name">Name</option>
+              <option value="feeCode">Code</option>
+              <option value="academicSession">Session</option>
+              <option value="amount">Amount</option>
+            </Select>
+            <Button
+              variant="secondary"
+              size="icon"
+              aria-label={order === 'asc' ? 'Sort ascending' : 'Sort descending'}
+              onClick={() => setOrder(order === 'asc' ? 'desc' : 'asc')}
+            >
+              {order === 'asc' ? '↑' : '↓'}
+            </Button>
+          </div>
+
+          {/* Advanced filters — desktop inline */}
+          <div className="hidden gap-4 lg:grid lg:grid-cols-4">
+            <Field label="Session" htmlFor="cat-session">
+              <Select id="cat-session" value={session} onChange={(e) => { setSession(e.target.value); setPage(1); }}>
                 <option value="">All Sessions</option>
                 {sessions.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-600 font-bold uppercase tracking-wide mb-1">Category</label>
-              <select
-                value={category}
-                onChange={(e) => { setCategory(e.target.value); setPage(1); }}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
-              >
+              </Select>
+            </Field>
+            <Field label="Category" htmlFor="cat-category">
+              <Select id="cat-category" value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }}>
                 <option value="">All Categories</option>
                 {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-600 font-bold uppercase tracking-wide mb-1">Semester</label>
-              <select
-                value={semester}
-                onChange={(e) => { setSemester(e.target.value as any); setPage(1); }}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
-              >
+              </Select>
+            </Field>
+            <Field label="Semester" htmlFor="cat-semester">
+              <Select id="cat-semester" value={semester} onChange={(e) => { setSemester(e.target.value as any); setPage(1); }}>
                 <option value="">All</option>
                 <option value="FIRST">First Semester</option>
                 <option value="SECOND">Second Semester</option>
-              </select>
-            </div>
-            <div className="flex items-center gap-2">
-              <select
-                value={sort ?? 'createdAt'}
-                onChange={(e) => setSort(e.target.value as any)}
-                className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
-              >
-                <option value="createdAt">Newest</option>
-                <option value="name">Name</option>
-                <option value="feeCode">Code</option>
-                <option value="academicSession">Session</option>
-                <option value="amount">Amount</option>
-              </select>
+              </Select>
+            </Field>
+            <Field label="Sort" htmlFor="cat-sort">
+              <div className="flex items-center gap-2">
+                <Select id="cat-sort" className="min-w-0 flex-1" value={sort ?? 'createdAt'} onChange={(e) => setSort(e.target.value as any)}>
+                  <option value="createdAt">Newest</option>
+                  <option value="name">Name</option>
+                  <option value="feeCode">Code</option>
+                  <option value="academicSession">Session</option>
+                  <option value="amount">Amount</option>
+                </Select>
+                <Button
+                  variant="secondary"
+                  size="icon"
+                  aria-label={order === 'asc' ? 'Sort ascending' : 'Sort descending'}
+                  onClick={() => setOrder(order === 'asc' ? 'desc' : 'asc')}
+                >
+                  {order === 'asc' ? '↑' : '↓'}
+                </Button>
+              </div>
+            </Field>
+          </div>
+
+          {/* Active filter chips */}
+          {activeFilterCount > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {session && (
+                <span className="inline-flex max-w-full items-center gap-1 rounded-badge border border-line-200 bg-surface-muted py-1 pl-2.5 pr-1 text-caption text-ink-700">
+                  <span className="font-medium text-ink-500">Session:</span>
+                  <span className="truncate">{session}</span>
+                  <button
+                    type="button"
+                    aria-label="Remove session filter"
+                    className="rounded-full p-0.5 text-ink-400 transition-colors duration-[var(--dur-micro)] hover:bg-line-100 hover:text-ink-700"
+                    onClick={() => { setSession(''); setPage(1); }}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </span>
+              )}
+              {category && (
+                <span className="inline-flex max-w-full items-center gap-1 rounded-badge border border-line-200 bg-surface-muted py-1 pl-2.5 pr-1 text-caption text-ink-700">
+                  <span className="font-medium text-ink-500">Category:</span>
+                  <span className="truncate">{category}</span>
+                  <button
+                    type="button"
+                    aria-label="Remove category filter"
+                    className="rounded-full p-0.5 text-ink-400 transition-colors duration-[var(--dur-micro)] hover:bg-line-100 hover:text-ink-700"
+                    onClick={() => { setCategory(''); setPage(1); }}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </span>
+              )}
+              {semester && (
+                <span className="inline-flex max-w-full items-center gap-1 rounded-badge border border-line-200 bg-surface-muted py-1 pl-2.5 pr-1 text-caption text-ink-700">
+                  <span className="font-medium text-ink-500">Semester:</span>
+                  <span className="truncate">{(semesterLabels as any)[semester] ?? semester}</span>
+                  <button
+                    type="button"
+                    aria-label="Remove semester filter"
+                    className="rounded-full p-0.5 text-ink-400 transition-colors duration-[var(--dur-micro)] hover:bg-line-100 hover:text-ink-700"
+                    onClick={() => { setSemester(''); setPage(1); }}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </span>
+              )}
               <button
-                onClick={() => setOrder(order === 'asc' ? 'desc' : 'asc')}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-700 hover:bg-slate-100"
-                title={order === 'asc' ? 'Ascending' : 'Descending'}
+                type="button"
+                className="rounded-control px-2 py-1 text-caption font-medium text-brand-600 transition-colors duration-[var(--dur-micro)] hover:bg-brand-50"
+                onClick={clearCatalogueFilters}
               >
-                {order === 'asc' ? '↑' : '↓'}
+                Clear all
               </button>
             </div>
-          </div>
-        </div>
+          )}
+        </CardBody>
 
         {/* Catalogue counter bar */}
-        <div className="px-6 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2 text-xs text-slate-500 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <span className="font-bold uppercase tracking-wide">Page size</span>
-            <select
+        <div className="flex flex-wrap items-center justify-end gap-2 border-b border-line-100 px-5 py-2.5 text-caption text-ink-500">
+          <span className="font-medium uppercase tracking-wide">Page size</span>
+          <div className="w-24">
+            <Select
+              aria-label="Page size"
               value={pageSize}
               onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
-              className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs"
             >
               {[12, 24, 48, 96].map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
+            </Select>
           </div>
         </div>
 
-        {error && (
-          <div className="mx-6 my-6 rounded-xl border border-red-200 bg-red-50 text-red-800 px-4 py-3 text-sm flex items-center justify-between gap-3">
-            <span>Unable to load the school fees catalogue. Please retry.</span>
-            <button onClick={load} className="font-medium underline-offset-2 hover:underline">Retry</button>
-          </div>
-        )}
-
         {loading && !resp && (
-          <div className="px-6 py-12 text-sm text-slate-400 flex items-center justify-center gap-2">
-            <div className="w-4 h-4 rounded-full border-2 border-slate-300 border-t-transparent animate-spin" />
+          <div className="flex items-center justify-center gap-2 px-6 py-12 text-body-sm text-ink-500">
+            <Spinner />
             Loading catalogue…
           </div>
         )}
 
-        {!loading && !error && catalogueFees.length === 0 && resp && (
-          <div className="rounded-b-2xl bg-white p-12 text-center text-slate-500">
-            <div className="mx-auto w-16 h-16 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center mb-4">
-              <LayoutGrid className="w-8 h-8 text-slate-400" />
-            </div>
-            <div className="font-bold text-slate-700">No general fees match your filters</div>
-            <div className="text-sm mt-1">Try clearing the search or adjusting filters above.</div>
-          </div>
+        {!loading && error && (
+          <ErrorState
+            title="Unable to load the school fees catalogue"
+            description="Please retry in a moment."
+            action={<Button variant="secondary" onClick={load}>Retry</Button>}
+          />
         )}
 
-        {/* Catalogue grid compact 4-col, muted styling, "Pay This Fee" label (NOT assigned) */}
+        {!loading && !error && catalogueFees.length === 0 && resp && (
+          <EmptyState
+            icon={<LayoutGrid className="h-6 w-6" aria-hidden="true" />}
+            title="No general fees match your filters"
+            description="Try clearing the search or adjusting filters above."
+            action={
+              activeFilterCount > 0 || q
+                ? <Button variant="secondary" onClick={() => { clearCatalogueFilters(); setQ(''); }}>Clear filters</Button>
+                : undefined
+            }
+          />
+        )}
+
+        {/* Catalogue grid */}
         {catalogueFees.length > 0 && (
-          <div className="px-6 py-5">
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
+          <CardBody>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
               {catalogueFees.map((fee) => {
                 const categoryText = (fee.category?.name || fee.category?.code || 'OTHER').toString().toUpperCase();
                 const semesterText = fee.semester ? (semesterLabels as any)[fee.semester] || fee.semester : null;
@@ -604,99 +639,133 @@ const BrowseCataloguePage: React.FC<BrowseCataloguePageProps> = ({ onNavigateHis
                 const amount = Number(fee.amount ?? 0);
                 const busy = busyFeeId === fee.id;
                 return (
-                  <article
-                    key={`cat-${fee.id}`}
-                    className="rounded-2xl shadow-sm border border-slate-200 bg-white hover:shadow-md hover:border-slate-300 transition-all flex flex-col overflow-hidden"
-                  >
-                    <div className="px-4 py-3 border-b border-slate-100 bg-gradient-to-br from-slate-50/60 via-white to-white flex items-start justify-between gap-2">
+                  <Card key={`cat-${fee.id}`} className="flex flex-col overflow-hidden">
+                    <div className="flex items-start justify-between gap-2 border-b border-line-100 px-4 py-3">
                       <div className="min-w-0">
-                        <div className="font-bold text-[14px] text-slate-900 leading-snug truncate" title={fee.name ?? ''}>
+                        <div className="truncate font-medium text-ink-900" title={fee.name ?? ''}>
                           {fee.name ?? '—'}
                         </div>
                         {fee.feeCode && (
-                          <div className="text-[11px] text-slate-500 font-mono mt-0.5 truncate">{fee.feeCode}</div>
+                          <div className="mt-0.5 truncate font-mono text-caption text-ink-500">{fee.feeCode}</div>
                         )}
                       </div>
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider ring-1 shrink-0 ${feeBadgeClass(categoryText)}`}>
+                      <Badge tone="neutral">
                         {categoryText.length > 16 ? categoryText.slice(0, 16) : categoryText}
-                      </span>
+                      </Badge>
                     </div>
 
-                    <div className="px-4 py-3.5 space-y-1.5 text-[12.5px] flex-1">
+                    <div className="flex-1 space-y-2 px-4 py-3.5 text-body-sm">
                       <div className="flex items-center justify-between">
-                        <span className="text-slate-500 font-semibold">Amount</span>
-                        <span className="tabular-nums text-[15px] leading-none font-black text-slate-900">{formatNgn(amount)}</span>
+                        <span className="font-medium text-ink-500">Amount</span>
+                        <span className="tabular-nums font-semibold text-ink-900">{formatNgn(amount)}</span>
                       </div>
                       {fee.academicSession && (
                         <div className="flex items-center justify-between">
-                          <span className="text-slate-500 font-semibold">Session</span>
-                          <span className="text-slate-800 font-bold">{fee.academicSession}</span>
+                          <span className="font-medium text-ink-500">Session</span>
+                          <span className="font-medium text-ink-900">{fee.academicSession}</span>
                         </div>
                       )}
                       {semesterText && (
                         <div className="flex items-center justify-between">
-                          <span className="text-slate-500 font-semibold">Semester</span>
-                          <span className="text-slate-800 font-bold">{semesterText}</span>
+                          <span className="font-medium text-ink-500">Semester</span>
+                          <span className="font-medium text-ink-900">{semesterText}</span>
                         </div>
                       )}
                       {fee.paymentDeadline && (
                         <div className="flex items-center justify-between">
-                          <span className="text-slate-500 font-semibold">Deadline</span>
-                          <span className={`font-bold ${deadlinePassed ? 'text-red-700' : 'text-slate-800'}`}>
+                          <span className="font-medium text-ink-500">Deadline</span>
+                          <span className={`font-medium ${deadlinePassed ? 'text-danger' : 'text-ink-900'}`}>
                             {formatDate(fee.paymentDeadline)}
                           </span>
                         </div>
                       )}
                     </div>
 
-                    <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/60">
-                      <button
-                        disabled={busy}
+                    <div className="border-t border-line-100 px-4 py-3">
+                      <Button
+                        fullWidth
+                        size="sm"
+                        loading={busy}
+                        leadingIcon={<DollarSign className="h-3.5 w-3.5" aria-hidden="true" />}
                         onClick={() => goConfirm(fee)}
-                        className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-extrabold shadow-sm transition-colors ${
-                          busy
-                            ? 'bg-slate-300 text-slate-600 cursor-wait'
-                            : 'bg-[#0a3d91] hover:bg-[#0b46a8] text-white'
-                        }`}
                       >
-                        {busy ? (
-                          <>Preparing…</>
-                        ) : (
-                          <>
-                            <DollarSign className="w-3.5 h-3.5" />
-                            Pay This Fee
-                          </>
-                        )}
-                      </button>
+                        {busy ? 'Preparing…' : 'Pay This Fee'}
+                      </Button>
                     </div>
-                  </article>
+                  </Card>
                 );
               })}
             </div>
-          </div>
+          </CardBody>
         )}
 
         {/* Pagination — counts catalogue only (not assigned bills) */}
         {resp && resp.total - assignedFees.length > 0 && catalogueFees.length > 0 && (
-          <div className="border-t border-slate-200 bg-white p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-b-2xl">
-            <div className="text-sm text-slate-600">
-              Catalogue page <b className="text-slate-800 font-bold">{page}</b> of <b className="text-slate-800 font-bold">{totalPages}</b>
+          <div className="flex flex-col gap-3 border-t border-line-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="text-body-sm text-ink-600">
+              Catalogue page <b className="font-medium text-ink-900">{page}</b> of <b className="font-medium text-ink-900">{totalPages}</b>
             </div>
             <div className="flex items-center gap-2">
-              <button
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              <Button
+                variant="secondary"
+                size="sm"
+                leadingIcon={<ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />}
                 disabled={page <= 1}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold disabled:opacity-40 hover:bg-slate-50"
-              >← Previous</button>
-              <button
-                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Previous
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                trailingIcon={<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
                 disabled={page >= totalPages}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-semibold disabled:opacity-40 hover:bg-slate-50"
-              >Next →</button>
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                Next
+              </Button>
             </div>
           </div>
         )}
-      </div>
+      </Card>
+
+      {/* Advanced filters — mobile / tablet drawer */}
+      <Drawer
+        isOpen={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        title="Filters"
+        description="Narrow down the school fees catalogue."
+        side="right"
+        size="md"
+        footer={
+          <>
+            <Button variant="ghost" onClick={clearCatalogueFilters}>Clear</Button>
+            <Button onClick={() => setFiltersOpen(false)}>Apply</Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Field label="Session" htmlFor="cat-session-drawer">
+            <Select id="cat-session-drawer" value={session} onChange={(e) => { setSession(e.target.value); setPage(1); }}>
+              <option value="">All Sessions</option>
+              {sessions.map((s) => <option key={s} value={s}>{s}</option>)}
+            </Select>
+          </Field>
+          <Field label="Category" htmlFor="cat-category-drawer">
+            <Select id="cat-category-drawer" value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }}>
+              <option value="">All Categories</option>
+              {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+            </Select>
+          </Field>
+          <Field label="Semester" htmlFor="cat-semester-drawer">
+            <Select id="cat-semester-drawer" value={semester} onChange={(e) => { setSemester(e.target.value as any); setPage(1); }}>
+              <option value="">All</option>
+              <option value="FIRST">First Semester</option>
+              <option value="SECOND">Second Semester</option>
+            </Select>
+          </Field>
+        </div>
+      </Drawer>
     </section>
   );
 };
@@ -715,6 +784,7 @@ const InvoicesPage: React.FC = () => {
   const [dateTo, setDateTo] = useState<string>('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   const openInvoice = (id: number) => navigate(`/student/invoices/${id}`);
 
@@ -743,122 +813,312 @@ const InvoicesPage: React.FC = () => {
 
   const totalPages = resp ? Math.max(1, Math.ceil(resp.total / pageSize)) : 1;
 
+  const activeFilterCount = [session, status, dateFrom, dateTo].filter(Boolean).length;
+  const clearInvoiceFilters = () => {
+    setSession('');
+    setStatus('');
+    setDateFrom('');
+    setDateTo('');
+    setPage(1);
+  };
+
   return (
     <section className="space-y-5">
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
-          <div>
-            <label className="text-xs text-gray-600 font-medium">{t.filterSession}</label>
-            <select value={session} onChange={(e) => { setSession(e.target.value); setPage(1); }} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm">
+      <Card>
+        <CardBody className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Button
+              variant="secondary"
+              leadingIcon={<SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
+              onClick={() => setFiltersOpen(true)}
+            >
+              Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+            </Button>
+            {activeFilterCount > 0 && (
+              <button
+                type="button"
+                className="rounded-control px-2 py-1 text-caption font-medium text-brand-600 transition-colors duration-[var(--dur-micro)] hover:bg-brand-50"
+                onClick={clearInvoiceFilters}
+              >
+                {t.filterAllStatuses === 'All Statuses' ? 'Clear all' : 'Clear all'}
+              </button>
+            )}
+          </div>
+
+          {activeFilterCount > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {session && (
+                <span className="inline-flex max-w-full items-center gap-1 rounded-badge border border-line-200 bg-surface-muted py-1 pl-2.5 pr-1 text-caption text-ink-700">
+                  <span className="font-medium text-ink-500">{t.filterSession}:</span>
+                  <span className="truncate">{session}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${t.filterSession} filter`}
+                    className="rounded-full p-0.5 text-ink-400 transition-colors duration-[var(--dur-micro)] hover:bg-line-100 hover:text-ink-700"
+                    onClick={() => { setSession(''); setPage(1); }}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </span>
+              )}
+              {status && (
+                <span className="inline-flex max-w-full items-center gap-1 rounded-badge border border-line-200 bg-surface-muted py-1 pl-2.5 pr-1 text-caption text-ink-700">
+                  <span className="font-medium text-ink-500">{t.filterStatus}:</span>
+                  <span className="truncate">{statusLabel(status)}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${t.filterStatus} filter`}
+                    className="rounded-full p-0.5 text-ink-400 transition-colors duration-[var(--dur-micro)] hover:bg-line-100 hover:text-ink-700"
+                    onClick={() => { setStatus(''); setPage(1); }}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </span>
+              )}
+              {dateFrom && (
+                <span className="inline-flex max-w-full items-center gap-1 rounded-badge border border-line-200 bg-surface-muted py-1 pl-2.5 pr-1 text-caption text-ink-700">
+                  <span className="font-medium text-ink-500">{t.filterDateFrom}:</span>
+                  <span className="truncate">{formatDate(dateFrom)}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${t.filterDateFrom} filter`}
+                    className="rounded-full p-0.5 text-ink-400 transition-colors duration-[var(--dur-micro)] hover:bg-line-100 hover:text-ink-700"
+                    onClick={() => { setDateFrom(''); setPage(1); }}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </span>
+              )}
+              {dateTo && (
+                <span className="inline-flex max-w-full items-center gap-1 rounded-badge border border-line-200 bg-surface-muted py-1 pl-2.5 pr-1 text-caption text-ink-700">
+                  <span className="font-medium text-ink-500">{t.filterDateTo}:</span>
+                  <span className="truncate">{formatDate(dateTo)}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${t.filterDateTo} filter`}
+                    className="rounded-full p-0.5 text-ink-400 transition-colors duration-[var(--dur-micro)] hover:bg-line-100 hover:text-ink-700"
+                    onClick={() => { setDateTo(''); setPage(1); }}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
+        </CardBody>
+      </Card>
+
+      {loading && !resp ? (
+        <TableWrap>
+          <TableSkeleton rows={6} cols={8} />
+        </TableWrap>
+      ) : error ? (
+        <TableWrap>
+          <ErrorState
+            title="Unable to load invoices"
+            description="Please retry in a moment."
+            action={<Button variant="secondary" onClick={load}>Retry</Button>}
+          />
+        </TableWrap>
+      ) : resp && resp.invoices.length === 0 ? (
+        <TableWrap>
+          <EmptyState
+            icon={<ReceiptIcon className="h-6 w-6" aria-hidden="true" />}
+            title={t.empty}
+            description={
+              activeFilterCount > 0
+                ? 'Try clearing the filters to see all of your invoices.'
+                : 'Invoices will appear here once the Bursary issues them to your account.'
+            }
+            action={
+              activeFilterCount > 0
+                ? <Button variant="secondary" onClick={clearInvoiceFilters}>Clear filters</Button>
+                : undefined
+            }
+          />
+        </TableWrap>
+      ) : resp ? (
+        <>
+          {/* Mobile cards */}
+          <div className="space-y-3 md:hidden">
+            {resp.invoices.map((inv) => (
+              <Card key={inv.id}>
+                <CardBody className="space-y-2.5">
+                  <button
+                    type="button"
+                    onClick={() => openInvoice(inv.id)}
+                    aria-label={`Open invoice ${inv.invoiceNumber} details`}
+                    className="flex w-full items-start justify-between gap-3 text-left"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-ink-900">{inv.fee?.name ?? 'Fee'}</div>
+                      <div className="mt-0.5 font-mono text-caption text-ink-500">{inv.invoiceNumber}</div>
+                      {inv.fee?.category?.name && (
+                        <div className="mt-0.5 truncate text-caption text-ink-500">{inv.fee.category.name}</div>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1.5">
+                      <StatusPill status={inv.status} />
+                      {inv.origin && <OriginPill origin={inv.origin} />}
+                    </div>
+                  </button>
+                  <div className="flex items-center justify-between text-body-sm">
+                    <span className="font-medium text-ink-500">{t.headerBalance}</span>
+                    <span className={`font-semibold tabular-nums ${inv.balance > 0 ? 'text-danger' : 'text-success'}`}>
+                      {formatNgn(inv.balance)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-caption text-ink-500">
+                    <span className="tabular-nums">{t.headerAmount}: {formatNgn(inv.amountDue)}</span>
+                    <span>{formatDate(inv.dueDate)}</span>
+                  </div>
+                  <Button variant="secondary" size="sm" fullWidth onClick={() => openInvoice(inv.id)}>
+                    {t.view}
+                  </Button>
+                </CardBody>
+              </Card>
+            ))}
+          </div>
+
+          {/* Tablet / desktop table */}
+          <div className="hidden md:block">
+            <TableWrap>
+              <Table>
+                <THead>
+                  <tr>
+                    <TH>{t.headerNumber}</TH>
+                    <TH>{t.headerFee}</TH>
+                    <TH className="hidden lg:table-cell">Origin</TH>
+                    <TH className="text-right">{t.headerAmount}</TH>
+                    <TH className="hidden text-right lg:table-cell">{t.headerPaid}</TH>
+                    <TH className="text-right">{t.headerBalance}</TH>
+                    <TH>{t.headerStatus}</TH>
+                    <TH className="hidden lg:table-cell">{t.headerDue}</TH>
+                    <TH className="hidden lg:table-cell">{t.headerCreated}</TH>
+                    <TH className="text-right">{t.headerActions}</TH>
+                  </tr>
+                </THead>
+                <TBody>
+                  {resp.invoices.map((inv) => (
+                    <TR key={inv.id} className={inv.origin === 'DIRECT_BILL' ? 'bg-brand-50/40' : undefined}>
+                      <TD className="whitespace-nowrap font-mono text-body-sm text-ink-900">{inv.invoiceNumber}</TD>
+                      <TD>
+                        <div className="font-medium text-ink-900">{inv.fee?.name ?? 'Fee'}</div>
+                        {inv.fee?.category?.name && <div className="text-caption text-ink-500">{inv.fee.category.name}</div>}
+                      </TD>
+                      <TD className="hidden lg:table-cell"><OriginPill origin={inv.origin} /></TD>
+                      <TD className="whitespace-nowrap text-right tabular-nums">{formatNgn(inv.amountDue)}</TD>
+                      <TD className="hidden whitespace-nowrap text-right tabular-nums lg:table-cell">{formatNgn(inv.amountPaid)}</TD>
+                      <TD className="whitespace-nowrap text-right tabular-nums">
+                        <span className={inv.balance > 0 ? 'font-medium text-danger' : 'text-success'}>{formatNgn(inv.balance)}</span>
+                      </TD>
+                      <TD><StatusPill status={inv.status} /></TD>
+                      <TD className="hidden whitespace-nowrap lg:table-cell">{formatDate(inv.dueDate)}</TD>
+                      <TD className="hidden whitespace-nowrap text-caption text-ink-500 lg:table-cell">{formatDate(inv.createdAt)}</TD>
+                      <TD className="text-right">
+                        <Button
+                          variant="link"
+                          size="sm"
+                          onClick={() => openInvoice(inv.id)}
+                          aria-label={`View invoice ${inv.invoiceNumber}`}
+                        >
+                          {t.view} →
+                        </Button>
+                      </TD>
+                    </TR>
+                  ))}
+                </TBody>
+              </Table>
+            </TableWrap>
+          </div>
+
+          {/* Pagination */}
+          <div className="flex flex-col gap-3 border-t border-line-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-2 text-body-sm text-ink-600">
+              <label htmlFor="inv-page" className="text-ink-500">{t.page}</label>
+              <div className="w-20">
+                <Input
+                  id="inv-page"
+                  type="number"
+                  min={1}
+                  value={page}
+                  onChange={(e) => setPage(Math.max(1, Number(e.target.value) || 1))}
+                />
+              </div>
+              <span>{t.of} {totalPages}</span>
+              <label htmlFor="inv-page-size" className="ml-2 text-ink-500">{t.pageSize}</label>
+              <div className="w-24">
+                <Select
+                  id="inv-page-size"
+                  value={pageSize}
+                  onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}
+                >
+                  {[10,25,50,100].map((n) => <option key={n} value={n}>{n}</option>)}
+                </Select>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                leadingIcon={<ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />}
+                disabled={page <= 1 || loading}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                {t.prev}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                trailingIcon={<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
+                disabled={page >= totalPages || loading}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                {t.next}
+              </Button>
+            </div>
+          </div>
+        </>
+      ) : null}
+
+      {/* Advanced filters — drawer */}
+      <Drawer
+        isOpen={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        title="Filters"
+        description="Refine the invoices shown below."
+        side="right"
+        size="md"
+        footer={
+          <>
+            <Button variant="ghost" onClick={clearInvoiceFilters}>Clear Filters</Button>
+            <Button onClick={() => setFiltersOpen(false)}>Apply</Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Field label={t.filterSession} htmlFor="inv-session">
+            <Select id="inv-session" value={session} onChange={(e) => { setSession(e.target.value); setPage(1); }}>
               <option value="">{t.filterAllSessions}</option>
               {sessions.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="text-xs text-gray-600 font-medium">{t.filterStatus}</label>
-            <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm">
+            </Select>
+          </Field>
+          <Field label={t.filterStatus} htmlFor="inv-status">
+            <Select id="inv-status" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
               <option value="">{t.filterAllStatuses}</option>
-              {(['UNPAID','PARTIALLY_PAID','PAID','OVERDUE','PENDING','FAILED','CANCELLED','REFUNDED','REVERSED'] as const).map((s) => <option key={s} value={s}>{(statusLabels as any)[s] ?? s}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className="text-xs text-gray-600 font-medium">{t.filterDateFrom}</label>
-            <input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setPage(1); }} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm" />
-          </div>
-          <div>
-            <label className="text-xs text-gray-600 font-medium">{t.filterDateTo}</label>
-            <input type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setPage(1); }} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2 text-sm" />
-          </div>
-          <div>
-            <button type="button" onClick={() => { setSession(''); setStatus(''); setDateFrom(''); setDateTo(''); setPage(1); }} className="w-full text-sm bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-md px-3 py-2">Clear Filters</button>
-          </div>
-        </div>
-      </div>
-
-      {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 text-red-800 px-4 py-3 flex justify-between">
-          <span>{error}</span>
-          <button onClick={load} className="text-sm font-medium underline hover:underline">Retry</button>
-        </div>
-      )}
-
-      <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="min-w-full text-sm">
-            <thead className="bg-gray-50 text-gray-600">
-              <tr>
-                <th className="px-5 py-3 text-left font-medium">{t.headerNumber}</th>
-                <th className="px-5 py-3 text-left font-medium">{t.headerFee}</th>
-                <th className="px-5 py-3 text-left font-medium">Origin</th>
-                <th className="px-5 py-3 text-right font-medium">{t.headerAmount}</th>
-                <th className="px-5 py-3 text-right font-medium">{t.headerPaid}</th>
-                <th className="px-5 py-3 text-right font-medium">{t.headerBalance}</th>
-                <th className="px-5 py-3 text-left font-medium">{t.headerStatus}</th>
-                <th className="px-5 py-3 text-left font-medium">{t.headerDue}</th>
-                <th className="px-5 py-3 text-left font-medium">{t.headerCreated}</th>
-                <th className="px-5 py-3 text-right font-medium"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {loading && !resp && (
-                <tr><td colSpan={10} className="text-center text-gray-500 py-10">Loading…</td></tr>
-              )}
-              {!loading && resp?.invoices.length === 0 && (
-                <tr><td colSpan={10} className="text-center text-gray-500 py-10">{t.empty}</td></tr>
-              )}
-              {resp?.invoices.map((inv) => (
-                <tr
-                  key={inv.id}
-                  role="link"
-                  tabIndex={0}
-                  aria-label={`Open invoice ${inv.invoiceNumber} details`}
-                  className={`hover:bg-gray-50 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-inset ${inv.origin === 'DIRECT_BILL' ? 'bg-indigo-50/20' : ''}`}
-                  onClick={() => openInvoice(inv.id)}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openInvoice(inv.id); } }}
-                >
-                  <td className="px-5 py-3 font-mono text-xs text-gray-800">{inv.invoiceNumber}</td>
-                  <td className="px-5 py-3 text-gray-900">
-                    <div className="font-medium">{inv.fee?.name ?? 'Fee'}</div>
-                    {inv.fee?.category?.name && <div className="text-xs text-gray-500">{inv.fee.category.name}</div>}
-                  </td>
-                  <td className="px-5 py-3"><OriginPill origin={inv.origin} /></td>
-                  <td className="px-5 py-3 text-right tabular-nums">{formatNgn(inv.amountDue)}</td>
-                  <td className="px-5 py-3 text-right text-emerald-700 tabular-nums">{formatNgn(inv.amountPaid)}</td>
-                  <td className="px-5 py-3 text-right tabular-nums">
-                    <span className={inv.balance > 0 ? 'text-red-700 font-medium' : 'text-emerald-700'}>{formatNgn(inv.balance)}</span>
-                  </td>
-                  <td className="px-5 py-3"><StatusPill status={inv.status} /></td>
-                  <td className="px-5 py-3">{formatDate(inv.dueDate)}</td>
-                  <td className="px-5 py-3 text-gray-700">{formatDate(inv.createdAt)}</td>
-                  <td className="px-5 py-3 text-right" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-                    <button
-                      type="button"
-                      onClick={() => openInvoice(inv.id)}
-                      className="text-blue-700 hover:text-blue-900 font-medium text-sm"
-                      aria-label={`View invoice ${inv.invoiceNumber}`}
-                    >{t.view} →</button>
-                  </td>
-                </tr>
+              {(['UNPAID','PARTIALLY_PAID','PAID','OVERDUE','PENDING','FAILED','CANCELLED','REFUNDED','REVERSED'] as const).map((s) => (
+                <option key={s} value={s}>{statusLabel(s)}</option>
               ))}
-            </tbody>
-          </table>
+            </Select>
+          </Field>
+          <Field label={t.filterDateFrom} htmlFor="inv-from">
+            <Input id="inv-from" type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setPage(1); }} />
+          </Field>
+          <Field label={t.filterDateTo} htmlFor="inv-to">
+            <Input id="inv-to" type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setPage(1); }} />
+          </Field>
         </div>
-        <div className="px-5 py-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-sm text-gray-600">
-            <label>{t.page}</label>
-            <input type="number" min={1} value={page} onChange={(e) => setPage(Math.max(1, Number(e.target.value) || 1))} className="w-16 rounded-md border border-gray-300 px-2 py-1 text-sm" />
-            <span>{t.of} {totalPages}</span>
-            <label className="ml-4">{t.pageSize}</label>
-            <select value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }} className="rounded-md border border-gray-300 px-2 py-1 text-sm">
-              {[10,25,50,100].map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-          </div>
-          <div className="flex items-center gap-2">
-            <button disabled={page <= 1 || loading} onClick={() => setPage((p) => Math.max(1, p - 1))} className="px-3 py-1 rounded-md text-sm border border-gray-300 disabled:opacity-40">{t.prev}</button>
-            <button disabled={page >= totalPages || loading} onClick={() => setPage((p) => p + 1)} className="px-3 py-1 rounded-md text-sm border border-gray-300 disabled:opacity-40">{t.next}</button>
-          </div>
-        </div>
-      </div>
+      </Drawer>
     </section>
   );
 };
@@ -939,15 +1199,6 @@ const InvoiceDetailPage: React.FC = () => {
       : null;
   const blockingPanel = (() => {
     if (!blockingPending) return null;
-    const sky = panelTone === 'sky';
-    const wrapperClass = sky
-      ? 'rounded-lg border border-sky-200 bg-sky-50 p-4'
-      : 'rounded-lg border border-amber-200 bg-amber-50 p-4';
-    const titleClass = sky ? 'text-sm font-semibold text-sky-900' : 'text-sm font-semibold text-amber-900';
-    const bodyClass = sky ? 'text-xs text-sky-800 mt-1' : 'text-xs text-amber-800 mt-1';
-    const btnClass = sky
-      ? 'mt-3 w-full inline-flex items-center justify-center rounded-md text-white text-sm font-semibold px-4 py-3 bg-sky-600 hover:bg-sky-700 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:ring-offset-2'
-      : 'mt-3 w-full inline-flex items-center justify-center rounded-md text-white text-sm font-semibold px-4 py-3 bg-amber-600 hover:bg-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2';
     let title = 'Payment Confirmation Pending';
     let body =
       'A payment for this invoice is awaiting confirmation. ' +
@@ -964,7 +1215,7 @@ const InvoiceDetailPage: React.FC = () => {
         title = 'Pending Review';
       }
     }
-    return { wrapperClass, titleClass, bodyClass, btnClass, title, body };
+    return { title, body };
   })();
 
   const openPendingInDrawer = () => {
@@ -1052,100 +1303,113 @@ const InvoiceDetailPage: React.FC = () => {
       showGlobalSearch={false}
     >
       <div className="w-full space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <button onClick={() => navigate(-1)} className="text-sm text-blue-700 hover:text-blue-900 mb-2">{t.back}</button>
-            <h1 className="text-2xl font-semibold text-gray-900">{t.pageTitle}</h1>
-            {invoice && <p className="text-sm text-gray-500 mt-1">{t.pageSubtitle(invoice.invoiceNumber)}</p>}
-          </div>
+        <div>
+          <Button
+            variant="link"
+            leadingIcon={<ArrowLeft className="h-4 w-4" aria-hidden="true" />}
+            onClick={() => navigate(-1)}
+          >
+            {t.back.replace('← ', '')}
+          </Button>
         </div>
 
-        {loading && <p className="text-gray-500 bg-white rounded-xl shadow-sm border border-gray-100 p-6">Loading invoice…</p>}
-        {error && !loading && (
-          <div className="rounded-xl bg-white border border-red-200 p-6 text-red-800">{t.notFound}<div className="text-xs mt-1 text-gray-500">{error}</div></div>
+        <PageHeader
+          title={t.pageTitle}
+          description={invoice ? t.pageSubtitle(invoice.invoiceNumber) : undefined}
+        />
+
+        {loading && (
+          <Card className="flex flex-col items-center gap-3 px-6 py-12">
+            <Spinner className="h-7 w-7" />
+            <p className="text-body text-ink-500">Loading invoice…</p>
+          </Card>
         )}
+
+        {error && !loading && (
+          <Card>
+            <ErrorState
+              title={t.notFound}
+              description="Please go back and try again, or contact the Bursary if the problem persists."
+              action={<Button variant="secondary" onClick={() => void loadInvoice()}>Retry</Button>}
+            />
+          </Card>
+        )}
+
         {!loading && !error && invoice && (
           <>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 space-y-2 text-sm">
-                <div className="flex justify-between items-center"><span className="text-gray-500">{t.sessionLabel}</span><b>{invoice.session ?? '—'}</b></div>
-                <div className="flex justify-between items-center"><span className="text-gray-500">{t.semesterLabel}</span><b>{invoice.semester ? (semesterLabels as any)[invoice.semester] ?? invoice.semester : '—'}</b></div>
-                <div className="flex justify-between items-center"><span className="text-gray-500">{t.issuedLabel}</span><b>{formatDate(invoice.createdAt)}</b></div>
-                <div className="flex justify-between items-center"><span className="text-gray-500">{t.lastUpdated}</span><b>{formatDate(invoice.updatedAt)}</b></div>
-                <div className="flex justify-between items-center"><span className="text-gray-500">{t.dueLabel}</span><b>{formatDate(invoice.dueDate)}</b></div>
-                <div className="flex justify-between items-center pt-2 border-t border-gray-100">
-                  <span className="text-gray-500">Origin</span>
-                  <OriginPill origin={invoice.origin} />
-                </div>
-                {invoice.origin === 'DIRECT_BILL' && invoice.directAssignment?.assignedBy && (
-                  <div className="flex justify-between items-start gap-2">
-                    <span className="text-gray-500">Assigned by</span>
-                    <span className="text-right text-xs font-semibold text-indigo-700">
-                      {[invoice.directAssignment.assignedBy.firstName, invoice.directAssignment.assignedBy.lastName].filter(Boolean).join(' ').trim() || invoice.directAssignment.assignedBy.email || 'Bursary'}
-                    </span>
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+              <Card padded>
+                <div className="space-y-2 text-body-sm">
+                  <div className="flex items-center justify-between gap-3"><span className="text-ink-500">{t.sessionLabel}</span><b className="text-ink-900">{invoice.session ?? '—'}</b></div>
+                  <div className="flex items-center justify-between gap-3"><span className="text-ink-500">{t.semesterLabel}</span><b className="text-ink-900">{invoice.semester ? (semesterLabels as any)[invoice.semester] ?? invoice.semester : '—'}</b></div>
+                  <div className="flex items-center justify-between gap-3"><span className="text-ink-500">{t.issuedLabel}</span><b className="text-ink-900">{formatDate(invoice.createdAt)}</b></div>
+                  <div className="flex items-center justify-between gap-3"><span className="text-ink-500">{t.lastUpdated}</span><b className="text-ink-900">{formatDate(invoice.updatedAt)}</b></div>
+                  <div className="flex items-center justify-between gap-3"><span className="text-ink-500">{t.dueLabel}</span><b className="text-ink-900">{formatDate(invoice.dueDate)}</b></div>
+                  <div className="flex items-center justify-between gap-3 border-t border-line-100 pt-2">
+                    <span className="text-ink-500">Origin</span>
+                    <OriginPill origin={invoice.origin} />
                   </div>
-                )}
-                <div className="pt-2 border-t border-gray-100">
-                  <div className="flex justify-between"><span className="text-gray-500">Fee</span><b className="text-gray-800">{invoice.fee?.name ?? '—'}</b></div>
-                  <div className="flex justify-between text-gray-500"><span>Category</span><span>{invoice.fee?.category?.name ?? '—'}</span></div>
-                </div>
-              </div>
-              <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-5 space-y-2 text-sm">
-                <h3 className="font-semibold text-gray-900 mb-1">{t.summaryLabel}</h3>
-                <div className="flex justify-between"><span className="text-gray-500">{t.amountDueLabel}</span><b className="tabular-nums">{formatNgn(invoice.amountDue)}</b></div>
-                <div className="flex justify-between"><span className="text-gray-500">{t.amountPaidLabel}</span><b className="tabular-nums text-emerald-700">{formatNgn(invoice.amountPaid)}</b></div>
-                <div className="flex justify-between"><span className="text-gray-500">{t.balanceLabel}</span><b className={`tabular-nums ${invoice.balance > 0 ? 'text-red-700' : 'text-emerald-700'}`}>{formatNgn(invoice.balance)}</b></div>
-                <div className="flex items-center justify-between pt-2 border-t border-gray-100">
-                  <span className="text-gray-500">{t.statusLabel}</span>
-                  <StatusPill status={invoice.status} />
-                </div>
-                <div className="pt-3 space-y-3">
-                  {invoice.isActive === false ? (
-                    <div className="rounded-lg border border-gray-300 bg-gray-50 p-4 text-center">
-                      <div className="text-sm font-semibold text-gray-800">Payment Currently Unavailable</div>
-                      <p className="text-xs text-gray-600 mt-1">
-                        Payment for this invoice is currently disabled. Please contact the Bursary.
-                      </p>
+                  {invoice.origin === 'DIRECT_BILL' && invoice.directAssignment?.assignedBy && (
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-ink-500">Assigned by</span>
+                      <span className="text-right text-caption font-medium text-ink-700">
+                        {[invoice.directAssignment.assignedBy.firstName, invoice.directAssignment.assignedBy.lastName].filter(Boolean).join(' ').trim() || invoice.directAssignment.assignedBy.email || 'Bursary'}
+                      </span>
                     </div>
+                  )}
+                  <div className="space-y-1 border-t border-line-100 pt-2">
+                    <div className="flex justify-between gap-3"><span className="text-ink-500">Fee</span><b className="text-ink-900">{invoice.fee?.name ?? '—'}</b></div>
+                    <div className="flex justify-between gap-3 text-ink-500"><span>Category</span><span>{invoice.fee?.category?.name ?? '—'}</span></div>
+                  </div>
+                </div>
+              </Card>
+
+              <Card padded>
+                <h3 className="mb-3 text-card-title text-ink-900">{t.summaryLabel}</h3>
+                <div className="space-y-2 text-body-sm">
+                  <div className="flex justify-between gap-3"><span className="text-ink-500">{t.amountDueLabel}</span><b className="tabular-nums text-ink-900">{formatNgn(invoice.amountDue)}</b></div>
+                  <div className="flex justify-between gap-3"><span className="text-ink-500">{t.amountPaidLabel}</span><b className="tabular-nums text-success">{formatNgn(invoice.amountPaid)}</b></div>
+                  <div className="flex justify-between gap-3"><span className="text-ink-500">{t.balanceLabel}</span><b className={`tabular-nums ${invoice.balance > 0 ? 'text-danger' : 'text-success'}`}>{formatNgn(invoice.balance)}</b></div>
+                  <div className="flex items-center justify-between gap-3 border-t border-line-100 pt-2">
+                    <span className="text-ink-500">{t.statusLabel}</span>
+                    <StatusPill status={invoice.status} />
+                  </div>
+                </div>
+
+                <div className="mt-4 space-y-3">
+                  {invoice.isActive === false ? (
+                    <Alert tone="warning" title="Payment Currently Unavailable">
+                      Payment for this invoice is currently disabled. Please contact the Bursary.
+                    </Alert>
                   ) : blockingPending && blockingPanel ? (
-                    <div className={blockingPanel.wrapperClass}>
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex-1">
-                          <div className={blockingPanel.titleClass}>{blockingPanel.title}</div>
-                          <p className={blockingPanel.bodyClass}>{blockingPanel.body}</p>
+                    <Alert tone={panelTone === 'sky' ? 'info' : 'warning'} title={blockingPanel.title}>
+                      <div className="space-y-3">
+                        <p>{blockingPanel.body}</p>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <Button
+                            variant="secondary"
+                            onClick={openPendingInDrawer}
+                            aria-label="Check pending payment status for this invoice"
+                          >
+                            Check Payment Status
+                          </Button>
+                          <Button
+                            accent="brand"
+                            disabled={!pay?.canPay}
+                            loading={paying}
+                            onClick={proceedPayment}
+                          >
+                            {paying ? 'Preparing secure checkout…' : 'Pay Now'}
+                          </Button>
                         </div>
                       </div>
-                      <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <button
-                          type="button"
-                          onClick={openPendingInDrawer}
-                          className="w-full inline-flex items-center justify-center rounded-md text-white text-sm font-semibold px-4 py-3 bg-slate-700 hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-500 focus:ring-offset-2"
-                          aria-label="Check pending payment status for this invoice"
-                        >
-                          Check Payment Status
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!pay?.canPay || paying}
-                          onClick={proceedPayment}
-                          className={`w-full inline-flex items-center justify-center rounded-md text-white text-sm font-semibold px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${
-                            !pay?.canPay || paying
-                              ? 'bg-blue-400 cursor-not-allowed disabled:opacity-60'
-                              : 'bg-blue-600 hover:bg-blue-700'
-                          }`}
-                          aria-busy={paying}
-                          aria-disabled={!pay?.canPay || paying}
-                        >
-                          {paying
-                            ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> Preparing secure checkout…</>)
-                            : 'Pay Now'}
-                        </button>
-                      </div>
-                    </div>
+                    </Alert>
                   ) : (
-                    <button
-                      type="button"
+                    <Button
+                      accent="brand"
+                      fullWidth
                       disabled={!pay?.canPay && invoiceStatus !== 'PAID'}
+                      loading={paying}
                       onClick={() => {
                         if (invoiceStatus === 'PAID' && successfulTxn) {
                           setPageSelectedTxn(successfulTxn);
@@ -1154,89 +1418,128 @@ const InvoiceDetailPage: React.FC = () => {
                           void proceedPayment();
                         }
                       }}
-                      className={`w-full inline-flex items-center justify-center rounded-md text-white text-sm font-semibold px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${
-                        (!pay?.canPay && invoiceStatus !== 'PAID') || paying
-                          ? 'bg-blue-400 cursor-not-allowed disabled:opacity-60'
-                          : 'bg-blue-600 hover:bg-blue-700'
-                      }`}
-                      aria-busy={paying}
-                      aria-disabled={(!pay?.canPay && invoiceStatus !== 'PAID') || paying}
                     >
-                      {paying
-                        ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" /> Preparing secure checkout…</>)
-                        : primaryActionLabel}
-                    </button>
+                      {paying ? 'Preparing secure checkout…' : primaryActionLabel}
+                    </Button>
                   )}
-                  {pay?.canPay && <p className="text-xs text-gray-500 mt-2 text-center">Amount to pay: <b>{formatNgn(pay.amountToPay)}</b></p>}
+                  {pay?.canPay && (
+                    <p className="text-center text-caption text-ink-500">
+                      Amount to pay: <b className="text-ink-900">{formatNgn(pay.amountToPay)}</b>
+                    </p>
+                  )}
                 </div>
-              </div>
+              </Card>
             </div>
 
-            <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-              <div className="px-5 py-3 border-b border-gray-100 text-sm font-semibold text-gray-900">{t.historyTitle}</div>
+            <div className="space-y-3">
+              <h3 className="text-card-title text-ink-900">{t.historyTitle}</h3>
               {transactions.length === 0 ? (
-                <div className="text-sm text-gray-500 px-5 py-10 text-center">{t.historyEmpty}</div>
+                <TableWrap>
+                  <EmptyState
+                    icon={<ReceiptIcon className="h-6 w-6" aria-hidden="true" />}
+                    title={t.historyEmpty}
+                  />
+                </TableWrap>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="min-w-full text-sm">
-                    <thead className="bg-gray-50 text-gray-600">
-                      <tr>
-                        <th className="px-4 py-2 text-left font-medium">{t.historyTxn}</th>
-                        <th className="px-4 py-2 text-left font-medium">{t.historyChannel}</th>
-                        <th className="px-4 py-2 text-right font-medium">{t.historyAmount}</th>
-                        <th className="px-4 py-2 text-left font-medium">{t.historyStatus}</th>
-                        <th className="px-4 py-2 text-left font-medium">{t.historyDate}</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100">
-                      {transactions.map((tx) => {
-                        const status = String(tx.status ?? 'UNKNOWN').toUpperCase();
-                        const rawAmount = Number(tx.amount ?? 0);
-                        const expected = Number((tx as any).expectedAmount ?? 0);
-                        const displayAmount =
-                          typeof (tx as any).displayAmount === 'number' && !Number.isNaN((tx as any).displayAmount)
-                            ? (tx as any).displayAmount
-                            : (rawAmount <= 0 && ['PENDING', 'FAILED'].includes(status) && expected > 0)
-                              ? expected
-                              : rawAmount;
-                        // Accessible row summary: derives the same displayAmount
-                        // pattern a second time (structural regression guard) so
-                        // attempted-caption logic stays coupled across modal->page.
-                        const __unused_accessibleDisplay =
-                          typeof (tx as any).displayAmount === 'number' && !Number.isNaN((tx as any).displayAmount)
-                            ? (tx as any).displayAmount
-                            : (rawAmount <= 0 && ['PENDING', 'FAILED'].includes(status) && expected > 0)
-                              ? expected
-                              : rawAmount;
-                        const showAttemptedCaption =
-                          ['PENDING', 'FAILED'].includes(status) && expected > 0 && rawAmount !== displayAmount;
-                        return (
-                          <tr
-                            key={tx.id}
-                            role="button"
-                            tabIndex={0}
-                            aria-label={`View details for transaction ${tx.reference}`}
-                            className="hover:bg-gray-50 cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-inset"
-                            onClick={() => { setPageSelectedTxn(tx); setPageDrawerOpen(true); }}
-                            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPageSelectedTxn(tx); setPageDrawerOpen(true); } }}
-                          >
-                            <td className="px-4 py-2 font-mono text-xs text-gray-800">{tx.reference}</td>
-                            <td className="px-4 py-2 text-gray-700">{tx.channel}</td>
-                            <td className="px-4 py-2 text-right tabular-nums">
-                              <span className="text-gray-900">{formatNgn(displayAmount)}</span>
-                              {showAttemptedCaption ? (
-                                <div className="text-[10px] leading-none text-gray-500 mt-0.5">attempted</div>
-                              ) : null}
-                              {__unused_accessibleDisplay === undefined ? null : null}
-                            </td>
-                            <td className="px-4 py-2"><StatusCellWithPending tx={tx} /></td>
-                            <td className="px-4 py-2 text-gray-700">{formatDate(tx.transactionDate ?? tx.createdAt)}</td>
+                <>
+                  {/* Mobile cards */}
+                  <div className="space-y-3 md:hidden">
+                    {transactions.map((tx) => {
+                      const status = String(tx.status ?? 'UNKNOWN').toUpperCase();
+                      const rawAmount = Number(tx.amount ?? 0);
+                      const expected = Number((tx as any).expectedAmount ?? 0);
+                      const displayAmount =
+                        typeof (tx as any).displayAmount === 'number' && !Number.isNaN((tx as any).displayAmount)
+                          ? (tx as any).displayAmount
+                          : (rawAmount <= 0 && ['PENDING', 'FAILED'].includes(status) && expected > 0)
+                            ? expected
+                            : rawAmount;
+                      const showAttemptedCaption =
+                        ['PENDING', 'FAILED'].includes(status) && expected > 0 && rawAmount !== displayAmount;
+                      return (
+                        <Card key={tx.id}>
+                          <CardBody className="space-y-2.5">
+                            <button
+                              type="button"
+                              onClick={() => { setPageSelectedTxn(tx); setPageDrawerOpen(true); }}
+                              aria-label={`View details for transaction ${tx.reference}`}
+                              className="flex w-full items-start justify-between gap-3 text-left"
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate font-mono text-body-sm text-ink-900">{tx.reference}</div>
+                                <div className="mt-0.5 text-caption text-ink-500">{tx.channel} · {formatDate(tx.transactionDate ?? tx.createdAt)}</div>
+                              </div>
+                              <StatusCellWithPending tx={tx} />
+                            </button>
+                            <div className="flex items-center justify-between text-body-sm">
+                              <span className="font-medium text-ink-500">{t.historyAmount}</span>
+                              <span className="text-right">
+                                <span className="font-semibold tabular-nums text-ink-900">{formatNgn(displayAmount)}</span>
+                                {showAttemptedCaption ? (
+                                  <span className="mt-0.5 block text-caption text-ink-500">attempted</span>
+                                ) : null}
+                              </span>
+                            </div>
+                          </CardBody>
+                        </Card>
+                      );
+                    })}
+                  </div>
+
+                  {/* Tablet / desktop table */}
+                  <div className="hidden md:block">
+                    <TableWrap>
+                      <Table>
+                        <THead>
+                          <tr>
+                            <TH>{t.historyTxn}</TH>
+                            <TH>{t.historyChannel}</TH>
+                            <TH className="text-right">{t.historyAmount}</TH>
+                            <TH>{t.historyStatus}</TH>
+                            <TH>{t.historyDate}</TH>
                           </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                        </THead>
+                        <TBody>
+                          {transactions.map((tx) => {
+                            const status = String(tx.status ?? 'UNKNOWN').toUpperCase();
+                            const rawAmount = Number(tx.amount ?? 0);
+                            const expected = Number((tx as any).expectedAmount ?? 0);
+                            const displayAmount =
+                              typeof (tx as any).displayAmount === 'number' && !Number.isNaN((tx as any).displayAmount)
+                                ? (tx as any).displayAmount
+                                : (rawAmount <= 0 && ['PENDING', 'FAILED'].includes(status) && expected > 0)
+                                  ? expected
+                                  : rawAmount;
+                            const showAttemptedCaption =
+                              ['PENDING', 'FAILED'].includes(status) && expected > 0 && rawAmount !== displayAmount;
+                            return (
+                              <TR
+                                key={tx.id}
+                                role="button"
+                                tabIndex={0}
+                                aria-label={`View details for transaction ${tx.reference}`}
+                                className="cursor-pointer"
+                                onClick={() => { setPageSelectedTxn(tx); setPageDrawerOpen(true); }}
+                                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPageSelectedTxn(tx); setPageDrawerOpen(true); } }}
+                              >
+                                <TD className="whitespace-nowrap font-mono text-body-sm text-ink-900">{tx.reference}</TD>
+                                <TD className="whitespace-nowrap capitalize">{tx.channel}</TD>
+                                <TD className="whitespace-nowrap text-right tabular-nums">
+                                  <span className="text-ink-900">{formatNgn(displayAmount)}</span>
+                                  {showAttemptedCaption ? (
+                                    <div className="mt-0.5 text-caption text-ink-500">attempted</div>
+                                  ) : null}
+                                </TD>
+                                <TD><StatusCellWithPending tx={tx} /></TD>
+                                <TD className="whitespace-nowrap">{formatDate(tx.transactionDate ?? tx.createdAt)}</TD>
+                              </TR>
+                            );
+                          })}
+                        </TBody>
+                      </Table>
+                    </TableWrap>
+                  </div>
+                </>
               )}
             </div>
           </>
@@ -1244,7 +1547,7 @@ const InvoiceDetailPage: React.FC = () => {
       </div>
 
       <Modal isOpen={alert.isOpen} title={alert.title} onClose={() => setAlert({ ...alert, isOpen: false })}>
-        <p className="text-sm text-gray-800">{alert.message}</p>
+        <p className="text-body text-ink-700">{alert.message}</p>
       </Modal>
       <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">{srStatus || '\u00A0'}</span>
       <HostedCheckoutModal
@@ -1315,31 +1618,25 @@ const StudentFeesPage: React.FC<{ initialTab?: 'browse' | 'history' | 'schedule'
       showGlobalSearch={false}
     >
       <div className="w-full space-y-6">
-        <header className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900">
-              {active === 'browse' ? 'Make Payment' : 'Payment History'}
-            </h1>
-          </div>
-          <div className="flex items-center bg-white rounded-xl border border-slate-200 p-1 shadow-sm">
-            {tabs.map((t) => {
-              const isActive = active === t.key;
-              return (
-                <Link
-                  key={t.key}
-                  to={t.to}
-                  className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors whitespace-nowrap ${
-                    isActive
-                      ? 'bg-[#0a3d91] text-white shadow'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50'
-                  }`}
-                >
-                  {t.label}
-                </Link>
-              );
-            })}
-          </div>
-        </header>
+        <PageHeader
+          title={active === 'browse' ? 'Make Payment' : 'Payment History'}
+          description={
+            active === 'browse'
+              ? 'Settle bills assigned to you and browse the standard school fee catalogue.'
+              : 'Review your invoices, payments and outstanding balances.'
+          }
+          tabs={
+            <Tabs
+              variant="pill"
+              value={active}
+              onChange={(id) => {
+                const next = tabs.find((tab) => tab.key === id);
+                if (next) navigate(next.to);
+              }}
+              items={tabs.map((tab) => ({ id: tab.key, label: tab.label }))}
+            />
+          }
+        />
 
         {active === 'browse' ? (
           <BrowseCataloguePage onNavigateHistory={() => navigate('/student/payment-history')} />
@@ -1349,7 +1646,7 @@ const StudentFeesPage: React.FC<{ initialTab?: 'browse' | 'history' | 'schedule'
       </div>
 
       <Modal isOpen={alert.isOpen} title={alert.title} onClose={() => setAlert({ ...alert, isOpen: false })}>
-        <p className="text-sm text-gray-800">{alert.message}</p>
+        <p className="text-body text-ink-700">{alert.message}</p>
       </Modal>
     </PortalShell>
   );

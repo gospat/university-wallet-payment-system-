@@ -6,7 +6,8 @@ import { useAuth } from '../../context/AuthContext';
 import { i18n } from '../../i18n/en';
 import { studentFeeApi } from '../../services/studentFees';
 import { launchAlatpayNativeModal } from '../../utils/alatpayCheckout';
-import { ArrowRight, Loader2, CreditCard, AlertTriangle, ArrowLeft, Receipt, Calculator } from 'lucide-react';
+import { ArrowRight, CreditCard, AlertTriangle, ArrowLeft, Receipt, Calculator, ShieldCheck } from 'lucide-react';
+import { Alert, Button, Card, ErrorState, Field, Input, PageHeader, Spinner, buttonClasses } from '../../components/ui';
 
 const fmt = (n: number) =>
   new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 }).format(n);
@@ -399,194 +400,198 @@ const CheckoutPage: React.FC = () => {
       showGlobalSearch={false}
     >
       <div className="w-full space-y-6 py-2">
-        <div className="max-w-3xl mx-auto space-y-6">
-          <div className="mb-1">
-            <Link to={invoiceId ? `/student/invoices/${invoiceId}` : '/student/invoices'} className="inline-flex items-center gap-1 text-sm text-blue-700 hover:text-blue-900">
-              <ArrowLeft className="h-4 w-4" /> {t.backToInvoice}
+        <div className="mx-auto max-w-3xl space-y-6">
+          <div>
+            <Link
+              to={invoiceId ? `/student/invoices/${invoiceId}` : '/student/invoices'}
+              className="inline-flex items-center gap-1.5 text-body-sm font-medium text-brand-600 transition-colors duration-[var(--dur-micro)] hover:text-brand-700"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {t.backToInvoice}
             </Link>
           </div>
 
-        <div className="mb-6">
-          <h1 className="text-2xl font-black text-gray-900 tracking-tight flex items-center gap-2">
-            <CreditCard className="h-6 w-6 text-blue-600" /> {t.title}
-          </h1>
-        </div>
+          <PageHeader title={t.title} description={t.subtitle} />
 
-        {loading ? (
-          <div className="bg-white border border-gray-100 rounded-2xl p-12 flex flex-col items-center gap-3">
-            <Loader2 className="h-7 w-7 animate-spin text-blue-600" />
-            <p className="text-gray-500">Loading invoice…</p>
-          </div>
-        ) : error ? (
-          <div className="bg-white border border-red-100 rounded-2xl p-8 text-center">
-            <AlertTriangle className="h-8 w-8 text-red-500 mx-auto mb-3" />
-            <p className="font-bold text-red-900">{error}</p>
-            <Link to="/student/invoices" className="mt-4 inline-block text-blue-700 hover:text-blue-900 font-medium">{t.backToInvoices}</Link>
-          </div>
-        ) : (
-          <div className="space-y-6">
-            <section className="bg-white border border-gray-100 rounded-2xl shadow-sm p-6">
-              <header className="mb-5 flex items-start justify-between gap-4">
-                <div>
-                  <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                    <Receipt className="h-5 w-5 text-blue-600" /> {t.summaryTitle}
-                  </h2>
-                  {invoice?.invoiceNumber && (
-                    <p className="text-sm text-gray-500 font-mono mt-1">#{invoice.invoiceNumber}</p>
-                  )}
-                </div>
-              </header>
-              <dl className="divide-y divide-gray-100 border border-gray-100 rounded-xl overflow-hidden">
-                {[
-                  [t.studentLabel, [invoice?.studentName, `${user?.firstName || ''} ${user?.lastName || ''}`.trim()].find(Boolean) || fullName],
-                  [t.matricLabel, invoice?.matricNumber || (user as any)?.matricNumber || '—'],
-                  [t.feeLabel, invoice?.feeName || invoice?.description || 'Invoice'],
-                  [t.sessionLabel, invoice?.session || invoice?.academicSession || '—'],
-                  [t.dueLabel, fmt(due)],
-                  [t.paidLabel, fmt(paid)],
-                  [i18n.payment.processingVia, gatewayLabel || 'Secure Payment'],
-                ].map(([label, value]) => (
-                  <div key={String(label)} className="flex items-center justify-between px-4 py-3 bg-white">
-                    <dt className="text-sm text-gray-500 font-medium">{label as string}</dt>
-                    <dd className="text-sm font-semibold text-gray-900 text-right">{value as string}</dd>
-                  </div>
-                ))}
-                <div className="flex items-center justify-between px-4 py-4 bg-blue-50/50">
-                  <dt className="text-sm font-bold text-blue-900">{t.outstandingLabel}</dt>
-                  <dd className="text-xl font-black text-blue-700">{fmt(outstanding)}</dd>
-                </div>
-              </dl>
-            </section>
-
-            <section className="bg-white border border-gray-100 rounded-2xl shadow-sm p-6">
-              <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                <Calculator className="h-5 w-5 text-gray-700" /> {t.toPayLabel}
-              </h2>
-              <p className="text-sm text-gray-500 mt-1">{t.toPayHint}</p>
-              <div className="mt-4 max-w-sm">
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 font-semibold">₦</span>
-                  <input
-                    type="number"
-                    min={MIN_PARTIAL}
-                    step="1"
-                    value={amountToPay}
-                    onChange={(e) => setAmountToPay(e.target.value)}
-                    className="w-full rounded-lg border border-gray-200 pl-8 pr-3 py-3 text-xl font-bold focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div className="mt-2 flex gap-2 flex-wrap">
-                  {[Math.min(outstanding, 50000), Math.min(outstanding, 100000), outstanding].map((v, i) => v > 0 && (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => setAmountToPay(String(v))}
-                      className="text-xs px-3 py-1.5 rounded-full bg-blue-50 text-blue-700 hover:bg-blue-100 font-medium border border-blue-100"
-                    >
-                      {fmt(v)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {errs.length > 0 && (
-                <ul className="mt-4 space-y-1">
-                  {errs.map((e) => (
-                    <li key={e} className="text-sm text-red-700 flex items-center gap-1.5">
-                      <AlertTriangle className="h-4 w-4" /> {e}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {msg && (
-                <p className="mt-4 text-sm text-red-700 inline-flex items-center gap-1.5">
-                  <AlertTriangle className="h-4 w-4" /> {msg}
-                </p>
-              )}
-              <div className="mt-6 flex items-center justify-between gap-3 flex-wrap">
-                <Link
-                  to="/student/invoices"
-                  className="inline-flex items-center gap-1.5 text-sm text-gray-600 hover:text-gray-900 font-medium"
-                >
-                  <ArrowLeft className="h-4 w-4" /> {t.backToInvoices}
-                </Link>
-                <button
-                  type="button"
-                  onClick={proceed}
-                  disabled={proceeding || errs.length > 0}
-                  className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-bold px-6 py-3 rounded-lg shadow-sm"
-                >
-                  {proceeding ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
-                  {proceeding ? t.proceeding : t.proceed}
-                </button>
-              </div>
-            </section>
-
-            {showUnresolved && (
-              <section className="bg-amber-50 border border-amber-200 rounded-2xl shadow-sm p-6">
-                <h2 className="text-lg font-bold text-amber-900 flex items-center gap-2">
-                  <AlertTriangle className="h-5 w-5 text-amber-600" />{' '}
-                  {continueOption?.canResume ? 'Unresolved Payment Attempt' : 'Awaiting Confirmation'}
-                </h2>
-                <p className="text-sm text-amber-800 mt-1">
-                  {continueOption?.canResume
-                    ? 'You can continue this payment attempt or check its current status below.'
-                    : 'Your payment is still being processed. Use Check Payment Status to refresh, or contact the Bursary if it stays unresolved.'}
-                </p>
-                <div className="mt-4 text-xs font-mono text-amber-900/80 bg-amber-100/60 border border-amber-200 rounded-lg px-3 py-2">
-                  Reference:&nbsp;
-                  <span className="font-bold">
-                    {pendingTx?.reference ||
-                      lastInitiatedResult?.reference ||
-                      lastInitiatedResult?.alatpay_refs?.bells_reference ||
-                      '—'}
+          {loading ? (
+            <Card className="flex flex-col items-center gap-3 px-6 py-12">
+              <Spinner className="h-7 w-7" />
+              <p className="text-body text-ink-500">Loading invoice…</p>
+            </Card>
+          ) : error ? (
+            <Card>
+              <ErrorState
+                title={error}
+                action={
+                  <Link to="/student/invoices" className={buttonClasses('secondary')}>
+                    {t.backToInvoices}
+                  </Link>
+                }
+              />
+            </Card>
+          ) : (
+            <div className="space-y-6">
+              <Card className="overflow-hidden">
+                <div className="flex items-start gap-3 border-b border-line-100 px-5 py-4">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-brand-50 text-brand-600">
+                    <Receipt className="h-5 w-5" aria-hidden="true" />
                   </span>
-                  {gatewayLabel && (
-                    <span className="ml-4">
-                      Via:&nbsp;<span className="font-bold">{gatewayLabel}</span>
-                    </span>
-                  )}
-                </div>
-                <div className="mt-5 flex items-center gap-3 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={checkStatus}
-                    disabled={checkingStatus}
-                    aria-label="Check Payment Status"
-                    className="inline-flex items-center gap-2 bg-white hover:bg-amber-100 disabled:opacity-60 text-amber-900 font-bold px-5 py-2.5 rounded-lg shadow-sm border border-amber-300"
-                  >
-                    {checkingStatus ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <CreditCard className="h-4 w-4" />
+                  <div className="min-w-0">
+                    <h2 className="text-card-title text-ink-900">{t.summaryTitle}</h2>
+                    {invoice?.invoiceNumber && (
+                      <p className="mt-0.5 font-mono text-caption text-ink-500">#{invoice.invoiceNumber}</p>
                     )}
-                    {checkingStatus ? 'Checking…' : 'Check Payment Status'}
-                  </button>
-                  {continueOption?.canResume && (
-                    <button
-                      type="button"
-                      onClick={continuePayment}
-                      disabled={continuing || checkingStatus || continueOptionLoading}
-                      aria-label="Continue Payment"
-                      className="inline-flex items-center gap-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-bold px-5 py-2.5 rounded-lg shadow-sm"
+                  </div>
+                </div>
+                <dl className="divide-y divide-line-100">
+                  {[
+                    [t.studentLabel, [invoice?.studentName, `${user?.firstName || ''} ${user?.lastName || ''}`.trim()].find(Boolean) || fullName],
+                    [t.matricLabel, invoice?.matricNumber || (user as any)?.matricNumber || '—'],
+                    [t.feeLabel, invoice?.feeName || invoice?.description || 'Invoice'],
+                    [t.sessionLabel, invoice?.session || invoice?.academicSession || '—'],
+                    [t.dueLabel, fmt(due)],
+                    [t.paidLabel, fmt(paid)],
+                    [i18n.payment.processingVia, gatewayLabel || 'Secure Payment'],
+                  ].map(([label, value]) => (
+                    <div key={String(label)} className="flex items-center justify-between gap-4 px-5 py-3">
+                      <dt className="text-body-sm text-ink-500">{label as string}</dt>
+                      <dd className="break-all text-right text-body-sm font-medium text-ink-900">{value as string}</dd>
+                    </div>
+                  ))}
+                  <div className="flex items-center justify-between gap-4 bg-brand-50 px-5 py-4">
+                    <dt className="text-body-sm font-semibold text-brand-700">{t.outstandingLabel}</dt>
+                    <dd className="text-section font-semibold tabular-nums text-brand-700">{fmt(outstanding)}</dd>
+                  </div>
+                </dl>
+              </Card>
+
+              <Card>
+                <div className="space-y-4 p-5 sm:p-6">
+                  <div className="max-w-sm">
+                    <Field
+                      label={
+                        <span className="inline-flex items-center gap-2">
+                          <Calculator className="h-4 w-4" aria-hidden="true" /> {t.toPayLabel}
+                        </span>
+                      }
+                      htmlFor="checkout-amount"
+                      helper={t.toPayHint}
                     >
-                      {continuing ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <ArrowRight className="h-4 w-4" />
-                      )}
-                      {continuing ? 'Continuing…' : 'Continue Payment'}
-                    </button>
+                      <div className="space-y-2">
+                        <Input
+                          id="checkout-amount"
+                          type="number"
+                          inputMode="numeric"
+                          min={MIN_PARTIAL}
+                          step="1"
+                          value={amountToPay}
+                          onChange={(e) => setAmountToPay(e.target.value)}
+                          leadingIcon={<span className="font-semibold">₦</span>}
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          {[Math.min(outstanding, 50000), Math.min(outstanding, 100000), outstanding].map((v, i) => v > 0 && (
+                            <Button key={i} type="button" size="sm" variant="tertiary" onClick={() => setAmountToPay(String(v))}>
+                              {fmt(v)}
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                    </Field>
+                  </div>
+
+                  {errs.length > 0 && (
+                    <Alert tone="danger">
+                      <ul className="list-inside list-disc space-y-1">
+                        {errs.map((e) => (
+                          <li key={e}>{e}</li>
+                        ))}
+                      </ul>
+                    </Alert>
+                  )}
+                  {msg && <Alert tone="danger">{msg}</Alert>}
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-100 pt-4">
+                    <Link
+                      to="/student/invoices"
+                      className="inline-flex items-center gap-1.5 text-body-sm font-medium text-ink-600 transition-colors duration-[var(--dur-micro)] hover:text-ink-900"
+                    >
+                      <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {t.backToInvoices}
+                    </Link>
+                    <Button
+                      onClick={proceed}
+                      loading={proceeding}
+                      disabled={proceeding || errs.length > 0}
+                      trailingIcon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
+                    >
+                      {proceeding ? t.proceeding : t.proceed}
+                    </Button>
+                  </div>
+
+                  <p className="inline-flex items-start gap-1.5 text-helper text-ink-500">
+                    <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-ink-400" aria-hidden="true" />
+                    <span>
+                      Your payment is processed securely. Card and bank details are handled by the payment provider and are never stored on our servers.
+                    </span>
+                  </p>
+                </div>
+              </Card>
+
+              {showUnresolved && (
+                <div className="rounded-card border border-warning-line bg-warning-soft p-5 sm:p-6">
+                  <h2 className="flex items-center gap-2 text-section font-semibold text-warning">
+                    <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />{' '}
+                    {continueOption?.canResume ? 'Unresolved Payment Attempt' : 'Awaiting Confirmation'}
+                  </h2>
+                  <p className="mt-1 text-body-sm text-warning">
+                    {continueOption?.canResume
+                      ? 'You can continue this payment attempt or check its current status below.'
+                      : 'Your payment is still being processed. Use Check Payment Status to refresh, or contact the Bursary if it stays unresolved.'}
+                  </p>
+                  <div className="mt-4 rounded-control border border-warning-line bg-surface px-3 py-2 font-mono text-caption text-ink-700">
+                    Reference:&nbsp;
+                    <span className="font-semibold">
+                      {pendingTx?.reference ||
+                        lastInitiatedResult?.reference ||
+                        lastInitiatedResult?.alatpay_refs?.bells_reference ||
+                        '—'}
+                    </span>
+                    {gatewayLabel && (
+                      <span className="ml-4">
+                        Via:&nbsp;<span className="font-semibold">{gatewayLabel}</span>
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-5 flex flex-wrap items-center gap-3">
+                    <Button
+                      variant="secondary"
+                      onClick={checkStatus}
+                      loading={checkingStatus}
+                      leadingIcon={<CreditCard className="h-4 w-4" aria-hidden="true" />}
+                      aria-label="Check Payment Status"
+                    >
+                      {checkingStatus ? 'Checking…' : 'Check Payment Status'}
+                    </Button>
+                    {continueOption?.canResume && (
+                      <Button
+                        accent="gold"
+                        onClick={continuePayment}
+                        loading={continuing}
+                        disabled={continuing || checkingStatus || continueOptionLoading}
+                        leadingIcon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
+                        aria-label="Continue Payment"
+                      >
+                        {continuing ? 'Continuing…' : 'Continue Payment'}
+                      </Button>
+                    )}
+                  </div>
+                  {!continueOption?.canResume && !continueOptionLoading && (
+                    <p className="mt-4 text-caption leading-relaxed text-warning">
+                      If this is not resolved soon, contact the Bursary with the reference above. Do not start a new payment.
+                    </p>
                   )}
                 </div>
-                {!continueOption?.canResume && !continueOptionLoading && (
-                  <p className="mt-4 text-xs text-amber-700 leading-relaxed">
-                    If this is not resolved soon, contact the Bursary with the reference above. Do not start a new payment.
-                  </p>
-                )}
-              </section>
-            )}
-          </div>
-        )}
+              )}
+            </div>
+          )}
         </div>
       </div>
       <HostedCheckoutModal

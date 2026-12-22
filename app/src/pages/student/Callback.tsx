@@ -6,7 +6,9 @@ import { useAuth } from '../../context/AuthContext';
 import { i18n } from '../../i18n/en';
 import { studentFeeApi } from '../../services/studentFees';
 import { isAlatpayUuid } from '../../types/alatpay';
-import { ArrowLeft, Clock, History, Mail, RefreshCw, AlertCircle } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Clock, History, Mail, RefreshCw } from 'lucide-react';
+import { Button, Card, buttonClasses } from '../../components/ui';
+import { cn } from '../../lib/cn';
 
 const fmt = (n: number) =>
   new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 }).format(n);
@@ -299,54 +301,58 @@ const CallbackPage: React.FC = () => {
       <div className="w-full space-y-6 py-2">
         <div className="max-w-3xl mx-auto space-y-6">
           <div className="mb-5">
-            <Link to="/student/invoices" className="inline-flex items-center gap-1 text-sm text-blue-700 hover:text-blue-900">
-              <ArrowLeft className="h-4 w-4" /> Back to Invoices
+            <Link
+              to="/student/invoices"
+              className="inline-flex items-center gap-1 text-body-sm font-medium text-brand-600 hover:text-brand-700"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to Invoices
             </Link>
           </div>
 
           {(stage === 'loading' || stage === 'pending') && pendingMessage && (
-            <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
-              <div className="px-6 py-6 sm:px-8 sm:py-7 flex items-center gap-4 sm:gap-5 bg-amber-50">
-                <div className="p-3 sm:p-3.5 rounded-full bg-amber-100 shrink-0">
-                  <Clock className={`h-10 w-10 sm:h-12 sm:w-12 text-amber-600${pendingMessage.long ? '' : ' animate-pulse'}`} />
-                </div>
-                <div>
-                  <p className="text-xs uppercase font-bold tracking-wider text-amber-700">Secure Checkout</p>
-                  <h1 className="text-2xl sm:text-3xl font-black mt-0.5 text-amber-600">{pendingMessage.title}</h1>
-                  <p className="text-amber-700 mt-1.5">{pendingMessage.detail}</p>
+            <Card className="overflow-hidden">
+              <div className="flex items-center gap-4 border-b border-line-100 bg-warning-soft px-6 py-6 sm:gap-5 sm:px-8 sm:py-7">
+                <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-warning-soft text-warning">
+                  <Clock className={cn('h-8 w-8', !pendingMessage.long && 'animate-pulse')} aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-caption font-semibold uppercase tracking-wider text-warning">Secure Checkout</p>
+                  <h1 className="mt-0.5 text-page-title text-warning">{pendingMessage.title}</h1>
+                  <p className="mt-1 text-body-sm text-ink-600">{pendingMessage.detail}</p>
                 </div>
               </div>
-              <div className="px-6 py-5 sm:px-8 sm:py-6 space-y-4">
+              <div className="space-y-4 px-6 py-5 sm:px-8 sm:py-6">
                 {ref && (
-                  <div className="flex items-center justify-between gap-2 text-sm">
-                    <span className="text-gray-500 font-medium">Payment Reference</span>
-                    <span className="font-mono font-semibold text-gray-900">{ref}</span>
+                  <div className="flex items-start justify-between gap-4 border-b border-line-100 py-3">
+                    <span className="shrink-0 text-body-sm font-medium text-ink-500">Payment Reference</span>
+                    <span className="break-all text-right text-body-sm font-semibold text-ink-900 font-mono">{ref}</span>
                   </div>
                 )}
                 {!pendingMessage.long && (
-                  <div className="flex items-center gap-2 text-xs text-gray-500">
-                    <AlertCircle className="h-3.5 w-3.5" />
+                  <div className="flex items-center gap-2 text-helper text-ink-500">
+                    <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>Please do not close this page or make another payment.</span>
                   </div>
                 )}
                 <div className="flex flex-wrap gap-3 pt-2">
-                  <button
+                  <Button
                     type="button"
                     onClick={forceCheckNow}
-                    className="inline-flex items-center gap-2 bg-[#0a3d91] hover:bg-[#0b46a8] text-white font-semibold px-5 py-2.5 rounded-lg shadow-sm"
+                    leadingIcon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
                   >
-                    <RefreshCw className="h-4 w-4" /> Check Status Now
-                  </button>
-                  <button
+                    Check Status Now
+                  </Button>
+                  <Button
                     type="button"
+                    variant="secondary"
                     onClick={() => navigate('/student/invoices')}
-                    className="inline-flex items-center gap-2 border border-gray-200 bg-white hover:bg-gray-50 text-gray-800 font-semibold px-5 py-2.5 rounded-lg"
+                    leadingIcon={<History className="h-4 w-4" aria-hidden="true" />}
                   >
-                    <History className="h-4 w-4" /> Return to Invoices
-                  </button>
+                    Return to Invoices
+                  </Button>
                 </div>
               </div>
-            </div>
+            </Card>
           )}
 
           {(stage === 'success' || stage === 'failed') && (
@@ -375,46 +381,49 @@ const CallbackPage: React.FC = () => {
           )}
 
           {stage === 'unknown' && !ref && (
-            <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
-              <div className="px-6 py-6 sm:px-8 sm:py-7 flex items-center gap-4 sm:gap-5 bg-amber-50">
-                <div className="p-3 sm:p-3.5 rounded-full bg-amber-100 shrink-0">
-                  <Clock className="h-10 w-10 sm:h-12 sm:w-12 text-amber-600" />
-                </div>
-                <div>
-                  <p className="text-xs uppercase font-bold tracking-wider text-amber-700">Secure Checkout</p>
-                  <h1 className="text-2xl sm:text-3xl font-black mt-0.5 text-amber-600">Verifying your payment</h1>
-                  <p className="text-amber-700 mt-1.5">Please wait while we confirm your payment with the processor. No further action is required.</p>
+            <Card className="overflow-hidden">
+              <div className="flex items-center gap-4 border-b border-line-100 bg-warning-soft px-6 py-6 sm:gap-5 sm:px-8 sm:py-7">
+                <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-warning-soft text-warning">
+                  <Clock className="h-8 w-8" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-caption font-semibold uppercase tracking-wider text-warning">Secure Checkout</p>
+                  <h1 className="mt-0.5 text-page-title text-warning">Verifying your payment</h1>
+                  <p className="mt-1 text-body-sm text-ink-600">
+                    Please wait while we confirm your payment with the processor. No further action is required.
+                  </p>
                 </div>
               </div>
-              <div className="px-6 py-5 sm:px-8 sm:py-6 space-y-3">
-                <div className="flex items-center justify-between gap-2 pt-2">
-                  <button
+              <div className="px-6 py-5 sm:px-8 sm:py-6">
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <Button
                     type="button"
+                    variant="secondary"
                     onClick={() => navigate('/student/invoices')}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-gray-50 text-gray-700 hover:bg-gray-100 font-semibold border border-gray-200"
+                    leadingIcon={<History className="h-4 w-4" aria-hidden="true" />}
                   >
-                    <History className="h-4 w-4" /> View Invoices
-                  </button>
-                  <button
+                    View Invoices
+                  </Button>
+                  <Button
                     type="button"
                     onClick={() => { try { window.location.href = 'mailto:bursary@university.edu.ng'; } catch (_) {} }}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-blue-600 text-white hover:bg-blue-700 font-semibold shadow-sm"
+                    leadingIcon={<Mail className="h-4 w-4" aria-hidden="true" />}
                   >
-                    <Mail className="h-4 w-4" /> Contact Support
-                  </button>
+                    Contact Support
+                  </Button>
                 </div>
               </div>
-            </div>
+            </Card>
           )}
 
           {stage === 'success' && outstanding !== null && outstanding > 0 && (
-            <div className="mt-6 bg-blue-50 rounded-2xl p-5 border border-blue-100">
-              <p className="text-xs uppercase font-bold tracking-wider text-blue-700">Outstanding Balance</p>
-              <p className="text-2xl font-black text-blue-900 mt-0.5">{fmt(outstanding)}</p>
+            <div className="rounded-card border border-brand-100 bg-brand-50 p-5">
+              <p className="text-caption font-semibold uppercase tracking-wider text-brand-700">Outstanding Balance</p>
+              <p className="mt-0.5 text-page-title tabular-nums text-brand-700">{fmt(outstanding)}</p>
               {invoiceId && (
                 <Link
                   to={`/student/payments/confirm/${String(invoiceId)}`}
-                  className="mt-3 inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-lg shadow-sm"
+                  className={buttonClasses('primary', 'md', 'mt-3')}
                 >
                   Pay Remaining Balance
                 </Link>

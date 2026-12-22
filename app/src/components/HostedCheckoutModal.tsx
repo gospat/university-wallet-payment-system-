@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, ShieldCheck, X, CheckCircle2, AlertTriangle, ExternalLink } from 'lucide-react';
 import { studentFeeApi, type AlatpayPublicCheckout, type AlatpayRefs, type InvoiceDetailResponse } from '../services/studentFees';
 import { launchAlatpayNativeModal } from '../utils/alatpayCheckout';
+import { Alert, Button, Spinner } from './ui';
 
 const formatNgn = (n: number | string | null | undefined): string => {
   const v = Number(n ?? 0);
@@ -291,66 +292,71 @@ const HostedCheckoutModal: React.FC<HostedCheckoutModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm">
-      <div className="relative w-[95%] max-w-5xl bg-white rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
-        <div className="sticky top-0 z-20 h-14 px-5 items-center flex justify-between bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 text-white">
-          <div className="flex items-center gap-2 min-w-0">
-            <ShieldCheck className="h-5 w-5 shrink-0" />
-            <span className="text-sm sm:text-base font-semibold truncate">
+    <div
+      className="ds-fade-in fixed inset-0 flex items-center justify-center bg-ink-900/60 p-2 backdrop-blur-sm sm:p-4"
+      style={{ zIndex: 'var(--z-modal)' }}
+    >
+      <div className="ds-scale-in relative flex max-h-[92vh] w-[95%] max-w-5xl flex-col overflow-hidden rounded-panel bg-surface shadow-modal">
+        <div className="sticky top-0 z-20 flex h-14 items-center justify-between gap-3 bg-gradient-to-r from-navy-800 to-navy-900 px-5 text-white">
+          <div className="flex min-w-0 items-center gap-2">
+            <ShieldCheck className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <span className="truncate text-body font-semibold">
               Secure Checkout · Pay with {effectiveGateway}
             </span>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="ml-3 inline-flex items-center justify-center h-9 w-9 rounded-lg text-white hover:bg-white/15 focus:outline-none focus:ring-2 focus:ring-white/70 transition"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-control text-white/80 transition-colors duration-[var(--dur-micro)] hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
             aria-label="Close"
           >
-            <X className="h-5 w-5" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="overflow-y-auto flex-1 p-0 relative">
+        <div className="relative flex-1 overflow-y-auto p-0">
           {mode === 'loading' && (
-            <div className="min-h-96 flex flex-col items-center justify-center px-6 py-16 text-center gap-4" style={{ minHeight: '30vh' }}>
-              <Loader2 className="h-10 w-10 animate-spin text-indigo-600" />
-              <div className="max-w-md space-y-3 w-full">
-                <p className="text-sm text-gray-600 leading-relaxed">
+            <div className="flex min-h-96 flex-col items-center justify-center gap-4 px-6 py-16 text-center" style={{ minHeight: '30vh' }}>
+              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-50">
+                <Spinner />
+              </span>
+              <div className="w-full max-w-md space-y-3">
+                <p className="text-body-sm leading-relaxed text-ink-600">
                   Preparing secure payment with {effectiveGateway}. Do not close this window.
                 </p>
                 {displayBalance > 0 && (
-                  <div className="inline-flex items-center px-4 py-1.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100 text-base font-bold tabular-nums">
+                  <div className="inline-flex items-center rounded-badge border border-brand-100 bg-brand-50 px-4 py-1.5 text-body font-bold tabular-nums text-brand-700">
                     {formatNgn(displayBalance)}
                   </div>
                 )}
                 {displayInvoiceNumber && displayInvoiceNumber !== '' && displayInvoiceNumber !== 'undefined' && (
-                  <div className="text-xs text-gray-500 font-mono">
+                  <div className="text-helper font-mono text-ink-500">
                     Invoice #{displayInvoiceNumber}
                   </div>
                 )}
                 {fetchedInvoice?.feeName && (
-                  <div className="text-sm text-gray-700 font-medium">
+                  <div className="text-body-sm font-medium text-ink-700">
                     {fetchedInvoice.feeName}
                   </div>
                 )}
                 {fetchedInvoice?.session && (
-                  <div className="text-xs text-gray-500">
+                  <div className="text-helper text-ink-500">
                     Academic Session: {fetchedInvoice.session}
                   </div>
                 )}
                 {fetchedInvoice && fetchedInvoice.amountDue != null && fetchedInvoice.amountPaid != null && (
-                  <div className="text-xs text-gray-500 space-y-0.5 border border-gray-100 rounded-lg px-4 py-3 bg-gray-50/50 mt-2">
+                  <div className="mt-2 space-y-1 rounded-control border border-line-100 bg-surface-muted px-4 py-3 text-helper text-ink-500">
                     <div className="flex justify-between">
                       <span>Amount Due:</span>
-                      <span className="font-semibold text-gray-700">{formatNgn(fetchedInvoice.amountDue)}</span>
+                      <span className="font-semibold text-ink-700">{formatNgn(fetchedInvoice.amountDue)}</span>
                     </div>
                     <div className="flex justify-between">
                       <span>Amount Paid:</span>
-                      <span className="font-semibold text-gray-700">{formatNgn(fetchedInvoice.amountPaid)}</span>
+                      <span className="font-semibold text-ink-700">{formatNgn(fetchedInvoice.amountPaid)}</span>
                     </div>
-                    <div className="flex justify-between pt-1 border-t border-gray-100 mt-1">
-                      <span className="font-semibold">Balance:</span>
-                      <span className="font-black text-indigo-700">{formatNgn(fetchedInvoice.balance ?? 0)}</span>
+                    <div className="mt-1 flex justify-between border-t border-line-100 pt-1">
+                      <span className="font-semibold text-ink-700">Balance:</span>
+                      <span className="font-bold text-brand-700">{formatNgn(fetchedInvoice.balance ?? 0)}</span>
                     </div>
                   </div>
                 )}
@@ -360,78 +366,81 @@ const HostedCheckoutModal: React.FC<HostedCheckoutModalProps> = ({
 
           {mode === 'iframe' && (
             <div className="pointer-events-auto relative">
-              <div className="absolute top-3 right-3 z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-semibold shadow-sm">
-                <Loader2 className="h-3 w-3 animate-spin" />
+              <div className="absolute right-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-badge border border-warning-line bg-warning-soft px-2.5 py-1 text-caption font-semibold text-warning shadow-sm">
+                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
                 Payment in progress…
               </div>
               <iframe
                 src={checkoutUrl}
                 title="Secure Payment Checkout"
-                className="w-full h-[80vh] min-h-[620px] border-0 bg-white"
+                className="h-[80vh] min-h-[620px] w-full border-0 bg-white"
                 onLoad={markLoaded}
               />
             </div>
           )}
 
           {(mode === 'alatpay_native' || mode === 'reported_verifying') && (
-            <div className="min-h-96 flex flex-col items-center justify-center px-6 py-16 text-center gap-5" style={{ minHeight: '55vh' }}>
-              <div className="mx-auto h-14 w-14 rounded-full flex items-center justify-center">
+            <div className="flex min-h-96 flex-col items-center justify-center gap-5 px-6 py-16 text-center" style={{ minHeight: '55vh' }}>
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full">
                 {mode === 'reported_verifying' ? (
-                  <div className="h-14 w-14 rounded-full bg-indigo-100 flex items-center justify-center">
-                    <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
-                  </div>
+                  <span className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-50">
+                    <Spinner />
+                  </span>
                 ) : (
-                  <div className="h-14 w-14 rounded-full bg-emerald-100 flex items-center justify-center">
-                    <ShieldCheck className="h-8 w-8 text-emerald-600" />
-                  </div>
+                  <span className="flex h-14 w-14 items-center justify-center rounded-full bg-success-soft text-success">
+                    <ShieldCheck className="h-8 w-8" aria-hidden="true" />
+                  </span>
                 )}
               </div>
-              <div className="max-w-md space-y-3 w-full">
-                <h3 className="text-lg font-bold text-gray-900">
+              <div className="w-full max-w-md space-y-3">
+                <h3 className="text-section text-ink-900">
                   {mode === 'reported_verifying'
                     ? 'Verifying payment with our server…'
                     : 'ALATPay Native Checkout'}
                 </h3>
-                <p className="text-sm text-gray-600 leading-relaxed">
+                <p className="text-body-sm leading-relaxed text-ink-600">
                   {mode === 'reported_verifying'
                     ? 'Your payment attempt has been reported. We are verifying with ALATPay — do not refresh.'
                     : 'The native ALATPay checkout modal should be open in front of you. If you do not see it, click below or allow popups for this site.'}
                 </p>
                 {alatpayNativeError && (
-                  <div className="text-left text-xs bg-red-50 border border-red-200 text-red-800 rounded-lg p-3 space-y-1">
-                    <div className="font-semibold text-red-700">Checkout unavailable ({alatpayNativeError.code || 'ERROR'})</div>
-                    <div>{alatpayNativeError.message}</div>
-                  </div>
+                  <Alert
+                    tone="danger"
+                    className="text-left"
+                    title={`Checkout unavailable (${alatpayNativeError.code || 'ERROR'})`}
+                  >
+                    {alatpayNativeError.message}
+                  </Alert>
                 )}
                 {displayBalance > 0 && (
-                  <div className="inline-flex items-center px-4 py-1.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100 text-base font-bold tabular-nums">
+                  <div className="inline-flex items-center rounded-badge border border-brand-100 bg-brand-50 px-4 py-1.5 text-body font-bold tabular-nums text-brand-700">
                     {formatNgn(displayBalance)}
                   </div>
                 )}
                 {displayInvoiceNumber && displayInvoiceNumber !== '' && displayInvoiceNumber !== 'undefined' && (
-                  <div className="text-xs text-gray-500 font-mono">
+                  <div className="text-helper font-mono text-ink-500">
                     Invoice #{displayInvoiceNumber}
                   </div>
                 )}
                 {alatpayRefs?.order_reference && (
-                  <div className="text-xs text-gray-500 font-mono">
+                  <div className="text-helper font-mono text-ink-500">
                     Order ref: {alatpayRefs.order_reference}
                   </div>
                 )}
               </div>
               <div className="flex flex-wrap items-center justify-center gap-3">
-                <button
+                <Button
                   type="button"
                   onClick={forcePollOnce}
-                  disabled={polling}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-60"
+                  loading={polling}
+                  leadingIcon={<CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
                 >
-                  {polling ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                   Verify status
-                </button>
+                </Button>
                 {mode === 'alatpay_native' && !alatpayNativeError && alatpayNativeModal && (
-                  <button
+                  <Button
                     type="button"
+                    variant="secondary"
                     onClick={() => {
                       launchedAlatpayRef.current = false;
                       launchAlatpayNativeModal(alatpayNativeModal, {
@@ -445,54 +454,53 @@ const HostedCheckoutModal: React.FC<HostedCheckoutModalProps> = ({
                       }).catch(() => {});
                       launchedAlatpayRef.current = true;
                     }}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold border border-gray-200 bg-white hover:bg-gray-50 text-gray-800"
+                    leadingIcon={<ExternalLink className="h-4 w-4" aria-hidden="true" />}
                   >
-                    <ExternalLink className="h-4 w-4" />
                     Reopen checkout modal
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
           )}
 
           {mode === 'closed' && (
-            <div className="min-h-96 flex items-center justify-center px-6 py-16">
-              <div className="max-w-md w-full bg-white border border-gray-100 rounded-2xl p-8 text-center shadow-sm">
-                <div className="mx-auto mb-4 h-14 w-14 rounded-full flex items-center justify-center">
+            <div className="flex min-h-96 items-center justify-center px-6 py-16">
+              <div className="w-full max-w-md rounded-card border border-line-200 bg-surface p-8 text-center shadow-card">
+                <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full">
                   {statusType === 'success' ? (
-                    <div className="h-14 w-14 rounded-full bg-emerald-100 flex items-center justify-center">
-                      <CheckCircle2 className="h-8 w-8 text-emerald-600" />
-                    </div>
+                    <span className="flex h-14 w-14 items-center justify-center rounded-full bg-success-soft text-success">
+                      <CheckCircle2 className="h-8 w-8" aria-hidden="true" />
+                    </span>
                   ) : statusType === 'error' ? (
-                    <div className="h-14 w-14 rounded-full bg-red-100 flex items-center justify-center">
-                      <AlertTriangle className="h-8 w-8 text-red-600" />
-                    </div>
+                    <span className="flex h-14 w-14 items-center justify-center rounded-full bg-danger-soft text-danger">
+                      <AlertTriangle className="h-8 w-8" aria-hidden="true" />
+                    </span>
                   ) : (
-                    <div className="h-14 w-14 rounded-full bg-slate-100 flex items-center justify-center">
-                      <AlertTriangle className="h-8 w-8 text-slate-600" />
-                    </div>
+                    <span className="flex h-14 w-14 items-center justify-center rounded-full bg-info-soft text-info">
+                      <AlertTriangle className="h-8 w-8" aria-hidden="true" />
+                    </span>
                   )}
                 </div>
-                <h3 className="text-lg font-bold text-gray-900 mb-2">
+                <h3 className="mb-2 text-section text-ink-900">
                   {statusType === 'success' ? 'Payment received' : statusType === 'error' ? 'Checkout ended' : 'Checkout closed'}
                 </h3>
-                <p className="text-sm text-gray-600 mb-4">{statusMessage || 'No status.'}</p>
+                <p className="mb-4 text-body-sm text-ink-600">{statusMessage || 'No status.'}</p>
                 {reference && (
-                  <p className="text-xs text-gray-500 font-mono mb-4">Ref: {reference}</p>
+                  <p className="mb-4 text-helper font-mono text-ink-500">Ref: {reference}</p>
                 )}
-                <div className="flex items-center justify-center gap-3 flex-wrap">
-                  <button
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <Button
                     type="button"
                     onClick={forcePollOnce}
-                    disabled={polling}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-60"
+                    loading={polling}
+                    leadingIcon={<CheckCircle2 className="h-4 w-4" aria-hidden="true" />}
                   >
-                    {polling ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                     Verify status
-                  </button>
+                  </Button>
                   {checkoutMode !== 'alatpay_native_modal_v1' && typeof checkoutUrl === 'string' && checkoutUrl.startsWith('http') && (
-                    <button
+                    <Button
                       type="button"
+                      variant="secondary"
                       onClick={() => {
                         try {
                           const w = window.open(
@@ -503,11 +511,10 @@ const HostedCheckoutModal: React.FC<HostedCheckoutModalProps> = ({
                           popupRef.current = w;
                         } catch {}
                       }}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold border border-gray-200 bg-white hover:bg-gray-50 text-gray-800"
+                      leadingIcon={<ExternalLink className="h-4 w-4" aria-hidden="true" />}
                     >
-                      <ExternalLink className="h-4 w-4" />
                       Reopen in new tab
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>
@@ -515,44 +522,47 @@ const HostedCheckoutModal: React.FC<HostedCheckoutModalProps> = ({
           )}
         </div>
 
-        <div className="sticky bottom-0 z-20 h-16 bg-gray-50 border-t px-5 flex items-center justify-between gap-4">
-          <div className="text-[11px] sm:text-xs text-gray-500 leading-snug max-w-[65%]">
+        <div className="sticky bottom-0 z-20 flex h-16 items-center justify-between gap-4 border-t border-line-100 bg-surface-muted px-5">
+          <div className="max-w-[65%] text-caption leading-snug text-ink-500">
             ALATPay / Paystack handles all card &amp; bank data — nothing passes through our servers (PCI-DSS safe)
           </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
               type="button"
+              size="sm"
               onClick={forcePollOnce}
-              disabled={polling}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-60 shadow-sm"
+              loading={polling}
+              leadingIcon={<CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />}
             >
-              {polling ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
               I&apos;ve completed payment
-            </button>
+            </Button>
             {!showCancelConfirm ? (
-              <button
+              <Button
                 type="button"
+                variant="secondary"
+                size="sm"
                 onClick={handleCancelClick}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold border border-slate-300 bg-white hover:bg-slate-50 text-slate-700"
               >
                 Cancel
-              </button>
+              </Button>
             ) : (
               <div className="flex items-center gap-1.5">
-                <button
+                <Button
                   type="button"
+                  variant="destructive"
+                  size="sm"
                   onClick={confirmCancel}
-                  className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-700 text-white"
                 >
                   Yes, cancel
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="sm"
                   onClick={() => setShowCancelConfirm(false)}
-                  className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs font-semibold border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
                 >
                   No, wait
-                </button>
+                </Button>
               </div>
             )}
           </div>

@@ -3,6 +3,26 @@ import PortalShell from '../../components/PortalShell';
 import api, { navCounters, NavCounters } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { getAccessToken } from '../../utils/tokenStore';
+import { Download, ExternalLink, Search, RefreshCw } from 'lucide-react';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  Field,
+  Input,
+  PageHeader,
+  Select,
+  Table,
+  TableSkeleton,
+  TableWrap,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
+} from '../../components/ui';
 
 const fmtNGN = (n: number | string | null | undefined) => {
   const num = Number(n ?? 0);
@@ -22,14 +42,6 @@ const VOIDED_OPTIONS = [
   { v: 'false', l: 'Active Only' },
   { v: 'true', l: 'Voided Only' },
 ] as const;
-
-const inputCls = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500';
-const Field: React.FC<{ label: string; children: React.ReactNode; className?: string }> = ({ label, children, className }) => (
-  <div className={`space-y-1 ${className ?? ''}`}>
-    <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wide">{label}</label>
-    {children}
-  </div>
-);
 
 type ReceiptRow = {
   id: number;
@@ -153,139 +165,183 @@ const MyReceipts: React.FC<{ brand: string; userText: string; onLogout: () => vo
     window.open(pubUrl, '_blank', 'noopener,noreferrer');
   };
 
+  const statusBadge = (isVoided: boolean) =>
+    isVoided ? <Badge tone="danger">Voided</Badge> : <Badge tone="success">Active</Badge>;
+
+  const rangeText = data
+    ? `${data.pageSize * (data.page - 1) + (rows.length ? 1 : 0)}–${data.pageSize * (data.page - 1) + rows.length} of ${data.total}`
+    : loadedOnceRef.current ? '0 results' : '';
+
   return (
     <PortalShell brand={brand} userText={userText} role="STUDENT" onLogout={onLogout} activePath={activePath} navCounters={navCounts}>
       <div className="w-full space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">My Receipts</h1>
-        </div>
+        <PageHeader
+          title="My Receipts"
+          description="View, download and verify official receipts for your completed fee payments."
+        />
 
         {errorMsg && (
-          <div className="rounded-lg border border-red-200 bg-red-50 text-red-800 px-4 py-3 text-sm flex items-center justify-between">
-            <span>{errorMsg}</span>
-            <button className="underline text-red-700" onClick={() => setErrorMsg('')}>Dismiss</button>
-          </div>
+          <Alert
+            tone="danger"
+            title="Could not load receipts"
+            action={
+              <Button variant="ghost" size="sm" onClick={() => setErrorMsg('')}>
+                Dismiss
+              </Button>
+            }
+          >
+            {errorMsg}
+          </Alert>
         )}
 
-        {/* Filters */}
-        <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-            <Field label="Search" className="md:col-span-2">
-              <div className="relative">
-                <input
+        <Card>
+          <div className="space-y-4 p-5">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
+              <Field label="Search" className="md:col-span-2">
+                <Input
                   type="text"
-                  className={`${inputCls} pl-9`}
                   placeholder="Search receipt #, invoice, fee name..."
                   value={query.q}
                   onChange={(e) => setQuery({ ...query, q: e.target.value, page: '1' })}
+                  leadingIcon={<Search className="h-4 w-4" />}
                 />
-                <svg className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z" /></svg>
-              </div>
-            </Field>
-            <Field label="Status">
-              <select className={inputCls} value={query.isVoided} onChange={(e) => setQuery({ ...query, isVoided: e.target.value, page: '1' })}>
-                {VOIDED_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
-              </select>
-            </Field>
-            <Field label="Date From">
-              <input type="date" className={inputCls} value={query.dateFrom} onChange={(e) => setQuery({ ...query, dateFrom: e.target.value, page: '1' })} />
-            </Field>
-            <Field label="Date To">
-              <input type="date" className={inputCls} value={query.dateTo} onChange={(e) => setQuery({ ...query, dateTo: e.target.value, page: '1' })} />
-            </Field>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 pt-2 border-t border-gray-100">
-            <Field label="Page Size">
-              <select className={inputCls} value={query.pageSize} onChange={(e) => setQuery({ ...query, pageSize: e.target.value, page: '1' })}>
-                {[10, 25, 50, 100].map((n) => <option key={n} value={String(n)}>{n}</option>)}
-              </select>
-            </Field>
-            <Field label="Quick Actions" className="md:col-span-2 lg:col-span-3 justify-self-end self-end">
+              </Field>
+              <Field label="Status">
+                <Select value={query.isVoided} onChange={(e) => setQuery({ ...query, isVoided: e.target.value, page: '1' })}>
+                  {VOIDED_OPTIONS.map((o) => <option key={o.v} value={o.v}>{o.l}</option>)}
+                </Select>
+              </Field>
+              <Field label="Date From">
+                <Input type="date" value={query.dateFrom} onChange={(e) => setQuery({ ...query, dateFrom: e.target.value, page: '1' })} />
+              </Field>
+              <Field label="Date To">
+                <Input type="date" value={query.dateTo} onChange={(e) => setQuery({ ...query, dateTo: e.target.value, page: '1' })} />
+              </Field>
+            </div>
+            <div className="flex flex-col gap-4 border-t border-line-100 pt-4 sm:flex-row sm:items-end sm:justify-between">
+              <Field label="Page Size" className="w-full sm:max-w-[8rem]">
+                <Select value={query.pageSize} onChange={(e) => setQuery({ ...query, pageSize: e.target.value, page: '1' })}>
+                  {[10, 25, 50, 100].map((n) => <option key={n} value={String(n)}>{n}</option>)}
+                </Select>
+              </Field>
               <div className="flex gap-2">
-                <button className="px-3 py-2 border border-gray-300 rounded-lg bg-white text-gray-700 text-sm font-medium hover:bg-gray-50"
-                  onClick={() => setQuery(defaultQuery)}>
+                <Button variant="secondary" onClick={() => setQuery(defaultQuery)}>
                   Reset
-                </button>
-                <button className="px-3 py-2 border border-blue-500 rounded-lg bg-blue-50 text-blue-700 text-sm font-medium hover:bg-blue-100"
-                  onClick={() => loadData()}>
+                </Button>
+                <Button variant="tertiary" onClick={() => loadData()} leadingIcon={<RefreshCw className="h-4 w-4" />}>
                   Refresh
-                </button>
+                </Button>
               </div>
-            </Field>
+            </div>
           </div>
+        </Card>
+
+        {/* Desktop table */}
+        <TableWrap className="hidden md:block">
+          <Table>
+            <THead>
+              <TR>
+                {[
+                  'Receipt #', 'Invoice / Fee', 'Session', 'Amount Paid', 'Paid At',
+                  'Status', 'Channel', 'Verification Token', 'Actions',
+                ].map((h) => (
+                  <TH key={h}>{h}</TH>
+                ))}
+              </TR>
+            </THead>
+            <TBody>
+              {loading && !loadedOnceRef.current ? (
+                <TR><TD colSpan={9}><TableSkeleton rows={6} cols={5} /></TD></TR>
+              ) : rows.length === 0 ? (
+                <TR><TD colSpan={9}><EmptyState title="No receipts yet" description="Complete a fee payment to generate a receipt." /></TD></TR>
+              ) : rows.map((r) => (
+                <TR key={r.id}>
+                  <TD>
+                    <div className="font-mono text-body-sm font-semibold text-ink-900">{r.receiptNumber}</div>
+                    <div className="text-caption text-ink-400">#{r.id}</div>
+                  </TD>
+                  <TD>
+                    <div className="font-mono text-body-sm text-ink-900">{r.invoice?.invoiceNumber || '—'}</div>
+                    <div className="text-caption text-ink-500">{r.invoice?.fee?.name || '—'}</div>
+                    {r.invoice?.fee?.feeCode && <div className="text-caption text-ink-400">{r.invoice.fee.feeCode}</div>}
+                  </TD>
+                  <TD className="whitespace-nowrap text-body-sm text-ink-700">{r.invoice?.session || '—'}</TD>
+                  <TD className="whitespace-nowrap font-semibold text-ink-900">{fmtNGN(r.paidAmount)}</TD>
+                  <TD className="whitespace-nowrap text-body-sm text-ink-600">{fmtDate(r.paidAt)}</TD>
+                  <TD className="whitespace-nowrap">{statusBadge(r.isVoided)}</TD>
+                  <TD className="whitespace-nowrap text-body-sm text-ink-700">{r.paymentChannel || r.transaction?.paystackChannel || '—'}</TD>
+                  <TD className="whitespace-nowrap">
+                    <span className="inline-block max-w-[180px] break-all font-mono text-caption text-ink-700" title={r.verificationToken}>{r.verificationToken}</span>
+                  </TD>
+                  <TD className="whitespace-nowrap">
+                    <div className="flex flex-col items-start gap-1">
+                      <Button variant="link" size="sm" onClick={() => downloadReceipt(r.id)} leadingIcon={<Download className="h-3.5 w-3.5" />}>
+                        Download PDF
+                      </Button>
+                      <Button variant="link" size="sm" onClick={() => openPublicVerify(r.verificationToken)} leadingIcon={<ExternalLink className="h-3.5 w-3.5" />}>
+                        Share Verify Link
+                      </Button>
+                    </div>
+                  </TD>
+                </TR>
+              ))}
+            </TBody>
+          </Table>
+        </TableWrap>
+
+        {/* Mobile cards */}
+        <div className="space-y-3 md:hidden">
+          {loading && !loadedOnceRef.current ? (
+            <Card><TableSkeleton rows={4} cols={3} /></Card>
+          ) : rows.length === 0 ? (
+            <Card><EmptyState title="No receipts yet" description="Complete a fee payment to generate a receipt." /></Card>
+          ) : rows.map((r) => (
+            <Card key={r.id} className="p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-mono text-body-sm font-semibold text-ink-900">{r.receiptNumber}</p>
+                  <p className="text-caption text-ink-400">#{r.id}</p>
+                </div>
+                {statusBadge(r.isVoided)}
+              </div>
+              <dl className="mt-3 space-y-2 border-t border-line-100 pt-3">
+                {[
+                  ['Invoice', r.invoice?.invoiceNumber || '—'],
+                  ['Fee', r.invoice?.fee?.name || '—'],
+                  ['Session', r.invoice?.session || '—'],
+                  ['Amount Paid', fmtNGN(r.paidAmount)],
+                  ['Paid At', fmtDate(r.paidAt)],
+                  ['Channel', r.paymentChannel || r.transaction?.paystackChannel || '—'],
+                ].map(([label, value]) => (
+                  <div key={label} className="flex items-center justify-between gap-4">
+                    <dt className="text-body-sm text-ink-500">{label}</dt>
+                    <dd className="break-all text-right text-body-sm font-medium text-ink-900">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+              <div className="mt-3 flex flex-col gap-2 border-t border-line-100 pt-3">
+                <Button variant="secondary" size="sm" fullWidth onClick={() => downloadReceipt(r.id)} leadingIcon={<Download className="h-4 w-4" />}>
+                  Download PDF
+                </Button>
+                <Button variant="ghost" size="sm" fullWidth onClick={() => openPublicVerify(r.verificationToken)} leadingIcon={<ExternalLink className="h-4 w-4" />}>
+                  Share Verify Link
+                </Button>
+              </div>
+            </Card>
+          ))}
         </div>
 
-        {/* Table */}
-        <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200 text-sm">
-              <thead className="bg-gray-50">
-                <tr>
-                  {[
-                    'Receipt #', 'Invoice / Fee', 'Session', 'Amount Paid', 'Paid At',
-                    'Status', 'Channel', 'Verification Token', 'Actions',
-                  ].map((h) => (
-                    <th key={h} className="px-4 py-3 text-left font-semibold text-gray-700 whitespace-nowrap">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 bg-white">
-                {loading && !loadedOnceRef.current ? (
-                  <tr><td colSpan={9} className="px-4 py-12 text-center text-gray-500">Loading…</td></tr>
-                ) : rows.length === 0 ? (
-                  <tr><td colSpan={9} className="px-4 py-12 text-center text-gray-500">You have no receipts yet. Complete a fee payment to generate a receipt.</td></tr>
-                ) : rows.map((r) => (
-                  <tr key={r.id} className="hover:bg-gray-50/60">
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="font-mono text-xs font-semibold text-gray-900">{r.receiptNumber}</div>
-                      <div className="text-xs text-gray-400">#{r.id}</div>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="font-mono text-xs text-gray-900">{r.invoice?.invoiceNumber || '—'}</div>
-                      <div className="text-xs text-gray-500">{r.invoice?.fee?.name || '—'}</div>
-                      {r.invoice?.fee?.feeCode && <div className="text-xs text-gray-400">{r.invoice.fee.feeCode}</div>}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-xs text-gray-700">{r.invoice?.session || '—'}</td>
-                    <td className="px-4 py-3 whitespace-nowrap font-bold text-gray-900">{fmtNGN(r.paidAmount)}</td>
-                    <td className="px-4 py-3 whitespace-nowrap text-xs text-gray-600">{fmtDate(r.paidAt)}</td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      {r.isVoided ? (
-                        <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium border bg-red-50 text-red-700 border-red-200">Voided</span>
-                      ) : (
-                        <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium border bg-green-50 text-green-700 border-green-200">Active</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap text-xs text-gray-700">{r.paymentChannel || r.transaction?.paystackChannel || '—'}</td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <span className="font-mono text-xs text-gray-700 break-all inline-block max-w-[180px]" title={r.verificationToken}>{r.verificationToken}</span>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="flex flex-col items-start gap-1">
-                        <button className="text-blue-600 hover:text-blue-800 text-sm font-medium"
-                          onClick={() => downloadReceipt(r.id)}>
-                          Download PDF
-                        </button>
-                        <button className="text-indigo-600 hover:text-indigo-800 text-xs font-medium"
-                          onClick={() => openPublicVerify(r.verificationToken)}>
-                          Share Verify Link
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 px-6 py-4 border-t border-gray-100 bg-gray-50/50 text-sm text-gray-600">
-            <div>
-              {data ? `${data.pageSize * (data.page - 1) + (rows.length ? 1 : 0)}–${data.pageSize * (data.page - 1) + rows.length} of ${data.total}` : loadedOnceRef.current ? '0 results' : ''}
-            </div>
-            <div className="flex items-center gap-2">
-              <button onClick={() => setPage(currentPage - 1)} disabled={currentPage <= 1 || !data} className="px-3 py-1.5 border border-gray-300 bg-white rounded-lg font-medium disabled:opacity-50">Prev</button>
-              <span className="font-medium text-gray-900 min-w-[4rem] text-center">Page {currentPage} of {totalPages}</span>
-              <button onClick={() => setPage(currentPage + 1)} disabled={currentPage >= totalPages || !data} className="px-3 py-1.5 border border-gray-300 bg-white rounded-lg font-medium disabled:opacity-50">Next</button>
-            </div>
+        {/* Pagination */}
+        <div className="flex flex-col gap-3 text-body-sm text-ink-600 sm:flex-row sm:items-center sm:justify-between">
+          <div>{rangeText}</div>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setPage(currentPage - 1)} disabled={currentPage <= 1 || !data}>
+              Prev
+            </Button>
+            <span className="min-w-[6rem] text-center font-medium text-ink-900">Page {currentPage} of {totalPages}</span>
+            <Button variant="secondary" size="sm" onClick={() => setPage(currentPage + 1)} disabled={currentPage >= totalPages || !data}>
+              Next
+            </Button>
           </div>
         </div>
       </div>

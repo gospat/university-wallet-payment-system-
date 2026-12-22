@@ -1,6 +1,8 @@
 import React from 'react';
 import { CheckCircle2, XCircle, Clock, Download, History, RefreshCw, HelpCircle, Mail } from 'lucide-react';
 import { i18n } from '../../i18n/en';
+import { cn } from '../../lib/cn';
+import { Button, buttonClasses, Card } from '../ui';
 
 export interface PaymentResultProps {
   state: 'idle' | 'success' | 'failure' | 'pending';
@@ -44,10 +46,12 @@ const formatDateTime = (d: string | Date | null | undefined): string => {
   });
 };
 
-const KVRow: React.FC<{ label: string; value: React.ReactNode; mono?: boolean }> = ({ label, value, mono }) => (
-  <div className="flex items-start justify-between py-3 border-b border-gray-100 last:border-0">
-    <span className="text-sm text-gray-500 font-medium shrink-0 mr-4">{label}</span>
-    <span className={`text-sm font-semibold text-gray-900 text-right ${mono ? 'font-mono' : ''}`}>{value}</span>
+const DetailRow: React.FC<{ label: string; value: React.ReactNode; mono?: boolean }> = ({ label, value, mono }) => (
+  <div className="flex items-start justify-between gap-4 border-b border-line-100 py-3 last:border-0">
+    <span className="shrink-0 text-body-sm font-medium text-ink-500">{label}</span>
+    <span className={cn('break-all text-right text-body-sm font-semibold text-ink-900', mono && 'font-mono')}>
+      {value}
+    </span>
   </div>
 );
 
@@ -64,96 +68,87 @@ const PaymentResult: React.FC<PaymentResultProps> = ({
 
   if (state === 'idle') return null;
 
-  const heroIconMap = {
-    success: { Icon: CheckCircle2, bg: 'bg-emerald-100', fg: 'text-emerald-600', barBg: 'bg-emerald-50' },
-    failure: { Icon: XCircle, bg: 'bg-rose-100', fg: 'text-rose-600', barBg: 'bg-rose-50' },
-    pending: { Icon: Clock, bg: 'bg-amber-100', fg: 'text-amber-600', barBg: 'bg-amber-50' },
+  const heroMap = {
+    success: { Icon: CheckCircle2, bar: 'bg-success-soft', chip: 'bg-success-soft text-success', title: 'text-success' },
+    failure: { Icon: XCircle, bar: 'bg-danger-soft', chip: 'bg-danger-soft text-danger', title: 'text-danger' },
+    pending: { Icon: Clock, bar: 'bg-warning-soft', chip: 'bg-warning-soft text-warning', title: 'text-warning' },
   } as const;
 
-  const { Icon, bg, fg, barBg } = heroIconMap[state];
+  const { Icon, bar, chip, title } = heroMap[state];
   const copy = t[state === 'failure' ? 'failure' : state];
 
   return (
-    <div className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
-      <div className={`px-6 py-6 sm:px-8 sm:py-7 flex items-center gap-4 sm:gap-5 ${barBg}`}>
-        <div className={`p-3 sm:p-3.5 rounded-full ${bg} shrink-0`}>
-          <Icon className="h-10 w-10 sm:h-12 sm:w-12" />
-        </div>
+    <Card className="overflow-hidden">
+      <div className={cn('flex items-center gap-4 border-b border-line-100 px-6 py-6 sm:gap-5', bar)}>
+        <span className={cn('flex h-14 w-14 shrink-0 items-center justify-center rounded-full', chip)}>
+          <Icon className="h-8 w-8" aria-hidden="true" />
+        </span>
         <div className="min-w-0">
-          <p className="text-xs uppercase tracking-wider font-bold text-gray-500">Payment Status</p>
-          <h1 className={`text-2xl sm:text-3xl font-black mt-0.5 ${fg}`}>{copy.heroTitle}</h1>
-          <p className="text-sm text-gray-600 mt-1">{copy.heroSubtitle}</p>
+          <p className="text-caption font-semibold uppercase tracking-wider text-ink-600">Payment Status</p>
+          <h1 className={cn('mt-0.5 text-page-title', title)}>{copy.heroTitle}</h1>
+          <p className="mt-1 text-body-sm text-ink-600">{copy.heroSubtitle}</p>
         </div>
       </div>
 
-      <div className="p-6 sm:p-8 space-y-6">
+      <div className="space-y-6 p-6 sm:p-8">
         {state === 'success' && (
           <>
             {typeof data?.amount === 'number' && (
-              <div className="text-center py-3">
-                <p className="text-xs uppercase font-bold tracking-wider text-gray-500 mb-1">
+              <div className="text-center">
+                <p className="text-caption font-semibold uppercase tracking-wider text-ink-500">
                   {t.success.amountLabel}
                 </p>
-                <p className="text-3xl sm:text-4xl font-black text-gray-900 tabular-nums">
+                <p className="mt-1 text-display font-semibold tabular-nums text-ink-900">
                   {formatNgn(data.amount)}
                 </p>
               </div>
             )}
-            <div className="border border-gray-100 rounded-xl divide-y divide-gray-100 px-5">
+            <div className="rounded-control border border-line-100 px-5">
               {data?.reference && (
-                <KVRow label={t.success.referenceLabel} value={data.reference} mono />
+                <DetailRow label={t.success.referenceLabel} value={data.reference} mono />
               )}
               {data?.receiptNumber && (
-                <KVRow label={t.success.receiptLabel} value={data.receiptNumber} mono />
+                <DetailRow label={t.success.receiptLabel} value={data.receiptNumber} mono />
               )}
-              <KVRow label={i18n.payment.paidVia} value={data?.gatewayLabel || 'Secure Payment'} />
+              <DetailRow label={i18n.payment.paidVia} value={data?.gatewayLabel || 'Secure Payment'} />
               {data?.date && (
-                <KVRow label={t.success.dateLabel} value={formatDateTime(data.date)} />
+                <DetailRow label={t.success.dateLabel} value={formatDateTime(data.date)} />
               )}
             </div>
-            <div className="flex flex-wrap gap-3 pt-2">
-              <button
-                type="button"
-                onClick={onDownloadReceipt}
-                className="inline-flex items-center gap-2 bg-[#0a3d91] hover:bg-[#0b46a8] text-white font-semibold px-5 py-2.5 rounded-lg shadow-sm"
-              >
-                <Download className="h-4 w-4" /> {t.success.ctaDownload}
-              </button>
-              <button
-                type="button"
+            <div className="flex flex-wrap gap-3">
+              <Button onClick={onDownloadReceipt} leadingIcon={<Download className="h-4 w-4" />}>
+                {t.success.ctaDownload}
+              </Button>
+              <Button
+                variant="secondary"
                 onClick={onViewHistory}
-                className="inline-flex items-center gap-2 border border-gray-200 bg-white hover:bg-gray-50 text-gray-800 font-semibold px-5 py-2.5 rounded-lg"
+                leadingIcon={<History className="h-4 w-4" />}
               >
-                <History className="h-4 w-4" /> {t.success.ctaHistory}
-              </button>
+                {t.success.ctaHistory}
+              </Button>
             </div>
           </>
         )}
 
         {state === 'failure' && (
           <>
-            <div className="border border-gray-100 rounded-xl px-5 divide-y divide-gray-100">
+            <div className="rounded-control border border-line-100 px-5">
               {data?.reference && (
-                <KVRow label={t.failure.referenceLabel} value={data.reference} mono />
+                <DetailRow label={t.failure.referenceLabel} value={data.reference} mono />
               )}
-              {data?.reason && (
-                <KVRow label="Reason" value={data.reason} />
-              )}
+              {data?.reason && <DetailRow label="Reason" value={data.reason} />}
             </div>
-            <div className="flex flex-wrap gap-3 pt-2">
-              <button
-                type="button"
-                onClick={onTryAgain}
-                className="inline-flex items-center gap-2 bg-[#0a3d91] hover:bg-[#0b46a8] text-white font-semibold px-5 py-2.5 rounded-lg shadow-sm"
-              >
-                <RefreshCw className="h-4 w-4" /> {t.failure.ctaTryAgain}
-              </button>
+            <div className="flex flex-wrap gap-3">
+              <Button onClick={onTryAgain} leadingIcon={<RefreshCw className="h-4 w-4" />}>
+                {t.failure.ctaTryAgain}
+              </Button>
               <a
                 href="mailto:bursary@university.edu.ng"
                 onClick={onContactHelp}
-                className="inline-flex items-center gap-2 border border-gray-200 bg-white hover:bg-gray-50 text-gray-800 font-semibold px-5 py-2.5 rounded-lg"
+                className={buttonClasses('secondary')}
               >
-                <Mail className="h-4 w-4" /> {t.failure.ctaHelp}
+                <Mail className="h-4 w-4" aria-hidden="true" />
+                {t.failure.ctaHelp}
               </a>
             </div>
           </>
@@ -161,34 +156,34 @@ const PaymentResult: React.FC<PaymentResultProps> = ({
 
         {state === 'pending' && (
           <>
-            <div className="border border-gray-100 rounded-xl px-5 divide-y divide-gray-100">
+            <div className="rounded-control border border-line-100 px-5">
               {data?.reference && (
-                <KVRow label={t.pending.referenceLabel} value={data.reference} mono />
+                <DetailRow label={t.pending.referenceLabel} value={data.reference} mono />
               )}
               {(data?.gatewayReference || data?.paystackReference) && (
-                <KVRow label="Gateway Reference" value={data.gatewayReference || data.paystackReference} mono />
+                <DetailRow
+                  label="Gateway Reference"
+                  value={data.gatewayReference || data.paystackReference}
+                  mono
+                />
               )}
             </div>
-            <div className="flex flex-wrap gap-3 pt-2">
-              <button
-                type="button"
-                onClick={onCheckStatus}
-                className="inline-flex items-center gap-2 bg-[#0a3d91] hover:bg-[#0b46a8] text-white font-semibold px-5 py-2.5 rounded-lg shadow-sm"
-              >
-                <HelpCircle className="h-4 w-4" /> {t.pending.ctaCheck}
-              </button>
-              <button
-                type="button"
+            <div className="flex flex-wrap gap-3">
+              <Button onClick={onCheckStatus} leadingIcon={<HelpCircle className="h-4 w-4" />}>
+                {t.pending.ctaCheck}
+              </Button>
+              <Button
+                variant="secondary"
                 onClick={onViewHistory}
-                className="inline-flex items-center gap-2 border border-gray-200 bg-white hover:bg-gray-50 text-gray-800 font-semibold px-5 py-2.5 rounded-lg"
+                leadingIcon={<History className="h-4 w-4" />}
               >
-                <History className="h-4 w-4" /> {t.pending.ctaHistory}
-              </button>
+                {t.pending.ctaHistory}
+              </Button>
             </div>
           </>
         )}
       </div>
-    </div>
+    </Card>
   );
 };
 
