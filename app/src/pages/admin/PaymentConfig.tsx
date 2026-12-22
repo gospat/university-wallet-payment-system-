@@ -1,13 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { Save, RotateCcw, Settings, CreditCard, Shield } from 'lucide-react';
+import { Save, RotateCcw, CreditCard, Shield } from 'lucide-react';
 import PortalShell from '../../components/PortalShell';
-import ConfirmAction from '../../components/ConfirmAction';
 import Modal from '../../components/Modal';
 import { useAuth } from '../../context/AuthContext';
 import { paymentConfigApi, PaymentConfigOut, GatewayStatus } from '../../services/adminApi';
 import { navCounters, NavCounters } from '../../services/api';
 import { useLocation } from 'react-router-dom';
 import { i18n } from '../../i18n/en';
+import {
+  Alert,
+  Button,
+  Card,
+  CardBody,
+  ConfirmDialog,
+  PageHeader,
+  Skeleton,
+  StatusBadge,
+} from '../../components/ui';
+import { cn } from '../../lib/cn';
 
 type AlertState = { isOpen: boolean; title: string; message: string; type: 'error' | 'success' };
 
@@ -103,143 +113,143 @@ const PaymentConfigPage: React.FC = () => {
       showGlobalSearch
       navCounters={navCounts}
     >
-      <div className="w-full space-y-6 pb-20 relative">
-        <div className="mb-6">
-          <div className="flex items-center gap-3 mb-2">
-            <div className="p-2 bg-gray-100 rounded-lg">
-              <Settings className="h-6 w-6 text-gray-700" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold text-gray-900">Payment Configuration</h1>
-            </div>
-          </div>
-        </div>
+      <div className="w-full space-y-6 pb-20">
+        <PageHeader
+          title="Payment Configuration"
+          description="Choose which payment gateway routes new student payments. Existing transactions are unaffected."
+        />
 
         {loading && (
-          <div className="flex items-center justify-center py-16">
-            <svg className="animate-spin h-8 w-8 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-            </svg>
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+            {[0, 1].map((i) => (
+              <Card key={i}>
+                <CardBody className="space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <Skeleton className="h-10 w-10" />
+                      <div className="space-y-2">
+                        <Skeleton className="h-4 w-24" />
+                        <Skeleton className="h-3 w-16" />
+                      </div>
+                    </div>
+                    <Skeleton className="h-6 w-16" />
+                  </div>
+                  <Skeleton className="h-4 w-full" />
+                  <Skeleton className="h-4 w-3/4" />
+                </CardBody>
+              </Card>
+            ))}
           </div>
         )}
 
         {!loading && (
-          <div className="w-full max-w-6xl">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+          <div className="w-full max-w-6xl space-y-6">
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
               {gateways.map((gw) => {
                 const isActive = selectedGateway === gw.key;
                 const isSelected = selectedGateway === gw.key;
                 return (
-                  <div
+                  <label
                     key={gw.key}
-                    onClick={() => setSelectedGateway(gw.key)}
-                    className={`cursor-pointer rounded-xl border transition-all duration-200 overflow-hidden ${
+                    className={cn(
+                      'block cursor-pointer overflow-hidden rounded-card border transition-all duration-[var(--dur-micro)] ease-standard',
                       isSelected
-                        ? 'ring-2 ring-blue-500 bg-blue-50/30 shadow-md border-blue-200'
-                        : 'border-gray-200 bg-white hover:border-gray-300 hover:shadow-sm'
-                    }`}
+                        ? 'border-brand-200 bg-brand-50/30 shadow-card ring-2 ring-brand-500'
+                        : 'border-line-200 bg-surface hover:border-line-300 hover:shadow-card',
+                    )}
                   >
                     <div className="p-6">
-                      <div className="flex items-start justify-between mb-4">
-                        <div className="flex items-center gap-3">
-                          <div className={`p-2.5 rounded-lg ${
-                            gw.key === 'PAYSTACK' ? 'bg-blue-50' : 'bg-emerald-50'
-                          }`}>
-                            <CreditCard className={`h-5 w-5 ${
-                              gw.key === 'PAYSTACK' ? 'text-blue-700' : 'text-emerald-700'
-                            }`} />
+                      <div className="mb-4 flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div
+                            className={cn(
+                              'rounded-control p-2.5',
+                              gw.key === 'PAYSTACK' ? 'bg-brand-50 text-brand-700' : 'bg-gold-50 text-gold-600',
+                            )}
+                          >
+                            <CreditCard className="h-5 w-5" aria-hidden="true" />
                           </div>
-                          <div>
-                            <h3 className="text-lg font-bold text-gray-900">{gw.label}</h3>
-                            <p className="text-xs font-mono text-gray-500 uppercase tracking-wide">{gw.key}</p>
+                          <div className="min-w-0">
+                            <h3 className="text-card-title text-ink-900">{gw.label}</h3>
+                            <p className="break-all font-mono text-caption uppercase tracking-wide text-ink-500">
+                              {gw.key}
+                            </p>
                           </div>
                         </div>
-                        <span className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium border ${
-                          isActive
-                            ? 'bg-green-50 text-green-700 border-green-200'
-                            : 'bg-gray-100 text-gray-700 border-gray-200'
-                        }`}>
-                          {isActive ? 'Active' : 'Inactive'}
-                        </span>
+                        <StatusBadge
+                          status={isActive ? 'ACTIVE' : 'INACTIVE'}
+                          label={isActive ? 'Active' : 'Inactive'}
+                        />
                       </div>
 
-                      <div className="flex items-start gap-3 mb-4">
+                      <div className="mb-4 flex items-start gap-3">
                         <input
                           type="radio"
                           name="gateway"
                           checked={isSelected}
                           onChange={() => setSelectedGateway(gw.key)}
-                          className="mt-0.5 h-4 w-4 text-blue-600 border-gray-300 focus:ring-blue-500"
+                          className="mt-0.5 h-4 w-4 border-line-300 text-brand-600 focus:ring-brand-500"
                         />
-                        <p className="text-sm text-gray-600 leading-relaxed flex-1">
+                        <p className="flex-1 text-body-sm leading-relaxed text-ink-600">
                           {GATEWAY_DESCRIPTIONS[gw.key] ?? gw.label}
                         </p>
                       </div>
 
                       {isActive && (
-                        <div className="flex items-center gap-2 px-3 py-2 bg-green-50/50 rounded-lg border border-green-200/60">
-                          <Shield className="h-4 w-4 text-green-600 shrink-0" />
-                          <span className="text-xs font-medium text-green-700">Currently routing live payments</span>
+                        <div className="flex items-center gap-2 rounded-control border border-success-line bg-success-soft px-3 py-2">
+                          <Shield className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+                          <span className="text-caption font-medium text-success">Currently routing live payments</span>
                         </div>
                       )}
                     </div>
-                  </div>
+                  </label>
                 );
               })}
             </div>
 
-            <div className="border border-gray-200 bg-gray-50 rounded-lg p-4 flex items-start gap-3">
-              <Shield className="h-5 w-5 text-gray-500 shrink-0 mt-0.5" />
-              <div className="text-sm text-gray-600">
-                <span className="font-medium text-gray-700">Security note:</span>{' '}
-                Gateway public keys live in environment variables only; never displayed or editable here for security.
-              </div>
-            </div>
+            <Alert
+              tone="info"
+              title="Security note"
+              icon={<Shield className="h-4.5 w-4.5" aria-hidden="true" />}
+            >
+              Gateway public keys live in environment variables only; never displayed or editable here for security.
+            </Alert>
 
             {(isChanged || originalGateway !== null) && (
-              <div className="fixed bottom-6 right-6 z-30 bg-white border border-gray-200 rounded-xl shadow-lg p-4 flex items-center gap-3">
-                <button
-                  type="button"
+              <div className="fixed bottom-4 right-4 z-30 flex max-w-[calc(100vw-2rem)] flex-wrap items-center justify-end gap-3 rounded-card border border-line-200 bg-surface p-3 shadow-card sm:bottom-6 sm:right-6">
+                <Button
+                  variant="secondary"
+                  leadingIcon={<RotateCcw className="h-4 w-4" aria-hidden="true" />}
                   onClick={handleCancel}
                   disabled={saving}
-                  className="inline-flex items-center gap-2 px-4 py-2 border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 text-sm font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <RotateCcw className="h-4 w-4" />
                   Cancel
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  leadingIcon={<Save className="h-4 w-4" aria-hidden="true" />}
                   onClick={handleSaveClick}
                   disabled={saving || !isChanged}
-                  className="inline-flex items-center gap-2 px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg shadow-sm transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  loading={saving}
                 >
-                  {saving ? (
-                    <svg className="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                    </svg>
-                  ) : (
-                    <Save className="h-4 w-4" />
-                  )}
                   Save Changes
-                </button>
+                </Button>
               </div>
             )}
           </div>
         )}
       </div>
 
-      <ConfirmAction
+      <ConfirmDialog
         isOpen={showConfirm}
         onClose={() => !saving && setShowConfirm(false)}
         onConfirm={handleConfirmSave}
         title={`Switch payment gateway to ${selectedGateway}?`}
         description={`Confirm switch active payment gateway to ${selectedGateway}? This will immediately route ALL new student payments to ${selectedGateway}. Existing Paystack/ALATPAY transactions are unaffected.`}
-        resourceLabel={`Payment Gateway → ${selectedGateway}`}
+        objectLabel={`Payment Gateway → ${selectedGateway}`}
+        reversible
         confirmLabel={`Switch to ${selectedGateway}`}
-        confirmVariant="primary"
         cancelLabel="Keep Current Gateway"
+        destructive={false}
         loading={saving}
       />
 
@@ -248,19 +258,12 @@ const PaymentConfigPage: React.FC = () => {
         onClose={() => setAlert({ ...alert, isOpen: false })}
         title={alert.title}
         footer={
-          <button
-            onClick={() => setAlert({ ...alert, isOpen: false })}
-            className={`px-6 py-2 rounded-lg font-bold text-white shadow-md transition-all ${
-              alert.type === 'success' ? 'bg-green-600 hover:bg-green-700 shadow-green-200' : 'bg-red-600 hover:bg-red-700 shadow-red-200'
-            }`}
-          >
-            Acknowledge
-          </button>
+          <Button onClick={() => setAlert({ ...alert, isOpen: false })}>Acknowledge</Button>
         }
       >
-        <div className="py-4">
-          <p className="text-gray-700 text-lg">{alert.message}</p>
-        </div>
+        <Alert tone={alert.type === 'success' ? 'success' : 'danger'}>
+          <span className="whitespace-pre-wrap break-words">{alert.message}</span>
+        </Alert>
       </Modal>
     </PortalShell>
   );

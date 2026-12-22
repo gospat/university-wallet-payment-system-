@@ -3,20 +3,22 @@
 // Export buttons for Excel/PDF of the centre list itself, permission-guarded.
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import PortalShell from '../../components/PortalShell';
 import { useAuth } from '../../context/AuthContext';
 import { navCounters, NavCounters } from '../../services/api';
 import api from '../../services/api';
 import { i18n } from '../../i18n/en';
 import {
-  ArrowLeft, Download, FileSpreadsheet, FileText,
-  Loader2, AlertTriangle, CheckCircle2, XCircle, Clock, Filter,
-  ChevronLeft, ChevronRight, FileJson, Eye,
+  Download, FileSpreadsheet, FileText, Loader2, FileJson, Eye,
 } from 'lucide-react';
 import {
   getExportCentre, downloadBlob,
 } from '../../services/reportsApi';
+import {
+  Badge, Button, Card, CardBody, DropdownMenu, EmptyState, ErrorState,
+  PageHeader, Table, TableSkeleton, TableWrap, TBody, TD, TH, THead, TR, useToast,
+} from '../../components/ui';
+import type { BadgeTone, MenuItem } from '../../components/ui';
 
 type Role = 'BURSARY' | 'ADMIN';
 export interface ExportCentrePageProps { role: Role; activePath: string; }
@@ -37,20 +39,20 @@ const fmtBytes = (n: number | null | undefined) => {
   return `${(v / 1024 / 1024).toFixed(2)} MB`;
 };
 
-type StatusBadgeKind = 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'QUEUED';
-const statusStyle = (s: string): { cls: string; icon: any; label: string } => {
-  switch ((s || '').toUpperCase() as StatusBadgeKind) {
+const statusMeta = (s: string): { tone: BadgeTone; label: string } => {
+  switch ((s || '').toUpperCase()) {
     case 'COMPLETED':
-      return { cls: 'bg-emerald-50 text-emerald-800 border-emerald-200', icon: CheckCircle2, label: 'Completed' };
+      return { tone: 'success', label: 'Completed' };
     case 'FAILED':
-      return { cls: 'bg-red-50 text-red-800 border-red-200', icon: XCircle, label: 'Failed' };
+      return { tone: 'danger', label: 'Failed' };
     case 'PROCESSING':
-      return { cls: 'bg-sky-50 text-sky-800 border-sky-200', icon: Loader2, label: 'Processing' };
+      return { tone: 'info', label: 'Processing' };
     case 'QUEUED':
+      return { tone: 'warning', label: 'Queued' };
     case 'PENDING':
-      return { cls: 'bg-amber-50 text-amber-800 border-amber-200', icon: Clock, label: s?.toUpperCase() === 'QUEUED' ? 'Queued' : 'Pending' };
+      return { tone: 'warning', label: 'Pending' };
     default:
-      return { cls: 'bg-gray-50 text-gray-700 border-gray-200', icon: AlertTriangle, label: s || 'Unknown' };
+      return { tone: 'neutral', label: s || 'Unknown' };
   }
 };
 
@@ -58,20 +60,17 @@ const formatIcon = (fmt: string) => {
   switch ((fmt || '').toUpperCase()) {
     case 'XLSX':
     case 'EXCEL':
-      return <FileSpreadsheet className="h-4 w-4 text-emerald-700" />;
+      return <FileSpreadsheet className="h-4 w-4 text-success" aria-hidden="true" />;
     case 'PDF':
-      return <FileText className="h-4 w-4 text-rose-700" />;
+      return <FileText className="h-4 w-4 text-danger" aria-hidden="true" />;
     default:
-      return <FileJson className="h-4 w-4 text-gray-600" />;
+      return <FileJson className="h-4 w-4 text-ink-600" aria-hidden="true" />;
   }
 };
 
-type ToastKind = 'ok' | 'err' | 'info';
-interface ToastState { kind: ToastKind; text: string; }
-
 const ExportCentrePage: React.FC<ExportCentrePageProps> = ({ role, activePath }) => {
   const { user, logout } = useAuth();
-  const navigate = useNavigate();
+  const toast = useToast();
   const userPerms = (user?.permissions as string[] | undefined) ?? [];
   const isSuperAdmin = user?.role === 'ADMIN' && (user as any)?.isSuperAdmin === true;
   const [navCounts, setNavCounts] = useState<NavCounters>({});
@@ -83,7 +82,6 @@ const ExportCentrePage: React.FC<ExportCentrePageProps> = ({ role, activePath })
   const [expandedId, setExpandedId] = useState<number | string | null>(null);
   const [downloadingId, setDownloadingId] = useState<number | string | null>(null);
   const [exporting, setExporting] = useState<'xlsx' | 'pdf' | null>(null);
-  const [toast, setToast] = useState<ToastState | null>(null);
 
   useEffect(() => { navCounters().then(setNavCounts).catch(() => {}); }, []);
 
@@ -106,17 +104,12 @@ const ExportCentrePage: React.FC<ExportCentrePageProps> = ({ role, activePath })
     ? `Bursary: ${user?.firstName ?? ''} ${user?.lastName ?? ''}`.trim()
     : i18n.portals.admin.dashboardGreeting(`${user?.firstName ?? ''} ${user?.lastName ?? ''}`.trim() || 'Admin');
 
-  const fireToast = (kind: ToastKind, text: string, ms = 4500) => {
-    setToast({ kind, text });
-    window.setTimeout(() => setToast((t) => (t && t.text === text ? null : t)), ms);
-  };
-
   const canXlsx = hasPerm('REPORTS_EXPORT_EXCEL', userPerms, isSuperAdmin);
   const canPdf = hasPerm('REPORTS_EXPORT_PDF', userPerms, isSuperAdmin);
 
   const downloadExport = async (row: any) => {
     const id = row.reportUuid || row.uuid || row.id;
-    if (!id) { fireToast('err', 'No report UUID to download'); return; }
+    if (!id) { toast.error('No report UUID to download'); return; }
     try {
       setDownloadingId(id);
       const resp = await api.get(`/reports/download/${encodeURIComponent(String(id))}`, { responseType: 'blob', timeout: 120000 });
@@ -124,10 +117,10 @@ const ExportCentrePage: React.FC<ExportCentrePageProps> = ({ role, activePath })
         const fname = row.reportName ? `${row.reportName.replace(/\s+/g, '_')}_${id.slice(0, 8)}` : `export_${id}`;
         const ext = String(row.format || 'xlsx').toLowerCase() === 'pdf' ? 'pdf' : 'xlsx';
         downloadBlob(resp.data, `${fname}.${ext}`);
-        fireToast('info', 'Download started');
+        toast.info('Download started');
       }
     } catch (e: any) {
-      fireToast('err', 'Download failed: ' + String(e?.message ?? e).slice(0, 150));
+      toast.error('Download failed: ' + String(e?.message ?? e).slice(0, 150));
     } finally {
       setDownloadingId(null);
     }
@@ -135,7 +128,7 @@ const ExportCentrePage: React.FC<ExportCentrePageProps> = ({ role, activePath })
 
   const runExport = async (format: 'xlsx' | 'pdf') => {
     const perm = format === 'xlsx' ? 'REPORTS_EXPORT_EXCEL' : 'REPORTS_EXPORT_PDF';
-    if (!hasPerm(perm, userPerms, isSuperAdmin)) { fireToast('err', `Missing permission ${perm}`); return; }
+    if (!hasPerm(perm, userPerms, isSuperAdmin)) { toast.error(`Missing permission ${perm}`); return; }
     try {
       setExporting(format);
       const resp = await api.post(`/reports/export-centre/export?format=${format}`, {}, { responseType: 'blob', timeout: 120000 });
@@ -145,16 +138,16 @@ const ExportCentrePage: React.FC<ExportCentrePageProps> = ({ role, activePath })
         try {
           const parsed = JSON.parse(txt);
           const jobId = parsed.jobId ? ` JobId: ${parsed.jobId}` : '';
-          fireToast('ok', `Queued! You will receive an email when ready.${jobId}`, 6500);
+          toast.success(`Queued! You will receive an email when ready.${jobId}`);
         } catch {
-          fireToast('info', txt || 'Queued for processing');
+          toast.info(txt || 'Queued for processing');
         }
       } else if (resp.data instanceof Blob) {
         downloadBlob(resp.data, `export-centre_${Date.now()}.${format === 'xlsx' ? 'xlsx' : 'pdf'}`);
-        fireToast('info', `Downloaded ${format.toUpperCase()}`);
+        toast.info(`Downloaded ${format.toUpperCase()}`);
       }
     } catch (e: any) {
-      fireToast('err', 'Export failed: ' + String(e?.message ?? e).slice(0, 150));
+      toast.error('Export failed: ' + String(e?.message ?? e).slice(0, 150));
     } finally {
       setExporting(null);
     }
@@ -162,204 +155,227 @@ const ExportCentrePage: React.FC<ExportCentrePageProps> = ({ role, activePath })
 
   const goPage = (delta: number) => setPage((p) => Math.max(1, p + delta));
 
-  const content = (
-    <div className="px-6 py-6 md:px-8 lg:px-10">
-      {toast && (
-        <div className={`fixed top-5 right-5 z-[100] inline-flex items-center gap-2 rounded-xl border px-4 py-3 text-sm shadow-lg max-w-md ${
-          toast.kind === 'ok' ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-          : toast.kind === 'err' ? 'bg-red-50 text-red-800 border-red-200'
-          : 'bg-sky-50 text-sky-800 border-sky-200'
-        }`}>
-          {toast.kind === 'ok' ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertTriangle className="h-4 w-4 shrink-0" />}
-          <span className="font-medium">{toast.text}</span>
-          <button type="button" onClick={() => setToast(null)} className="ml-1 opacity-60 hover:opacity-100">
-            <Filter className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
+  const buildRowMenu = (r: any): MenuItem[] => {
+    const id = r.reportUuid || r.uuid || r.id;
+    const isExp = expandedId === id;
+    const completed = (r.status || '').toUpperCase() === 'COMPLETED';
+    return [
+      {
+        id: 'view',
+        label: isExp ? 'Hide filters snapshot' : 'View filters snapshot',
+        icon: <Eye className="h-4 w-4" aria-hidden="true" />,
+        onClick: () => setExpandedId(isExp ? null : id),
+      },
+      {
+        id: 'download',
+        label: 'Download',
+        icon: downloadingId === id
+          ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          : <Download className="h-4 w-4" aria-hidden="true" />,
+        disabled: !completed || downloadingId === id,
+        onClick: () => downloadExport(r),
+      },
+    ];
+  };
 
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <button type="button" onClick={() => navigate('/bursary/reports/centre')} className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-gray-800 mb-2">
-            <ArrowLeft className="h-3 w-3" /> Back to Reports Centre
-          </button>
-          <div className="text-xs text-sky-700 font-semibold tracking-widest mb-1">ACCOUNTING • EXPORT CENTRE</div>
-          <h1 className="text-2xl font-extrabold text-gray-900">Export Centre</h1>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => runExport('xlsx')}
-            disabled={!!exporting || !canXlsx}
-            title={canXlsx ? 'Download Excel' : 'Missing REPORTS_EXPORT_EXCEL permission'}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {exporting === 'xlsx' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
-            Download Excel
-          </button>
-          <button
-            type="button"
-            onClick={() => runExport('pdf')}
-            disabled={!!exporting || !canPdf}
-            title={canPdf ? 'Download PDF' : 'Missing REPORTS_EXPORT_PDF permission'}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold bg-rose-700 hover:bg-rose-800 text-white disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {exporting === 'pdf' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
-            Download PDF
-          </button>
+  const renderSnapshot = (r: any) => (
+    <div className="grid grid-cols-1 gap-3 text-body-sm md:grid-cols-3">
+      <div>
+        <div className="mb-1 text-badge font-semibold uppercase tracking-wide text-ink-500">Period</div>
+        <div className="font-mono text-ink-700">
+          {r.dateRangeStart || r.dateFrom ? `${r.dateRangeStart || r.dateFrom} → ${r.dateRangeEnd || r.dateTo || '—'}` : '—'}
         </div>
       </div>
-
-      {err && (
-        <div className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 font-mono">{err}</div>
-      )}
-
-      <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100 flex-wrap gap-3">
-          <div className="text-sm font-semibold text-gray-800 flex items-center gap-2">
-            <span className="text-gray-400 mr-1">Recent Exports</span>
-            <span className="inline-flex items-center rounded-full bg-gray-100 text-gray-700 px-2 py-0.5 text-xs font-mono">
-              {rows.length.toLocaleString()} rows
-            </span>
-            {loading && <span className="inline-flex items-center gap-1 text-xs text-gray-500"><Loader2 className="h-3 w-3 animate-spin" />Loading…</span>}
-          </div>
-          <div className="text-xs text-gray-500">
-            Page {page} • {pageSize} / page{total != null ? ` • ${Number(total).toLocaleString()} total` : ''}
-          </div>
+      <div>
+        <div className="mb-1 text-badge font-semibold uppercase tracking-wide text-ink-500">Report UUID</div>
+        <div className="break-all font-mono text-ink-700">{r.reportUuid || r.uuid || '—'}</div>
+      </div>
+      <div>
+        <div className="mb-1 text-badge font-semibold uppercase tracking-wide text-ink-500">Error (if any)</div>
+        <div className="font-mono text-danger">{r.errorMessage || r.error || '—'}</div>
+      </div>
+      <div className="md:col-span-3">
+        <div className="mb-1 text-badge font-semibold uppercase tracking-wide text-ink-500">
+          Filters Snapshot (JSON — exact filters sent to aggregator at export time)
         </div>
-
-        {!Array.isArray(rows) || rows.length === 0 ? (
-          <div className="p-10 text-center text-gray-500 text-sm">
-            <FileText className="h-10 w-10 text-gray-300 mx-auto mb-2" />
-            No exports yet. Run any report and export it to populate this list.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full text-xs">
-              <thead className="bg-gray-50">
-                <tr>
-                  <th className="px-3 py-2 font-semibold text-gray-700 text-left border-b whitespace-nowrap">Report</th>
-                  <th className="px-3 py-2 font-semibold text-gray-700 text-left border-b whitespace-nowrap">Format</th>
-                  <th className="px-3 py-2 font-semibold text-gray-700 text-left border-b whitespace-nowrap">Generated</th>
-                  <th className="px-3 py-2 font-semibold text-gray-700 text-left border-b whitespace-nowrap">By</th>
-                  <th className="px-3 py-2 font-semibold text-gray-700 text-right border-b whitespace-nowrap">Rows</th>
-                  <th className="px-3 py-2 font-semibold text-gray-700 text-right border-b whitespace-nowrap">Size</th>
-                  <th className="px-3 py-2 font-semibold text-gray-700 text-left border-b whitespace-nowrap">Status</th>
-                  <th className="px-3 py-2 font-semibold text-gray-700 text-center border-b whitespace-nowrap">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r: any) => {
-                  const id = r.reportUuid || r.uuid || r.id;
-                  const isExp = expandedId === id;
-                  const s = statusStyle(r.status);
-                  const StatIcon = s.icon;
-                  const disabledDl = (r.status || '').toUpperCase() !== 'COMPLETED';
-                  return (
-                    <React.Fragment key={String(id ?? (r as any).index ?? Math.random())}>
-                      <tr className="border-b border-gray-50 hover:bg-amber-50/40">
-                        <td className="px-3 py-2">
-                          <div className="font-semibold text-gray-800">{r.reportName || r.reportType || '—'}</div>
-                          <div className="text-[10px] text-gray-500 font-mono">{r.reportType || ''}</div>
-                        </td>
-                        <td className="px-3 py-2 whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1">
-                            {formatIcon(r.format)} <span className="font-mono uppercase">{r.format || '—'}</span>
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 whitespace-nowrap text-gray-600">
-                          {r.createdAt ? new Date(r.createdAt).toLocaleString() : r.dateRangeStart || '—'}
-                        </td>
-                        <td className="px-3 py-2 whitespace-nowrap">
-                          <div className="text-gray-800">{r.generatedByName || r.generatedBy || (r.generatedById ? `User #${r.generatedById}` : '—')}</div>
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums font-mono">{r.rowCount != null ? Number(r.rowCount).toLocaleString() : '—'}</td>
-                        <td className="px-3 py-2 text-right tabular-nums font-mono">{fmtBytes(r.fileSizeBytes)}</td>
-                        <td className="px-3 py-2 whitespace-nowrap">
-                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold ${s.cls}`}>
-                            <StatIcon className={`h-3 w-3 ${(s.label === 'Processing') ? 'animate-spin' : ''}`} />
-                            {s.label}
-                          </span>
-                          {r.jobId && <div className="text-[10px] font-mono text-gray-500 mt-1">Job: {String(r.jobId).slice(0, 12)}…</div>}
-                        </td>
-                        <td className="px-3 py-2 whitespace-nowrap text-center">
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => setExpandedId(isExp ? null : id)}
-                              title="View filters snapshot"
-                              className="inline-flex items-center justify-center h-7 w-7 rounded-md text-gray-600 hover:bg-gray-100 border border-gray-200"
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => downloadExport(r)}
-                              disabled={disabledDl || downloadingId === id || !!r.downloadUrl === false && !id}
-                              title={disabledDl ? 'Download available only when COMPLETED' : 'Download file'}
-                              className="inline-flex items-center justify-center h-7 px-2 gap-1 rounded-md text-xs font-semibold bg-amber-600 hover:bg-amber-700 text-white disabled:opacity-40 disabled:cursor-not-allowed"
-                            >
-                              {downloadingId === id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Download className="h-3 w-3" />}
-                              Download
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                      {isExp && (
-                        <tr className="border-b border-gray-50 bg-gray-50">
-                          <td colSpan={8} className="px-4 py-3">
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-[11px]">
-                              <div>
-                                <div className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1">Period</div>
-                                <div className="font-mono text-gray-700">
-                                  {r.dateRangeStart || r.dateFrom ? `${r.dateRangeStart || r.dateFrom} → ${r.dateRangeEnd || r.dateTo || '—'}` : '—'}
-                                </div>
-                              </div>
-                              <div>
-                                <div className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1">Report UUID</div>
-                                <div className="font-mono text-gray-700 break-all">{r.reportUuid || r.uuid || '—'}</div>
-                              </div>
-                              <div>
-                                <div className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1">Error (if any)</div>
-                                <div className="font-mono text-red-700">{r.errorMessage || r.error || '—'}</div>
-                              </div>
-                              <div className="md:col-span-3">
-                                <div className="text-[10px] uppercase tracking-wider font-bold text-gray-500 mb-1">
-                                  Filters Snapshot (JSON — exact filters sent to aggregator at export time)
-                                </div>
-                                <pre className="bg-white border border-gray-200 rounded-lg p-3 text-gray-700 overflow-x-auto font-mono whitespace-pre-wrap break-words max-h-[280px]">
+        <pre className="max-h-[280px] overflow-x-auto whitespace-pre-wrap break-words rounded-control border border-line-200 bg-surface-muted p-3 font-mono text-ink-700">
 {r.filters ? (typeof r.filters === 'string' ? r.filters : JSON.stringify(r.filters, null, 2)) : '{}'}
-                                </pre>
-                              </div>
-                            </div>
-                          </td>
-                        </tr>
-                      )}
-                    </React.Fragment>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+        </pre>
+      </div>
+    </div>
+  );
 
-        <div className="flex items-center justify-between px-5 py-3 border-t border-gray-100 text-xs text-gray-600 font-medium">
-          <span className="text-gray-500">
+  const content = (
+    <div className="w-full space-y-6">
+      <PageHeader
+        breadcrumb={[
+          { label: 'Reports Centre', to: '/bursary/reports/centre' },
+          { label: 'Export Centre' },
+        ]}
+        title="Export Centre"
+        description="Review recently generated report exports and download completed artefacts."
+        actions={
+          <>
+            <Button
+              leadingIcon={<FileSpreadsheet className="h-4 w-4" aria-hidden="true" />}
+              loading={exporting === 'xlsx'}
+              disabled={!!exporting || !canXlsx}
+              title={canXlsx ? 'Download Excel' : 'Missing REPORTS_EXPORT_EXCEL permission'}
+              onClick={() => runExport('xlsx')}
+            >
+              Download Excel
+            </Button>
+            <DropdownMenu
+              triggerLabel="More export options"
+              items={[
+                {
+                  id: 'pdf',
+                  label: 'Download PDF',
+                  icon: <FileText className="h-4 w-4" aria-hidden="true" />,
+                  disabled: !!exporting || !canPdf,
+                  onClick: () => runExport('pdf'),
+                },
+              ]}
+            />
+          </>
+        }
+      />
+
+      {loading && rows.length === 0 ? (
+        <TableWrap>
+          <TableSkeleton rows={8} cols={6} />
+        </TableWrap>
+      ) : err ? (
+        <TableWrap>
+          <ErrorState
+            title="Could not load the export centre"
+            description="Something went wrong while loading recent exports. Please try again."
+            action={<Button variant="secondary" onClick={() => { fetchData(); }}>Retry</Button>}
+          />
+        </TableWrap>
+      ) : rows.length === 0 ? (
+        <TableWrap>
+          <EmptyState
+            icon={<FileText className="h-6 w-6" aria-hidden="true" />}
+            title="No exports yet"
+            description="Run any report and export it to populate this list."
+          />
+        </TableWrap>
+      ) : (
+        <>
+          <div className="space-y-3 md:hidden">
+            {rows.map((r: any) => {
+              const id = r.reportUuid || r.uuid || r.id;
+              const isExp = expandedId === id;
+              const meta = statusMeta(r.status);
+              return (
+                <Card key={String(id ?? (r as any).index ?? Math.random())}>
+                  <CardBody className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-ink-900">{r.reportName || r.reportType || '—'}</div>
+                      <div className="mt-0.5 font-mono text-caption text-ink-500">{r.reportType || ''}</div>
+                      <div className="mt-1 flex items-center gap-1.5 text-caption text-ink-600">
+                        {formatIcon(r.format)} <span className="font-mono uppercase">{r.format || '—'}</span>
+                      </div>
+                      <div className="mt-1 text-caption text-ink-500">
+                        {r.createdAt ? new Date(r.createdAt).toLocaleString() : r.dateRangeStart || '—'}
+                      </div>
+                      <div className="mt-0.5 text-caption text-ink-500">
+                        {r.generatedByName || r.generatedBy || (r.generatedById ? `User #${r.generatedById}` : '—')}
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <Badge tone={meta.tone}>{meta.label}</Badge>
+                        {r.jobId && <span className="font-mono text-caption text-ink-500">Job: {String(r.jobId).slice(0, 12)}…</span>}
+                      </div>
+                      <div className="mt-1 font-mono text-caption text-ink-500">
+                        {r.rowCount != null ? Number(r.rowCount).toLocaleString() : '—'} rows · {fmtBytes(r.fileSizeBytes)}
+                      </div>
+                    </div>
+                    <DropdownMenu triggerLabel="Row actions" items={buildRowMenu(r)} />
+                  </CardBody>
+                  {isExp && <div className="border-t border-line-100 px-4 py-3">{renderSnapshot(r)}</div>}
+                </Card>
+              );
+            })}
+          </div>
+
+          <div className="hidden md:block">
+            <TableWrap>
+              <Table>
+                <THead>
+                  <tr>
+                    <TH>Report</TH>
+                    <TH>Format</TH>
+                    <TH className="hidden lg:table-cell">Generated</TH>
+                    <TH className="hidden lg:table-cell">By</TH>
+                    <TH>Rows</TH>
+                    <TH className="hidden lg:table-cell">Size</TH>
+                    <TH>Status</TH>
+                    <TH>Actions</TH>
+                  </tr>
+                </THead>
+                <TBody>
+                  {rows.map((r: any) => {
+                    const id = r.reportUuid || r.uuid || r.id;
+                    const isExp = expandedId === id;
+                    const meta = statusMeta(r.status);
+                    return (
+                      <React.Fragment key={String(id ?? (r as any).index ?? Math.random())}>
+                        <TR>
+                          <TD className="whitespace-nowrap">
+                            <div className="font-medium text-ink-900">{r.reportName || r.reportType || '—'}</div>
+                            <div className="font-mono text-caption text-ink-500">{r.reportType || ''}</div>
+                          </TD>
+                          <TD className="whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1.5">
+                              {formatIcon(r.format)} <span className="font-mono uppercase">{r.format || '—'}</span>
+                            </span>
+                          </TD>
+                          <TD className="hidden whitespace-nowrap text-caption text-ink-600 lg:table-cell">
+                            {r.createdAt ? new Date(r.createdAt).toLocaleString() : r.dateRangeStart || '—'}
+                          </TD>
+                          <TD className="hidden whitespace-nowrap lg:table-cell">
+                            {r.generatedByName || r.generatedBy || (r.generatedById ? `User #${r.generatedById}` : '—')}
+                          </TD>
+                          <TD className="whitespace-nowrap text-right font-mono tabular-nums">
+                            {r.rowCount != null ? Number(r.rowCount).toLocaleString() : '—'}
+                          </TD>
+                          <TD className="hidden whitespace-nowrap text-right font-mono tabular-nums lg:table-cell">{fmtBytes(r.fileSizeBytes)}</TD>
+                          <TD className="whitespace-nowrap">
+                            <Badge tone={meta.tone}>{meta.label}</Badge>
+                            {r.jobId && <div className="mt-1 font-mono text-caption text-ink-500">Job: {String(r.jobId).slice(0, 12)}…</div>}
+                          </TD>
+                          <TD className="whitespace-nowrap">
+                            <DropdownMenu triggerLabel="Row actions" items={buildRowMenu(r)} />
+                          </TD>
+                        </TR>
+                        {isExp && (
+                          <TR className="bg-surface-muted hover:bg-surface-muted">
+                            <TD colSpan={8} className="px-4 py-3">{renderSnapshot(r)}</TD>
+                          </TR>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </TBody>
+              </Table>
+            </TableWrap>
+          </div>
+        </>
+      )}
+
+      {!err && rows.length > 0 && (
+        <div className="flex flex-col gap-4 px-1 py-1 text-body-sm text-ink-500 sm:flex-row sm:items-center sm:justify-between">
+          <div>
             {total != null ? `${Math.min(page * pageSize, Number(total)).toLocaleString()} of ${Number(total).toLocaleString()}` : `Page ${page}`}
-          </span>
-          <div className="flex items-center gap-1">
-            <button className="px-2 py-1 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-40"
-              disabled={page <= 1 || loading} onClick={() => goPage(-1)}>
-              <ChevronLeft className="h-3 w-3" />
-            </button>
-            <span className="px-2 font-mono tabular-nums">{page}</span>
-            <button className="px-2 py-1 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-40"
-              disabled={total != null ? page * pageSize >= Number(total) : false} onClick={() => goPage(+1)}>
-              <ChevronRight className="h-3 w-3" />
-            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => goPage(-1)} disabled={page <= 1 || loading}>Prev</Button>
+            <span className="min-w-[4rem] text-center font-medium text-ink-900">Page {page}</span>
+            <Button size="sm" variant="secondary" onClick={() => goPage(+1)} disabled={total != null ? page * pageSize >= Number(total) : false}>Next</Button>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 

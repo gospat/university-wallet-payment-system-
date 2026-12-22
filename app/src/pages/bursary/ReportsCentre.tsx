@@ -15,9 +15,9 @@ import { navCounters, NavCounters } from '../../services/api';
 import { i18n } from '../../i18n/en';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  Calendar, FileSpreadsheet, TrendingUp, CreditCard, Banknote,
+  FileSpreadsheet, TrendingUp, CreditCard, Banknote,
   Wallet, ArrowRightLeft, Receipt, Landmark, BarChart3, PieChart,
-  Users, FileText, AlertTriangle, Filter, LayoutGrid,
+  Users, FileText, AlertTriangle, LayoutGrid,
   ChevronRight, CircleDollarSign, Activity, Building2,
   Loader2, Search, Lock, CheckCircle2,
 } from 'lucide-react';
@@ -29,6 +29,20 @@ import {
   type ReportsBaseFilters,
   type DashboardFacetName,
 } from '../../services/reportsApi';
+import {
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  EmptyState,
+  ErrorState,
+  Field,
+  Input,
+  PageHeader,
+  Skeleton,
+  Stat,
+  Tabs,
+} from '../../components/ui';
 
 type Role = 'BURSARY' | 'ADMIN';
 type Preset = 'TODAY'|'YESTERDAY'|'THIS_WEEK'|'THIS_MONTH'|'LAST_MONTH'|'THIS_SESSION'|'CUSTOM';
@@ -93,8 +107,7 @@ type DashboardCardDef = {
   key: string;
   title: string;
   icon: React.ComponentType<{ className?: string }>;
-  accent: string;
-  bg: string;
+  tone: 'neutral' | 'brand' | 'success' | 'warning' | 'danger' | 'gold';
   permission?: string;
   facetName: DashboardFacetName;
   accessor: (cards: any) => number | string | null | undefined;
@@ -106,8 +119,7 @@ const DashboardCardsDef: DashboardCardDef[] = [
     key: 'totalCollected',
     title: 'Total Collected',
     icon: CircleDollarSign,
-    accent: 'text-emerald-700',
-    bg: 'bg-emerald-50 border-emerald-200',
+    tone: 'success',
     permission: 'REPORTS_VIEW_COLLECTIONS',
     facetName: 'GROSS_ALL',
     accessor: (c) => c?.totalCollected,
@@ -117,8 +129,7 @@ const DashboardCardsDef: DashboardCardDef[] = [
     key: 'numSuccessfulPayments',
     title: 'Successful Payments',
     icon: CreditCard,
-    accent: 'text-blue-700',
-    bg: 'bg-blue-50 border-blue-200',
+    tone: 'brand',
     permission: 'REPORTS_VIEW_COLLECTIONS',
     facetName: 'GROSS_ALL',
     accessor: (c) => c?.numSuccessfulPayments,
@@ -127,8 +138,7 @@ const DashboardCardsDef: DashboardCardDef[] = [
     key: 'uniquePayers',
     title: 'Unique Payers',
     icon: Users,
-    accent: 'text-indigo-700',
-    bg: 'bg-indigo-50 border-indigo-200',
+    tone: 'brand',
     permission: 'REPORTS_VIEW_COLLECTIONS',
     facetName: 'UNIQUE_PAYERS',
     accessor: (c) => c?.uniquePayers,
@@ -137,8 +147,7 @@ const DashboardCardsDef: DashboardCardDef[] = [
     key: 'avgPayment',
     title: 'Avg Payment',
     icon: Banknote,
-    accent: 'text-purple-700',
-    bg: 'bg-purple-50 border-purple-200',
+    tone: 'neutral',
     permission: 'REPORTS_VIEW_COLLECTIONS',
     facetName: 'GROSS_ALL',
     accessor: (c) => c?.avgPayment,
@@ -148,8 +157,7 @@ const DashboardCardsDef: DashboardCardDef[] = [
     key: 'paystackCollected',
     title: 'Paystack',
     icon: Activity,
-    accent: 'text-teal-700',
-    bg: 'bg-teal-50 border-teal-200',
+    tone: 'brand',
     permission: 'REPORTS_VIEW_COLLECTIONS',
     facetName: 'BY_PAYSTACK',
     accessor: (c) => c?.paystackCollected,
@@ -159,8 +167,7 @@ const DashboardCardsDef: DashboardCardDef[] = [
     key: 'alatpayCollected',
     title: 'ALATPay',
     icon: Building2,
-    accent: 'text-cyan-700',
-    bg: 'bg-cyan-50 border-cyan-200',
+    tone: 'brand',
     permission: 'REPORTS_VIEW_COLLECTIONS',
     facetName: 'BY_ALATPAY',
     accessor: (c) => c?.alatpayCollected,
@@ -170,8 +177,7 @@ const DashboardCardsDef: DashboardCardDef[] = [
     key: 'convenienceFee',
     title: 'Convenience Fee',
     icon: Wallet,
-    accent: 'text-amber-700',
-    bg: 'bg-amber-50 border-amber-200',
+    tone: 'warning',
     permission: 'REPORTS_VIEW_ACCOUNTING',
     facetName: 'BY_CONVENIENCE',
     accessor: (c) => c?.convenienceFee,
@@ -181,8 +187,7 @@ const DashboardCardsDef: DashboardCardDef[] = [
     key: 'serviceCharge',
     title: 'Service Charge',
     icon: FileSpreadsheet,
-    accent: 'text-orange-700',
-    bg: 'bg-orange-50 border-orange-200',
+    tone: 'warning',
     permission: 'REPORTS_VIEW_ACCOUNTING',
     facetName: 'BY_SERVICE',
     accessor: (c) => c?.serviceCharge,
@@ -192,8 +197,7 @@ const DashboardCardsDef: DashboardCardDef[] = [
     key: 'gatewayFees',
     title: 'Gateway Fees',
     icon: ArrowRightLeft,
-    accent: 'text-rose-700',
-    bg: 'bg-rose-50 border-rose-200',
+    tone: 'neutral',
     permission: 'REPORTS_VIEW_ACCOUNTING',
     facetName: 'BY_GATEWAY',
     accessor: (c) => c?.gatewayFees,
@@ -203,8 +207,7 @@ const DashboardCardsDef: DashboardCardDef[] = [
     key: 'refunds',
     title: 'Refunds',
     icon: Receipt,
-    accent: 'text-red-700',
-    bg: 'bg-red-50 border-red-200',
+    tone: 'danger',
     permission: 'REPORTS_VIEW_ACCOUNTING',
     facetName: 'BY_REFUND',
     accessor: (c) => c?.refunds,
@@ -214,8 +217,7 @@ const DashboardCardsDef: DashboardCardDef[] = [
     key: 'totalCharged',
     title: 'Total Charged',
     icon: CircleDollarSign,
-    accent: 'text-slate-700',
-    bg: 'bg-slate-50 border-slate-200',
+    tone: 'neutral',
     permission: 'REPORTS_VIEW_ACCOUNTING',
     facetName: 'GROSS_ALL',
     accessor: (c) => c?.totalCharged,
@@ -225,8 +227,7 @@ const DashboardCardsDef: DashboardCardDef[] = [
     key: 'netBellsCollection',
     title: 'Net Bells Collection',
     icon: TrendingUp,
-    accent: 'text-green-800',
-    bg: 'bg-green-50 border-green-200',
+    tone: 'success',
     permission: 'REPORTS_VIEW_COLLECTIONS',
     facetName: 'BY_NET',
     accessor: (c) => c?.netBellsCollection,
@@ -236,8 +237,7 @@ const DashboardCardsDef: DashboardCardDef[] = [
     key: 'settlementEvidenceAmount',
     title: 'Settled Amount',
     icon: Landmark,
-    accent: 'text-emerald-800',
-    bg: 'bg-emerald-50 border-emerald-200',
+    tone: 'success',
     permission: 'REPORTS_VIEW_RECONCILIATION',
     facetName: 'RECONCILED',
     accessor: (c) => c?.settlementEvidenceAmount,
@@ -247,8 +247,7 @@ const DashboardCardsDef: DashboardCardDef[] = [
     key: 'fullySettledCount',
     title: 'Fully Settled Txs',
     icon: CheckCircle2,
-    accent: 'text-emerald-800',
-    bg: 'bg-emerald-50 border-emerald-200',
+    tone: 'success',
     permission: 'REPORTS_VIEW_RECONCILIATION',
     facetName: 'FULLY_SETTLED',
     accessor: (c) => c?.fullySettledCount,
@@ -257,8 +256,7 @@ const DashboardCardsDef: DashboardCardDef[] = [
     key: 'partialSettlementCount',
     title: 'Partially Settled Txs',
     icon: AlertTriangle,
-    accent: 'text-amber-800',
-    bg: 'bg-amber-50 border-amber-200',
+    tone: 'warning',
     permission: 'REPORTS_VIEW_RECONCILIATION',
     facetName: 'PARTIALLY_SETTLED',
     accessor: (c) => c?.partialSettlementCount,
@@ -267,8 +265,7 @@ const DashboardCardsDef: DashboardCardDef[] = [
     key: 'outstandingSettlementAmount',
     title: 'Outstanding Settlement',
     icon: AlertTriangle,
-    accent: 'text-amber-800',
-    bg: 'bg-amber-50 border-amber-200',
+    tone: 'warning',
     permission: 'REPORTS_VIEW_RECONCILIATION',
     facetName: 'OUTSTANDING_SETTLEMENT',
     accessor: (c) => c?.outstandingSettlementAmount,
@@ -289,6 +286,7 @@ const ReportsCentre: React.FC<ReportsCentreProps> = ({ role, activePath }) => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [excLoading, setExcLoading] = useState(false);
   const [excTotalCount, setExcTotalCount] = useState<number | null>(null);
+  const [activeGroup, setActiveGroup] = useState<'all' | 'Collections' | 'Revenue' | 'Accounting' | 'Reconciliation'>('all');
 
   const userPerms = (user?.permissions as string[] | undefined) ?? [];
   const isSuperAdmin = user?.role === 'ADMIN' && (user as any)?.isSuperAdmin === true;
@@ -378,105 +376,116 @@ const ReportsCentre: React.FC<ReportsCentreProps> = ({ role, activePath }) => {
     Reconciliation: REPORT_LIBRARY.filter(r => r.group === 'Reconciliation').length,
   };
 
-  const content = (
-    <div className="px-4 sm:px-6 py-6 md:px-8 lg:px-10 max-w-[100%] mx-auto">
-      {/* PageHeader */}
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <div className="text-xs text-amber-700 font-semibold tracking-widest mb-1">BURSARY • REPORTS CENTRE</div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">Bursary Reports</h1>
-            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-700 border border-gray-200 whitespace-nowrap">
-              <Calendar className="h-3 w-3 mr-1 text-gray-500" />
-              {periodBadge}
-            </span>
-          </div>
-        </div>
-      </div>
+  const groupTone: Record<string, 'success' | 'info' | 'brand' | 'warning'> = {
+    Collections: 'success',
+    Revenue: 'info',
+    Accounting: 'brand',
+    Reconciliation: 'warning',
+  };
 
-      {/* Date selector chips */}
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 mb-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0 flex-wrap">
-            <Filter className="h-4 w-4 text-gray-500 shrink-0" />
-            <span className="text-xs font-semibold text-gray-500 tracking-wide mr-2">DATE PRESET</span>
+  const content = (
+    <div className="w-full space-y-6">
+      <PageHeader
+        breadcrumb={[
+          { label: role === 'BURSARY' ? 'Bursary' : 'Admin' },
+          { label: 'Reports' },
+          { label: 'Reports Centre' },
+        ]}
+        title="Bursary Reports"
+        description={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            Collections, revenue, accounting and reconciliation reports for the selected period.
+            <Badge tone="neutral" dot>{periodBadge}</Badge>
+          </span>
+        }
+        actions={
+          canViewCollections ? (
+            <Button
+              variant="secondary"
+              leadingIcon={<LayoutGrid className="h-4 w-4" aria-hidden="true" />}
+              onClick={() => openRegisterWithFacet('GROSS_ALL')}
+            >
+              Payment Register
+            </Button>
+          ) : undefined
+        }
+      />
+
+      {/* Date preset selector */}
+      <Card>
+        <CardBody className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-label uppercase tracking-wide text-ink-500">Date preset</span>
             {PRESETS.map((p) => (
-              <button
+              <Button
                 key={p.key}
-                type="button"
+                size="sm"
+                variant={preset === p.key ? 'primary' : 'secondary'}
                 onClick={() => setPreset(p.key)}
-                className={`px-3 py-1.5 rounded-full text-xs md:text-sm font-medium border transition-all ${
-                  preset === p.key
-                    ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
-                    : 'bg-white text-gray-700 border-gray-300 hover:border-amber-400 hover:text-amber-700'
-                }`}
               >
                 {p.label}
-              </button>
+              </Button>
             ))}
           </div>
           {preset === 'CUSTOM' && (
-            <div className="flex items-center gap-2 text-xs md:text-sm">
-              <Calendar className="h-4 w-4 text-gray-500 shrink-0" />
-              <label className="text-gray-600 font-medium">From</label>
-              <input
-                type="date"
-                value={customFrom}
-                onChange={(e) => setCustomFrom(e.target.value)}
-                className="border border-gray-300 rounded-md px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400"
-              />
-              <label className="text-gray-600 font-medium">To</label>
-              <input
-                type="date"
-                value={customTo}
-                onChange={(e) => setCustomTo(e.target.value)}
-                className="border border-gray-300 rounded-md px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400"
-              />
+            <div className="flex flex-wrap items-end gap-3">
+              <Field label="From" htmlFor="rc-custom-from">
+                <Input
+                  id="rc-custom-from"
+                  type="date"
+                  value={customFrom}
+                  onChange={(e) => setCustomFrom(e.target.value)}
+                />
+              </Field>
+              <Field label="To" htmlFor="rc-custom-to">
+                <Input
+                  id="rc-custom-to"
+                  type="date"
+                  value={customTo}
+                  onChange={(e) => setCustomTo(e.target.value)}
+                />
+              </Field>
             </div>
           )}
-        </div>
-      </div>
+        </CardBody>
+      </Card>
 
-      {/* Quick-links bar */}
-      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-4 mb-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-xs font-semibold text-gray-500 tracking-wide mr-1">QUICK LINKS</span>
+      {/* Quick links */}
+      <Card>
+        <CardBody className="flex flex-wrap items-center gap-3">
+          <span className="mr-1 text-label uppercase tracking-wide text-ink-500">Quick links</span>
           <Link
             to="/bursary/reports/student-statement"
-            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-sm font-medium border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 shadow-sm transition-all ${!hasPermission('REPORTS_VIEW_STUDENT_STATEMENT', userPerms, isSuperAdmin) ? 'hidden' : ''}`}
+            className={`inline-flex items-center gap-2 rounded-control border border-line-300 bg-white px-3 py-1.5 text-body-sm font-medium text-ink-700 shadow-sm transition-colors duration-[var(--dur-micro)] hover:bg-surface-muted ${!hasPermission('REPORTS_VIEW_STUDENT_STATEMENT', userPerms, isSuperAdmin) ? 'hidden' : ''}`}
           >
-            <Search className="h-4 w-4" />
+            <Search className="h-4 w-4" aria-hidden="true" />
             <span>Student Statement</span>
           </Link>
           <Link
             to="/bursary/reports/exceptions"
-            className={`relative inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-sm font-semibold bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 shadow-sm transition-all ${!hasPermission('REPORTS_VIEW_RECONCILIATION', userPerms, isSuperAdmin) ? 'hidden' : ''}`}
+            className={`inline-flex items-center gap-2 rounded-control border border-line-300 bg-white px-3 py-1.5 text-body-sm font-medium text-ink-700 shadow-sm transition-colors duration-[var(--dur-micro)] hover:bg-surface-muted ${!hasPermission('REPORTS_VIEW_RECONCILIATION', userPerms, isSuperAdmin) ? 'hidden' : ''}`}
           >
-            <AlertTriangle className="h-4 w-4" />
+            <AlertTriangle className="h-4 w-4" aria-hidden="true" />
             <span>Reconciliation Exceptions</span>
             {excLoading ? (
-              <span className="inline-flex items-center justify-center ml-0.5">
-                <Loader2 className="h-3 w-3 animate-spin text-amber-600" />
-              </span>
+              <Loader2 className="h-3 w-3 animate-spin text-ink-400" aria-hidden="true" />
             ) : (excTotalCount ?? 0) > 0 ? (
-              <span className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-bold ml-0.5 ${
-                (excTotalCount ?? 0) >= 10
-                  ? 'bg-red-600 text-white'
-                  : 'bg-amber-600 text-white'
-              }`}>
+              <Badge tone={(excTotalCount ?? 0) >= 10 ? 'danger' : 'warning'}>
                 {fmtInt(excTotalCount)}
-              </span>
+              </Badge>
             ) : null}
           </Link>
-        </div>
-      </div>
+        </CardBody>
+      </Card>
 
-      {/* Error banner */}
+      {/* Summary load failure — friendly copy, never raw backend detail. */}
       {loadError && (
-        <div className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          <div className="font-semibold mb-0.5">Failed to load summary cards</div>
-          <div className="font-mono text-xs">{loadError}</div>
-        </div>
+        <Card>
+          <ErrorState
+            title="Failed to load summary cards"
+            description="The summary figures could not be loaded right now. Please try again in a moment."
+          />
+        </Card>
       )}
 
       {/* 12+ Summary Cards Grid — every card is backed by GET /reports/dashboard-summary,
@@ -484,144 +493,156 @@ const ReportsCentre: React.FC<ReportsCentreProps> = ({ role, activePath }) => {
           entirely for sessions that may not view collections so no unauthorized
           collection summary data is fetched or displayed. */}
       {canViewCollections && (
-      <div className="mb-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <BarChart3 className="h-5 w-5 text-amber-700" />
-            <h2 className="text-lg font-bold text-gray-900">Summary Cards</h2>
-            <span className="text-xs text-gray-500">Click any card → drill into Payment Register</span>
+            <BarChart3 className="h-5 w-5 text-brand-600" aria-hidden="true" />
+            <h2 className="text-section text-ink-900">Summary Cards</h2>
+            <span className="text-caption text-ink-500">Click any card to drill into the Payment Register</span>
           </div>
-          {loading && <span className="inline-flex items-center gap-1.5 text-xs text-gray-500"><Loader2 className="h-3 w-3 animate-spin" /> Loading…</span>}
+          {loading && <span className="inline-flex items-center gap-1.5 text-caption text-ink-500"><Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" /> Loading…</span>}
         </div>
 
         {/* Provider facet chips */}
-        <div className="flex flex-wrap items-center gap-2 mb-4">
-          <span className="text-xs font-semibold text-gray-500 tracking-wide mr-1">PROVIDER</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="mr-1 text-label uppercase tracking-wide text-ink-500">Provider</span>
           {PROVIDER_CHIPS.map((p) => (
-            <button
+            <Button
               key={p.key}
-              type="button"
+              size="sm"
+              variant={provider === p.key ? 'primary' : 'secondary'}
               onClick={() => setProvider(p.key)}
-              className={`px-3 py-1.5 rounded-full text-xs md:text-sm font-medium border transition-all ${
-                provider === p.key
-                  ? 'bg-gray-900 text-white border-gray-900 shadow-sm font-bold'
-                  : 'bg-white text-gray-700 border-gray-300 hover:border-gray-500 hover:text-gray-900'
-              }`}
             >
               {p.label}
-            </button>
+            </Button>
           ))}
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {DashboardCardsDef.filter((cd) => hasPermission(cd.permission, userPerms, isSuperAdmin)).map((cd) => {
-            const raw = cards ? cd.accessor(cards) : undefined;
-            const display = loading
-              ? <span className="inline-flex items-center gap-1 text-gray-400"><Loader2 className="h-3 w-3 animate-spin" />Loading…</span>
-              : raw === undefined || raw === null
-                ? <span className="text-gray-400">—</span>
+        {loading ? (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="h-[104px] rounded-card" />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {DashboardCardsDef.filter((cd) => hasPermission(cd.permission, userPerms, isSuperAdmin)).map((cd) => {
+              const raw = cards ? cd.accessor(cards) : undefined;
+              const display = raw === undefined || raw === null
+                ? <span className="text-ink-400">—</span>
                 : cd.isMoney
-                  ? <span className="font-mono font-semibold tracking-tight">{fmtNGN(Number(raw))}</span>
-                  : <span className="font-mono font-semibold tracking-tight">{fmtInt(raw)}</span>;
-            const Icon = cd.icon;
-            return (
-              <button
-                key={cd.key}
-                type="button"
-                onClick={() => openRegisterWithFacet(cd.facetName)}
-                className={`group text-left rounded-2xl border ${cd.bg} p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0 transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-amber-400`}
-                aria-label={`${cd.title} — click to drill down`}
-              >
-                <div className="flex items-center justify-between mb-3">
-                  <div className={`inline-flex items-center justify-center rounded-xl w-10 h-10 bg-white shadow-sm border ${cd.accent}`}>
-                    <Icon className="h-5 w-5" />
-                  </div>
-                  <div className={`inline-flex items-center gap-0.5 text-[10px] font-medium ${cd.accent} opacity-0 group-hover:opacity-100 transition-opacity`}>
-                    <span>Drill down</span>
-                    <ChevronRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform" />
-                  </div>
-                </div>
-                <div className="text-[11px] uppercase tracking-wider font-bold text-gray-500 mb-1">{cd.title}</div>
-                <div className={`text-xl md:text-2xl leading-snug ${cd.accent}`}>{display}</div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+                  ? fmtNGN(Number(raw))
+                  : fmtInt(raw);
+              const Icon = cd.icon;
+              return (
+                <button
+                  key={cd.key}
+                  type="button"
+                  onClick={() => openRegisterWithFacet(cd.facetName)}
+                  className="group rounded-card text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
+                  aria-label={`${cd.title} — click to drill down`}
+                >
+                  <Stat
+                    label={cd.title}
+                    tone={cd.tone}
+                    icon={<Icon className="h-4 w-4" aria-hidden="true" />}
+                    value={display}
+                    hint={
+                      <span className="inline-flex items-center gap-0.5">
+                        Drill down
+                        <ChevronRight className="h-3 w-3 transition-transform duration-[var(--dur-micro)] group-hover:translate-x-0.5" aria-hidden="true" />
+                      </span>
+                    }
+                    className="h-full transition-transform duration-[var(--dur-micro)] group-hover:-translate-y-0.5"
+                  />
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
       )}
 
       {/* Report Library — categorized */}
-      <div className="pb-8">
-        <div className="flex items-center gap-2 mb-4">
-          <LayoutGrid className="h-5 w-5 text-amber-700" />
-          <h2 className="text-lg font-bold text-gray-900">Report Library</h2>
-          <span className="text-xs text-gray-500">
+      <section className="space-y-4 pb-8">
+        <div className="flex flex-wrap items-center gap-2">
+          <LayoutGrid className="h-5 w-5 text-brand-600" aria-hidden="true" />
+          <h2 className="text-section text-ink-900">Report Library</h2>
+          <span className="text-caption text-ink-500">
             Collections {groupCounts.Collections} · Revenue {groupCounts.Revenue} · Accounting {groupCounts.Accounting} · Reconciliation {groupCounts.Reconciliation}
           </span>
         </div>
+
+        <Tabs
+          variant="pill"
+          value={activeGroup}
+          onChange={(id) => setActiveGroup(id as typeof activeGroup)}
+          items={[
+            { id: 'all', label: 'All', count: REPORT_LIBRARY.length },
+            ...groups.map((g) => ({ id: g, label: g, count: groupCounts[g] })),
+          ]}
+        />
+
         <div className="space-y-8">
-          {groups.map((g) => {
+          {groups.filter((g) => activeGroup === 'all' || activeGroup === g).map((g) => {
             const reports = REPORT_LIBRARY.filter((r) => r.group === g);
             if (reports.length === 0) return null;
             const visibleCount = reports.filter((r) => hasPermission(r.viewPermission, userPerms, isSuperAdmin)).length;
-            const groupAccent: string = {
-              Collections: 'from-emerald-50 to-teal-50 border-emerald-200 text-emerald-800',
-              Revenue: 'from-blue-50 to-indigo-50 border-blue-200 text-blue-800',
-              Accounting: 'from-purple-50 to-violet-50 border-purple-200 text-purple-800',
-              Reconciliation: 'from-amber-50 to-orange-50 border-amber-200 text-amber-800',
-            }[g] ?? 'from-gray-50 to-gray-50 border-gray-200 text-gray-800';
             return (
-              <div key={g}>
-                <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold tracking-wider border bg-gradient-to-r ${groupAccent} mb-3`}>
-                  <PieChart className="h-3 w-3" /> {g.toUpperCase()}
-                  <span className="opacity-75 font-semibold">· {reports.length}</span>
+              <div key={g} className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone={groupTone[g] ?? 'neutral'}>
+                    <PieChart className="h-3 w-3" aria-hidden="true" /> {g} · {reports.length}
+                  </Badge>
                   {visibleCount < reports.length && (
-                    <span className="opacity-60 font-normal">({visibleCount} available)</span>
+                    <span className="text-caption text-ink-500">{visibleCount} available</span>
                   )}
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {reports.map((r) => {
                     const canView = hasPermission(r.viewPermission, userPerms, isSuperAdmin);
                     const qs = (filters.dateFrom || filters.dateTo)
                       ? `?${[filters.dateFrom && `dateFrom=${filters.dateFrom}`, filters.dateTo && `dateTo=${filters.dateTo}`].filter(Boolean).join('&')}`
                       : '';
                     const inner = (
-                      <div className="group rounded-2xl border border-gray-200 bg-white p-5 hover:shadow-md hover:-translate-y-0.5 hover:border-amber-300 transition-all duration-150 h-full flex flex-col">
-                        <div className="flex items-start justify-between mb-3">
-                          <div className={`inline-flex items-center justify-center w-10 h-10 rounded-xl border ${
-                            canView ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-gray-100 text-gray-400 border-gray-200'
-                          }`}>
-                            <FileText className="h-5 w-5" />
-                          </div>
-                          {!canView ? (
-                            <Lock className="h-4 w-4 text-gray-400" aria-label="Requires permission" />
-                          ) : (
-                            <ChevronRight className="h-4 w-4 text-gray-400 group-hover:text-amber-700 transition-colors" />
-                          )}
-                        </div>
-                        <div className={`text-sm font-bold mb-1 ${canView ? 'text-gray-900' : 'text-gray-500'}`}>{r.title}</div>
-                        <div className="text-xs text-gray-500 mb-4 min-h-[2.2em] flex-1">{r.subtitle}</div>
-                        <div className="flex items-center justify-between">
-                          <span className={`text-xs font-medium inline-flex items-center gap-1 ${
-                            canView ? 'text-amber-700' : 'text-gray-400'
-                          }`}>
+                      <Card className="group flex h-full flex-col transition-all duration-[var(--dur-micro)] hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-modal">
+                        <CardBody className="flex h-full flex-col gap-3">
+                          <div className="flex items-start justify-between">
+                            <span className={`inline-flex h-10 w-10 items-center justify-center rounded-control border ${canView ? 'border-brand-100 bg-brand-50 text-brand-600' : 'border-line-200 bg-line-100 text-ink-400'}`}>
+                              <FileText className="h-5 w-5" aria-hidden="true" />
+                            </span>
                             {canView ? (
-                              <>
-                                Open report <ChevronRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform" />
-                              </>
+                              <ChevronRight className="h-4 w-4 text-ink-400 transition-colors group-hover:text-brand-600" aria-hidden="true" />
                             ) : (
-                              <>Permission required <Lock className="h-3 w-3" /></>
+                              <Lock className="h-4 w-4 text-ink-400" aria-label="Requires permission" />
                             )}
-                          </span>
-                        </div>
-                      </div>
+                          </div>
+                          <div>
+                            <div className={`text-card-title ${canView ? 'text-ink-900' : 'text-ink-500'}`}>{r.title}</div>
+                            <div className="mt-1 text-body-sm text-ink-500">{r.subtitle}</div>
+                          </div>
+                          <div className="mt-auto text-caption">
+                            {canView ? (
+                              <span className="inline-flex items-center gap-1 font-medium text-brand-600">
+                                Open report
+                                <ChevronRight className="h-3 w-3 transition-transform duration-[var(--dur-micro)] group-hover:translate-x-0.5" aria-hidden="true" />
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-ink-400">
+                                Permission required
+                                <Lock className="h-3 w-3" aria-hidden="true" />
+                              </span>
+                            )}
+                          </div>
+                        </CardBody>
+                      </Card>
                     );
                     return canView ? (
-                      <Link key={r.key} to={r.pageRoute + qs} className="block">
+                      <Link key={r.key} to={r.pageRoute + qs} className="block rounded-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40">
                         {inner}
                       </Link>
                     ) : (
-                      <div key={r.key} className="block opacity-90 cursor-not-allowed">
+                      <div key={r.key} className="block cursor-not-allowed opacity-90">
                         {inner}
                       </div>
                     );
@@ -631,13 +652,16 @@ const ReportsCentre: React.FC<ReportsCentreProps> = ({ role, activePath }) => {
             );
           })}
           {groups.every((g) => REPORT_LIBRARY.filter((r) => r.group === g && hasPermission(r.viewPermission, userPerms, isSuperAdmin)).length === 0) && (
-            <div className="rounded-xl border border-gray-200 bg-white p-10 text-center text-gray-500 text-sm">
-              <Search className="h-10 w-10 text-gray-300 mx-auto mb-2" />
-              No reports available. Contact admin to grant REPORTS_VIEW_* permissions.
-            </div>
+            <Card>
+              <EmptyState
+                icon={<Search className="h-6 w-6" aria-hidden="true" />}
+                title="No reports available"
+                description="Contact an administrator to grant REPORTS_VIEW_* permissions."
+              />
+            </Card>
           )}
         </div>
-      </div>
+      </section>
     </div>
   );
 
