@@ -124,7 +124,7 @@ function retryButton(): HTMLButtonElement | undefined {
 }
 
 function alertEl(): HTMLElement | null {
-  return container.querySelector('[role="alert"]') as HTMLElement | null;
+  return container.querySelector('[data-tone]') as HTMLElement | null;
 }
 
 function deferred<T>() {
@@ -261,7 +261,7 @@ describe('Import History — Retry Import server outcome → alert mapping', () 
     const el = alertEl();
     expect(el).toBeTruthy();
     expect(el!.textContent).toContain('already queued');
-    expect(el!.className).toContain('bg-blue-50'); // info, NOT success
+    expect(el!.getAttribute('data-tone')).toBe('info'); // info, NOT success
     expect(retryButton()).toBeTruthy(); // page state intact
   });
 
@@ -275,7 +275,7 @@ describe('Import History — Retry Import server outcome → alert mapping', () 
     const el = alertEl();
     expect(el).toBeTruthy();
     expect(el!.textContent).toContain('already being processed');
-    expect(el!.className).toContain('bg-blue-50');
+    expect(el!.getAttribute('data-tone')).toBe('info');
   });
 
   it('presents an accepted recovery as success (with the pending row count)', async () => {
@@ -289,7 +289,7 @@ describe('Import History — Retry Import server outcome → alert mapping', () 
     expect(el).toBeTruthy();
     expect(el!.textContent).toContain('Retry accepted');
     expect(el!.textContent).toContain('7 row(s) still to process');
-    expect(el!.className).toContain('bg-emerald-50'); // success
+    expect(el!.getAttribute('data-tone')).toBe('success'); // success
   });
 
   it('presents an API failure as a danger alert without corrupting page state', async () => {
@@ -302,7 +302,7 @@ describe('Import History — Retry Import server outcome → alert mapping', () 
     const el = alertEl();
     expect(el).toBeTruthy();
     expect(el!.textContent).toContain('Retry failed.');
-    expect(el!.className).toContain('bg-red-50'); // danger
+    expect(el!.getAttribute('data-tone')).toBe('danger'); // danger
     // Page state preserved: the run is still listed and Retry is still offered.
     expect(text()).toContain('students-batch-1.xlsx');
     expect(retryButton()).toBeTruthy();

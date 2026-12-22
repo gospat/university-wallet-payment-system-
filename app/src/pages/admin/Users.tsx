@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pencil, Ban, Plus, Search, Key, Shield, Trash2, ShieldCheck, AlertTriangle, Loader2, Lock, UserCog } from 'lucide-react';
+import { Ban, Key, Lock, Pencil, Plus, Search, ShieldCheck, SlidersHorizontal, Trash2, UserCog, X } from 'lucide-react';
 import PortalShell from '../../components/PortalShell';
 import ConfirmAction from '../../components/ConfirmAction';
 import Modal from '../../components/Modal';
@@ -18,6 +18,33 @@ import {
 } from '../../services/adminApi';
 import { navCounters, NavCounters } from '../../services/api';
 import { i18n } from '../../i18n/en';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  Drawer,
+  DropdownMenu,
+  EmptyState,
+  ErrorState,
+  Field,
+  Input,
+  PageHeader,
+  Select,
+  Spinner,
+  Table,
+  TableSkeleton,
+  TableWrap,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
+  useToast,
+} from '../../components/ui';
+import type { BadgeTone, MenuItem } from '../../components/ui';
+import { cn } from '../../lib/cn';
 
 type AlertState = {
   isOpen: boolean;
@@ -47,50 +74,28 @@ const generateStrongPassword = (length = 16): string => {
   return result;
 };
 
-const RoleChip: React.FC<{ role: 'ADMIN' | 'BURSARY' | 'STUDENT' }> = ({ role }) => {
-  const styles =
-    role === 'ADMIN'
-      ? 'bg-indigo-50 text-indigo-700 ring-indigo-200'
-      : role === 'BURSARY'
-      ? 'bg-emerald-50 text-emerald-700 ring-emerald-200'
-      : 'bg-gray-100 text-gray-700 ring-gray-200';
-  return (
-    <span
-      className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ring-1 ring-inset ${styles}`}
-    >
-      {role}
-    </span>
-  );
+const ROLE_TONE: Record<string, BadgeTone> = {
+  ADMIN: 'brand',
+  BURSARY: 'success',
+  STUDENT: 'neutral',
 };
 
-const ActivePill: React.FC<{ status: 'ACTIVE' | 'SUSPENDED' | 'GRADUATED' | 'WITHDRAWN' }> = ({
-  status,
-}) => {
-  const active = status === 'ACTIVE';
-  return (
-    <span
-      className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${
-        active
-          ? 'bg-emerald-100 text-emerald-800'
-          : status === 'SUSPENDED'
-          ? 'bg-red-100 text-red-800'
-          : 'bg-gray-200 text-gray-600'
-      }`}
-    >
-      {status}
-    </span>
-  );
-};
-
-const Field: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
-  <div>
-    <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
-    {children}
-  </div>
+const RoleBadge: React.FC<{ role: 'ADMIN' | 'BURSARY' | 'STUDENT' }> = ({ role }) => (
+  <Badge tone={ROLE_TONE[role] ?? 'neutral'}>{role}</Badge>
 );
 
-const inputCls =
-  'w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm';
+const ACCOUNT_STATUS_TONE: Record<UserOut['accountStatus'], BadgeTone> = {
+  ACTIVE: 'success',
+  SUSPENDED: 'danger',
+  GRADUATED: 'neutral',
+  WITHDRAWN: 'warning',
+};
+
+const AccountStatusBadge: React.FC<{ status: UserOut['accountStatus'] }> = ({ status }) => (
+  <Badge tone={ACCOUNT_STATUS_TONE[status] ?? 'neutral'} dot>
+    {status}
+  </Badge>
+);
 
 type ConfirmState = {
   isOpen: boolean;
@@ -156,23 +161,15 @@ const accessBadgeLabel = (u: UserOut): string => {
 const AccessBadge: React.FC<{ user: UserOut }> = ({ user }) => {
   if (user.isSuperAdmin) {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-800 ring-1 ring-inset ring-indigo-200">
-        <Lock className="h-3 w-3" /> Super Admin
-      </span>
+      <Badge tone="brand">
+        <Lock className="h-3 w-3" aria-hidden="true" /> Super Admin
+      </Badge>
     );
   }
   if (user.accessMode === 'CUSTOM') {
-    return (
-      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200">
-        {accessBadgeLabel(user)}
-      </span>
-    );
+    return <Badge tone="warning">{accessBadgeLabel(user)}</Badge>;
   }
-  return (
-    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-700 ring-1 ring-inset ring-gray-200">
-      {accessBadgeLabel(user)}
-    </span>
-  );
+  return <Badge tone="neutral">{accessBadgeLabel(user)}</Badge>;
 };
 
 /**
@@ -348,116 +345,100 @@ const ManageAccessModal: React.FC<{
       size="lg"
       footer={
         isProtected ? (
-          <button
-            onClick={onClose}
-            className="px-6 py-2 rounded-lg bg-gray-700 hover:bg-gray-800 text-white text-sm font-semibold"
-          >
+          <Button variant="secondary" onClick={onClose}>
             Close
-          </button>
+          </Button>
         ) : (
           <>
-            <button
-              onClick={onClose}
-              disabled={submitting}
-              className="px-4 py-2 text-gray-600 hover:text-gray-800 font-medium text-sm disabled:opacity-50 rounded-lg hover:bg-gray-50"
-            >
+            <Button variant="secondary" onClick={onClose} disabled={submitting}>
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               onClick={() => setConfirmOpen(true)}
               disabled={submitting || loading || !!loadError || !changes.hasChanges}
               title={!changes.hasChanges ? 'Make a change to enable saving' : ''}
-              className="px-6 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2"
+              loading={submitting}
             >
-              {submitting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Saving…
-                </>
-              ) : (
-                `Review & Save`
-              )}
-            </button>
+              {submitting ? 'Saving…' : 'Review & Save'}
+            </Button>
           </>
         )
       }
     >
       {loading && (
-        <div className="flex items-center gap-3 py-10 justify-center text-gray-500 text-sm">
-          <Loader2 className="h-5 w-5 animate-spin" /> Loading access…
+        <div className="flex items-center justify-center gap-3 py-10 text-body-sm text-ink-500">
+          <Spinner /> Loading access…
         </div>
       )}
 
       {!loading && loadError && (
-        <div className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
-          <AlertTriangle className="h-5 w-5 shrink-0" />
-          <div>
-            <div className="font-semibold">Failed to load access</div>
-            <p className="mt-0.5">{loadError}</p>
-          </div>
-        </div>
+        <ErrorState title="Failed to load access" description={loadError} />
       )}
 
       {!loading && !loadError && access && (
         <div className="space-y-5">
           {/* Target summary */}
-          <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
-            <div>
-              <div className="text-xs uppercase tracking-wide text-gray-500">Full Name</div>
-              <div className="font-semibold text-gray-900">{name}</div>
-            </div>
-            <div>
-              <div className="text-xs uppercase tracking-wide text-gray-500">Email</div>
-              <div className="text-gray-800 break-all">{access.user.email}</div>
-            </div>
-            <div>
-              <div className="text-xs uppercase tracking-wide text-gray-500">Role</div>
-              <div className="text-gray-800">{access.user.role}</div>
-            </div>
-            <div>
-              <div className="text-xs uppercase tracking-wide text-gray-500">Account Status</div>
-              <ActivePill status={access.user.accountStatus} />
-            </div>
-            <div>
-              <div className="text-xs uppercase tracking-wide text-gray-500">Access Mode</div>
-              <div className="text-gray-800">
-                {access.accessMode === 'CUSTOM' ? 'Custom Access' : 'Inherits Role Access'}
+          <Card>
+            <CardBody className="grid grid-cols-1 gap-x-6 gap-y-3 text-body-sm sm:grid-cols-2">
+              <div>
+                <div className="text-caption uppercase tracking-wide text-ink-500">Full Name</div>
+                <div className="font-semibold text-ink-900">{name}</div>
               </div>
-            </div>
-            <div>
-              <div className="text-xs uppercase tracking-wide text-gray-500">Effective Permissions</div>
-              <div className="text-gray-800">
-                {access.effectivePermissionCount} of {access.rolePermissionCount} (role maximum)
+              <div>
+                <div className="text-caption uppercase tracking-wide text-ink-500">Email</div>
+                <div className="break-all text-ink-700">{access.user.email}</div>
               </div>
-            </div>
-          </div>
+              <div>
+                <div className="text-caption uppercase tracking-wide text-ink-500">Role</div>
+                <div className="text-ink-700">{access.user.role}</div>
+              </div>
+              <div>
+                <div className="text-caption uppercase tracking-wide text-ink-500">Account Status</div>
+                <AccountStatusBadge status={access.user.accountStatus} />
+              </div>
+              <div>
+                <div className="text-caption uppercase tracking-wide text-ink-500">Access Mode</div>
+                <div className="text-ink-700">
+                  {access.accessMode === 'CUSTOM' ? 'Custom Access' : 'Inherits Role Access'}
+                </div>
+              </div>
+              <div>
+                <div className="text-caption uppercase tracking-wide text-ink-500">Effective Permissions</div>
+                <div className="text-ink-700">
+                  {access.effectivePermissionCount} of {access.rolePermissionCount} (role maximum)
+                </div>
+              </div>
+            </CardBody>
+          </Card>
 
           {isProtected ? (
-            <div className="flex items-start gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4">
-              <ShieldCheck className="h-5 w-5 text-indigo-600 mt-0.5 shrink-0" />
-              <div className="text-sm text-indigo-900">
-                <div className="font-semibold">Protected Super Administrator</div>
-                <p className="mt-1 text-indigo-800">
-                  This account has protected full-system access and is not restricted by role or
-                  individual permission settings.
-                </p>
-                {viewerIsSuperAdmin && (
-                  <button
-                    type="button"
-                    onClick={() => setSuperAdmin(false)}
-                    disabled={superAdminBusy}
-                    className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-300 bg-white text-rose-700 hover:bg-rose-50 text-xs font-semibold disabled:opacity-50"
-                  >
-                    {superAdminBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UserCog className="h-3.5 w-3.5" />}
-                    Revoke Super Admin
-                  </button>
-                )}
-              </div>
-            </div>
+            <Alert
+              tone="info"
+              title="Protected Super Administrator"
+              icon={<ShieldCheck className="h-4.5 w-4.5" aria-hidden="true" />}
+            >
+              <p>
+                This account has protected full-system access and is not restricted by role or
+                individual permission settings.
+              </p>
+              {viewerIsSuperAdmin && (
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  className="mt-3"
+                  loading={superAdminBusy}
+                  leadingIcon={<UserCog className="h-3.5 w-3.5" aria-hidden="true" />}
+                  onClick={() => setSuperAdmin(false)}
+                >
+                  Revoke Super Admin
+                </Button>
+              )}
+            </Alert>
           ) : (
             <>
               <fieldset className="space-y-3">
-                <legend className="text-sm font-semibold text-gray-800">Access Mode</legend>
-                <label className="flex items-start gap-3 rounded-xl border border-gray-200 p-3 cursor-pointer hover:bg-gray-50">
+                <legend className="text-section text-ink-900">Access Mode</legend>
+                <label className="flex cursor-pointer items-start gap-3 rounded-card border border-line-200 p-3 transition-colors duration-[var(--dur-micro)] hover:bg-surface-muted">
                   <input
                     type="radio"
                     name="access-mode"
@@ -465,16 +446,16 @@ const ManageAccessModal: React.FC<{
                     checked={mode === 'INHERIT'}
                     onChange={() => setMode('INHERIT')}
                     disabled={submitting}
-                    className="mt-0.5 h-4 w-4 text-blue-600 focus:ring-blue-500"
+                    className="mt-0.5 h-4 w-4 border-line-300 text-brand-600 focus:ring-brand-500"
                   />
-                  <span className="text-sm">
-                    <span className="font-medium text-gray-900">Inherit Role Access</span>
-                    <span className="block text-xs text-gray-500 mt-0.5">
+                  <span className="text-body-sm">
+                    <span className="font-medium text-ink-900">Inherit Role Access</span>
+                    <span className="mt-0.5 block text-caption text-ink-500">
                       Hold the full {access.user.role} role baseline ({access.rolePermissionCount} permissions).
                     </span>
                   </span>
                 </label>
-                <label className="flex items-start gap-3 rounded-xl border border-gray-200 p-3 cursor-pointer hover:bg-gray-50">
+                <label className="flex cursor-pointer items-start gap-3 rounded-card border border-line-200 p-3 transition-colors duration-[var(--dur-micro)] hover:bg-surface-muted">
                   <input
                     type="radio"
                     name="access-mode"
@@ -482,11 +463,11 @@ const ManageAccessModal: React.FC<{
                     checked={mode === 'CUSTOM'}
                     onChange={() => setMode('CUSTOM')}
                     disabled={submitting}
-                    className="mt-0.5 h-4 w-4 text-blue-600 focus:ring-blue-500"
+                    className="mt-0.5 h-4 w-4 border-line-300 text-brand-600 focus:ring-brand-500"
                   />
-                  <span className="text-sm">
-                    <span className="font-medium text-gray-900">Custom Access</span>
-                    <span className="block text-xs text-gray-500 mt-0.5">
+                  <span className="text-body-sm">
+                    <span className="font-medium text-ink-900">Custom Access</span>
+                    <span className="mt-0.5 block text-caption text-ink-500">
                       Hold ONLY the permissions you select from the {access.user.role} role's available set.
                     </span>
                   </span>
@@ -494,46 +475,47 @@ const ManageAccessModal: React.FC<{
               </fieldset>
 
               {mode === 'CUSTOM' && (
-                <div className="border-t border-gray-100 pt-4">
-                  <div className="flex items-center justify-between mb-3">
-                    <div className="text-sm font-semibold text-gray-800">
+                <div className="border-t border-line-100 pt-4">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                    <div className="text-body-sm font-semibold text-ink-900">
                       Permissions ({selected.size}/{availablePermissions.length})
                     </div>
                     <div className="flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
+                      <Button
+                        variant="secondary"
+                        size="sm"
                         onClick={() => setSelected(new Set(availablePermissions.map((p) => p.key)))}
                         disabled={submitting}
-                        className="text-xs px-2.5 py-1 rounded-md border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 font-medium"
                       >
                         Select All Available
-                      </button>
-                      <button
-                        type="button"
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
                         onClick={() => setSelected(new Set())}
                         disabled={submitting}
-                        className="text-xs px-2.5 py-1 rounded-md border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 font-medium"
                       >
                         Clear All
-                      </button>
+                      </Button>
                     </div>
                   </div>
 
                   {availablePermissions.length === 0 ? (
-                    <div className="rounded-xl border border-gray-100 bg-gray-50 p-6 text-center text-sm text-gray-500">
-                      No permissions are available for the {access.user.role} role.
-                    </div>
+                    <EmptyState
+                      title="No permissions available"
+                      description={`No permissions are available for the ${access.user.role} role.`}
+                    />
                   ) : (
-                    <div className="space-y-3 max-h-[45vh] overflow-y-auto pr-1">
+                    <div className="max-h-[45vh] space-y-3 overflow-y-auto pr-1">
                       {categories.map((cat) => {
                         const catPerms = grouped.get(cat) ?? [];
                         if (catPerms.length === 0) return null;
                         const catChecked = catPerms.every((p) => selected.has(p.key));
                         const catSome = catPerms.some((p) => selected.has(p.key));
                         return (
-                          <div key={cat} className="border border-gray-100 rounded-xl overflow-hidden">
-                            <div className="flex items-center justify-between px-4 py-2.5 bg-gray-50/70">
-                              <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                          <div key={cat} className="overflow-hidden rounded-card border border-line-200">
+                            <div className="flex items-center justify-between gap-3 bg-surface-muted px-4 py-2.5">
+                              <label className="inline-flex cursor-pointer select-none items-center gap-2">
                                 <input
                                   type="checkbox"
                                   checked={catChecked}
@@ -542,15 +524,15 @@ const ManageAccessModal: React.FC<{
                                   }}
                                   onChange={(e) => toggleCategoryAll(cat, e.target.checked)}
                                   disabled={submitting}
-                                  className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                                  className="h-4 w-4 rounded border-line-300 text-brand-600 focus:ring-brand-500"
                                 />
-                                <span className="text-sm font-semibold text-gray-800">{cat}</span>
+                                <span className="text-body-sm font-semibold text-ink-900">{cat}</span>
                               </label>
-                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-white border border-gray-200 text-gray-600">
+                              <Badge tone="neutral">
                                 {catPerms.filter((p) => selected.has(p.key)).length}/{catPerms.length}
-                              </span>
+                              </Badge>
                             </div>
-                            <div className="divide-y divide-gray-50">
+                            <div className="divide-y divide-line-100">
                               {catPerms.map((perm) => {
                                 const isChecked = selected.has(perm.key);
                                 const wasAdded = isChecked && !origSelected.has(perm.key);
@@ -558,30 +540,32 @@ const ManageAccessModal: React.FC<{
                                 return (
                                   <label
                                     key={perm.key}
-                                    className={`flex items-start gap-3 px-4 py-3 cursor-pointer transition-colors ${submitting ? 'opacity-80' : 'hover:bg-gray-50'} ${wasAdded ? 'bg-emerald-50/60' : wasRemoved ? 'bg-rose-50/60' : ''}`}
+                                    className={cn(
+                                      'flex cursor-pointer items-start gap-3 px-4 py-3 transition-colors duration-[var(--dur-micro)]',
+                                      submitting && 'opacity-80',
+                                      !submitting && !wasAdded && !wasRemoved && 'hover:bg-surface-muted',
+                                      wasAdded && 'bg-success-soft',
+                                      wasRemoved && 'bg-danger-soft',
+                                    )}
                                   >
                                     <input
                                       type="checkbox"
                                       checked={isChecked}
                                       onChange={() => togglePerm(perm.key)}
                                       disabled={submitting}
-                                      className="mt-0.5 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 shrink-0"
+                                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-line-300 text-brand-600 focus:ring-brand-500"
                                     />
                                     <div className="min-w-0 flex-1">
-                                      <div className="flex items-center gap-2 flex-wrap">
-                                        <span className="text-sm font-medium text-gray-900">{perm.name}</span>
-                                        {wasAdded && (
-                                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">ADDED</span>
-                                        )}
-                                        {wasRemoved && (
-                                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">REMOVED</span>
-                                        )}
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="text-body-sm font-medium text-ink-900">{perm.name}</span>
+                                        {wasAdded && <Badge tone="success">ADDED</Badge>}
+                                        {wasRemoved && <Badge tone="danger">REMOVED</Badge>}
                                       </div>
-                                      <div className="font-mono text-xs text-gray-500 mt-0.5 inline-block px-1.5 py-0.5 bg-gray-100 rounded">
+                                      <code className="mt-0.5 inline-block rounded-control bg-line-100 px-1.5 py-0.5 font-mono text-caption text-ink-600">
                                         {perm.key}
-                                      </div>
+                                      </code>
                                       {perm.description && (
-                                        <p className="text-xs text-gray-600 mt-1">{perm.description}</p>
+                                        <p className="mt-1 text-caption text-ink-600">{perm.description}</p>
                                       )}
                                     </div>
                                   </label>
@@ -597,28 +581,23 @@ const ManageAccessModal: React.FC<{
               )}
 
               {viewerIsSuperAdmin && access.user.role === 'ADMIN' && (
-                <div className="border-t border-gray-100 pt-4">
-                  <button
-                    type="button"
+                <div className="border-t border-line-100 pt-4">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    loading={superAdminBusy}
+                    leadingIcon={<ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />}
                     onClick={() => setSuperAdmin(true)}
-                    disabled={superAdminBusy}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-300 bg-white text-indigo-700 hover:bg-indigo-50 text-xs font-semibold disabled:opacity-50"
                   >
-                    {superAdminBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
                     Grant Super Admin
-                  </button>
-                  <p className="mt-1.5 text-xs text-gray-500">
+                  </Button>
+                  <p className="mt-1.5 text-caption text-ink-500">
                     Grants protected full-system access (Super-Admin only).
                   </p>
                 </div>
               )}
 
-              {error && (
-                <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
-                  <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
+              {error && <Alert tone="danger">{error}</Alert>}
             </>
           )}
         </div>
@@ -631,45 +610,37 @@ const ManageAccessModal: React.FC<{
         title="Confirm access change"
         footer={
           <>
-            <button
-              onClick={() => setConfirmOpen(false)}
-              disabled={submitting}
-              className="px-4 py-2 text-gray-600 hover:text-gray-800 font-medium text-sm disabled:opacity-50 rounded-lg hover:bg-gray-50"
-            >
+            <Button variant="secondary" onClick={() => setConfirmOpen(false)} disabled={submitting}>
               Back
-            </button>
-            <button
-              onClick={submit}
-              disabled={submitting}
-              className="px-6 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50 inline-flex items-center gap-2"
-            >
-              {submitting ? <><Loader2 className="h-4 w-4 animate-spin" /> Saving…</> : 'Confirm & Save'}
-            </button>
+            </Button>
+            <Button onClick={submit} loading={submitting}>
+              {submitting ? 'Saving…' : 'Confirm & Save'}
+            </Button>
           </>
         }
       >
-        <div className="space-y-3 text-sm text-gray-700">
+        <div className="space-y-3 text-body-sm text-ink-700">
           <p>
             You are about to update the individual access of{' '}
             <span className="font-semibold">{name}</span>.
           </p>
-          <div className="rounded-xl border border-gray-100 bg-gray-50 p-3 space-y-1">
-            <div><span className="font-semibold">Access mode:</span> {mode === 'CUSTOM' ? 'Custom Access' : 'Inherit Role Access'}</div>
+          <div className="space-y-1 rounded-card border border-line-100 bg-surface-muted p-3">
+            <div>
+              <span className="font-semibold">Access mode:</span>{' '}
+              {mode === 'CUSTOM' ? 'Custom Access' : 'Inherit Role Access'}
+            </div>
             {mode === 'CUSTOM' && (
               <>
-                <div><span className="font-semibold">Permissions selected:</span> {selected.size}</div>
-                <div className="text-xs text-gray-600">
+                <div>
+                  <span className="font-semibold">Permissions selected:</span> {selected.size}
+                </div>
+                <div className="text-caption text-ink-600">
                   Added: {changes.added.length} · Removed: {changes.removed.length}
                 </div>
               </>
             )}
           </div>
-          {error && (
-            <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-rose-800">
-              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
+          {error && <Alert tone="danger">{error}</Alert>}
         </div>
       </Modal>
     </Modal>
@@ -678,6 +649,7 @@ const ManageAccessModal: React.FC<{
 
 const UsersPage: React.FC = () => {
   const { user, logout } = useAuth();
+  const toast = useToast();
   const brand = i18n.portals.admin.dashboardBrand;
   const userText = i18n.portals.admin.dashboardGreeting(
     `${user?.firstName ?? ''} ${user?.lastName ?? ''}`.trim() || 'Admin'
@@ -692,6 +664,7 @@ const UsersPage: React.FC = () => {
   const [pageSize] = useState(25);
   const [total, setTotal] = useState(0);
   const [navCounts, setNavCounts] = useState<NavCounters>({});
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [alert, setAlert] = useState<AlertState>({
     isOpen: false,
     title: '',
@@ -940,28 +913,110 @@ const UsersPage: React.FC = () => {
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
+  const activeFilterCount = (roleFilter ? 1 : 0) + (accountStatusFilter ? 1 : 0);
+  const hasActiveSearchOrFilters = !!search.trim() || activeFilterCount > 0;
+
+  const activeFilterChips: Array<{ key: 'role' | 'status'; label: string; value: string }> = [];
+  if (roleFilter) activeFilterChips.push({ key: 'role', label: 'Role', value: roleFilter });
+  if (accountStatusFilter) activeFilterChips.push({ key: 'status', label: 'Status', value: accountStatusFilter });
+
+  const removeFilter = (key: 'role' | 'status') => {
+    if (key === 'role') setRoleFilter('');
+    if (key === 'status') setAccountStatusFilter('');
+    setPage(1);
+  };
+
+  const clearFilters = () => {
+    setRoleFilter('');
+    setAccountStatusFilter('');
+    setSearch('');
+    setPage(1);
+  };
+
+  const userMenuItems = (u: UserOut): MenuItem[] => {
+    const items: MenuItem[] = [];
+    items.push({
+      id: 'edit',
+      label: 'Edit',
+      icon: <Pencil className="h-4 w-4" aria-hidden="true" />,
+      onClick: () => openEdit(u),
+    });
+    items.push({
+      id: 'reset',
+      label: 'Reset Password',
+      icon: <Key className="h-4 w-4" aria-hidden="true" />,
+      onClick: () => openResetPassword(u),
+    });
+    items.push({
+      id: 'toggle',
+      label: u.accountStatus === 'ACTIVE' ? 'Suspend' : 'Activate',
+      icon: <Ban className="h-4 w-4" aria-hidden="true" />,
+      danger: u.accountStatus === 'ACTIVE',
+      onClick: () => openToggleStatus(u),
+    });
+    items.push({
+      id: 'delete',
+      label: 'Delete',
+      icon: <Trash2 className="h-4 w-4" aria-hidden="true" />,
+      danger: true,
+      disabled: PROTECTED_UIDS.has(u.id),
+      onClick: () => openDeleteUser(u),
+    });
+    return items;
+  };
+
+  const roleFilterFields = (
+    <>
+      <Field label="Role" htmlFor="users-role-filter">
+        <Select
+          id="users-role-filter"
+          value={roleFilter}
+          onChange={(e) => {
+            setRoleFilter(e.target.value as any);
+            setPage(1);
+          }}
+        >
+          <option value="">All Roles</option>
+          <option value="ADMIN">ADMIN</option>
+          <option value="BURSARY">BURSARY</option>
+        </Select>
+      </Field>
+      <Field label="Account status" htmlFor="users-status-filter">
+        <Select
+          id="users-status-filter"
+          value={accountStatusFilter}
+          onChange={(e) => {
+            setAccountStatusFilter(e.target.value as any);
+            setPage(1);
+          }}
+        >
+          <option value="">All Statuses</option>
+          <option value="ACTIVE">ACTIVE</option>
+          <option value="SUSPENDED">SUSPENDED</option>
+        </Select>
+      </Field>
+    </>
+  );
+
   const content = (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <Shield className="h-6 w-6 text-gray-700" /> Users
-          </h1>
-        </div>
-        <button
-          onClick={openCreate}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium text-sm"
-        >
-          <Plus className="h-4 w-4" /> Create User
-        </button>
-      </div>
+      <PageHeader
+        title="Users"
+        description="Manage administrator and bursary accounts, roles, and individual access."
+        actions={
+          <Button leadingIcon={<Plus className="h-4 w-4" aria-hidden="true" />} onClick={openCreate}>
+            Create User
+          </Button>
+        }
+      />
 
-      <div className="bg-white border border-gray-200 rounded-2xl p-4">
-        <div className="flex flex-col sm:flex-row items-start sm:items-end gap-3 w-full">
-          <div className="relative flex-1 w-full sm:max-w-md">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-            <input
-              className="w-full h-9 pl-9 pr-4 rounded-lg border border-gray-200 text-sm"
+      <Card>
+        <CardBody className="space-y-3">
+          <Field label="Search" htmlFor="users-search">
+            <Input
+              id="users-search"
+              type="search"
+              leadingIcon={<Search className="h-4 w-4" aria-hidden="true" />}
               placeholder="Search name or email…"
               value={search}
               onChange={(e) => {
@@ -969,173 +1024,232 @@ const UsersPage: React.FC = () => {
                 setPage(1);
               }}
             />
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <select
-              className="h-9 px-3 rounded-lg border border-gray-200 text-sm bg-white"
-              value={roleFilter}
-              onChange={(e) => {
-                setRoleFilter(e.target.value as any);
-                setPage(1);
-              }}
-            >
-              <option value="">All Roles</option>
-              <option value="ADMIN">ADMIN</option>
-              <option value="BURSARY">BURSARY</option>
-            </select>
-            <select
-              className="h-9 px-3 rounded-lg border border-gray-200 text-sm bg-white"
-              value={accountStatusFilter}
-              onChange={(e) => {
-                setAccountStatusFilter(e.target.value as any);
-                setPage(1);
-              }}
-            >
-              <option value="">All Statuses</option>
-              <option value="ACTIVE">ACTIVE</option>
-              <option value="SUSPENDED">SUSPENDED</option>
-            </select>
-          </div>
-        </div>
-      </div>
+          </Field>
 
-      <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200 text-sm">
-            <thead className="bg-gray-50">
-              <tr>
-                <th className="px-3 py-3 text-left font-semibold text-gray-700">ID</th>
-                <th className="px-3 py-3 text-left font-semibold text-gray-700">Name</th>
-                <th className="px-3 py-3 text-left font-semibold text-gray-700">Email</th>
-                <th className="px-3 py-3 text-left font-semibold text-gray-700">Role</th>
-                <th className="px-3 py-3 text-left font-semibold text-gray-700">Access</th>
-                <th className="px-3 py-3 text-left font-semibold text-gray-700">Account Status</th>
-                <th className="px-3 py-3 text-left font-semibold text-gray-700">College</th>
-                <th className="px-3 py-3 text-left font-semibold text-gray-700">Department</th>
-                <th className="px-3 py-3 text-left font-semibold text-gray-700">Phone</th>
-                <th className="px-3 py-3 text-left font-semibold text-gray-700">CreatedAt</th>
-                <th className="px-3 py-3 text-right font-semibold text-gray-700">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {loading && rows.length === 0 && (
-                <tr>
-                  <td colSpan={11} className="px-4 py-12 text-center text-gray-500">
-                    Loading…
-                  </td>
-                </tr>
-              )}
-              {!loading && rows.length === 0 && (
-                <tr>
-                  <td colSpan={11} className="px-4 py-12 text-center text-gray-500">
-                    No users found.
-                  </td>
-                </tr>
-              )}
-              {rows.map((u) => (
-                <tr key={u.id} className="hover:bg-gray-50/60">
-                  <td className="px-3 py-3 font-mono text-xs text-gray-600">#{u.id}</td>
-                  <td className="px-3 py-3 font-medium text-gray-900">
-                    {u.firstName} {u.middleName ? u.middleName + ' ' : ''}
-                    {u.lastName}
-                  </td>
-                  <td className="px-3 py-3 text-gray-700">{u.email}</td>
-                  <td className="px-3 py-3">
-                    <RoleChip role={u.role} />
-                  </td>
-                  <td className="px-3 py-3">
-                    <AccessBadge user={u} />
-                  </td>
-                  <td className="px-3 py-3">
-                    <ActivePill status={u.accountStatus} />
-                  </td>
-                  <td className="px-3 py-3 text-gray-600">{u.college ?? '—'}</td>
-                  <td className="px-3 py-3 text-gray-600">{u.department ?? '—'}</td>
-                  <td className="px-3 py-3 text-gray-600">{u.phoneNumber ?? '—'}</td>
-                  <td className="px-3 py-3 text-gray-500 text-xs">
-                    {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : '—'}
-                  </td>
-                  <td className="px-3 py-3">
-                    <div className="flex items-center justify-end gap-1 text-xs">
-                      {canManageAccessFor(u) && (
-                        <button
-                          onClick={() => setManageAccessTarget(u)}
-                          className="inline-flex items-center gap-1 text-indigo-700 hover:text-indigo-900 px-2 py-1 rounded hover:bg-indigo-50"
-                          title="Manage access and permissions"
-                        >
-                          <UserCog className="h-3.5 w-3.5" /> Manage Access
-                        </button>
-                      )}
-                      <button
-                        onClick={() => openEdit(u)}
-                        className="inline-flex items-center gap-1 text-blue-700 hover:text-blue-900 px-2 py-1 rounded hover:bg-blue-50"
-                        title="Edit"
-                      >
-                        <Pencil className="h-3.5 w-3.5" /> Edit
-                      </button>
-                      <button
-                        onClick={() => openResetPassword(u)}
-                        className="inline-flex items-center gap-1 text-amber-700 hover:text-amber-900 px-2 py-1 rounded hover:bg-amber-50"
-                        title="Reset Password"
-                      >
-                        <Key className="h-3.5 w-3.5" /> Reset
-                      </button>
-                      <button
-                        onClick={() => openToggleStatus(u)}
-                        className={`inline-flex items-center gap-1 px-2 py-1 rounded ${
-                          u.accountStatus === 'ACTIVE'
-                            ? 'text-red-700 hover:text-red-900 hover:bg-red-50'
-                            : 'text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50'
-                        }`}
-                        title={u.accountStatus === 'ACTIVE' ? 'Suspend' : 'Activate'}
-                      >
-                        <Ban className="h-3.5 w-3.5" />
-                        {u.accountStatus === 'ACTIVE' ? 'Suspend' : 'Activate'}
-                      </button>
-                      <button
-                        onClick={() => openDeleteUser(u)}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded text-red-700 hover:text-red-900 hover:bg-red-50"
-                        title="Delete user permanently"
-                        disabled={PROTECTED_UIDS.has(u.id)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" /> Delete
-                      </button>
-                    </div>
-                  </td>
-                </tr>
+          {/* Compact controls — mobile / tablet only. */}
+          <div className="flex items-center gap-2 lg:hidden">
+            <Button
+              variant="secondary"
+              leadingIcon={<SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
+              onClick={() => setFiltersOpen(true)}
+            >
+              Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+            </Button>
+          </div>
+
+          {/* Advanced filters — desktop only. */}
+          <div className="hidden grid-cols-1 gap-4 sm:grid-cols-2 lg:grid">{roleFilterFields}</div>
+
+          {/* Removable active-filter chips. */}
+          {activeFilterCount > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {activeFilterChips.map((c) => (
+                <span
+                  key={c.key}
+                  className="inline-flex max-w-full items-center gap-1 rounded-badge border border-line-200 bg-surface-muted py-1 pl-2.5 pr-1 text-caption text-ink-700"
+                >
+                  <span className="font-medium text-ink-500">{c.label}:</span>
+                  <span className="truncate">{c.value}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove filter: ${c.label}`}
+                    className="rounded-full p-0.5 text-ink-400 transition-colors duration-[var(--dur-micro)] hover:bg-line-100 hover:text-ink-700"
+                    onClick={() => removeFilter(c.key)}
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </span>
               ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 bg-gray-50/50 text-sm text-gray-600">
-          <div>
-            Showing {rows.length} of {total}
+              <button
+                type="button"
+                className="rounded-control px-2 py-1 text-caption font-medium text-brand-600 transition-colors duration-[var(--dur-micro)] hover:bg-brand-50"
+                onClick={clearFilters}
+              >
+                Clear all
+              </button>
+            </div>
+          )}
+        </CardBody>
+      </Card>
+
+      {loading && rows.length === 0 ? (
+        <TableWrap>
+          <TableSkeleton rows={6} cols={6} />
+        </TableWrap>
+      ) : rows.length === 0 ? (
+        <TableWrap>
+          <EmptyState
+            icon={<UserCog className="h-6 w-6" aria-hidden="true" />}
+            title={hasActiveSearchOrFilters ? 'No users match your search' : 'No users found'}
+            description={
+              hasActiveSearchOrFilters
+                ? 'Try a different search term or clear the filters.'
+                : 'Create a user to get started.'
+            }
+            action={
+              hasActiveSearchOrFilters ? (
+                <Button variant="secondary" onClick={clearFilters}>
+                  Clear all filters
+                </Button>
+              ) : undefined
+            }
+          />
+        </TableWrap>
+      ) : (
+        <>
+          {/* Mobile result cards */}
+          <div className="space-y-3 md:hidden">
+            {rows.map((u) => (
+              <Card key={u.id}>
+                <CardBody className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1">
+                    <div className="truncate font-medium text-ink-900">
+                      {u.firstName} {u.middleName ? u.middleName + ' ' : ''}
+                      {u.lastName}
+                    </div>
+                    <div className="truncate text-body-sm text-ink-500">{u.email}</div>
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <RoleBadge role={u.role} />
+                      <AccountStatusBadge status={u.accountStatus} />
+                      <AccessBadge user={u} />
+                    </div>
+                    <div className="text-caption text-ink-500">
+                      {u.college ?? '—'} · {u.department ?? '—'}
+                    </div>
+                    <div className="text-caption text-ink-400">
+                      #{u.id} · {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : '—'}
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-2">
+                    {canManageAccessFor(u) && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        aria-label="Manage Access"
+                        onClick={() => setManageAccessTarget(u)}
+                      >
+                        <UserCog className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                    )}
+                    <DropdownMenu triggerLabel={`Actions for ${u.firstName} ${u.lastName}`} items={userMenuItems(u)} />
+                  </div>
+                </CardBody>
+              </Card>
+            ))}
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page <= 1 || loading}
-              className="px-3 py-1.5 border border-gray-300 bg-white rounded-lg font-medium disabled:opacity-50"
-            >
-              Prev
-            </button>
-            <span className="font-medium text-gray-900 min-w-[4rem] text-center">
-              Page {page} of {totalPages}
-            </span>
-            <button
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page >= totalPages || loading}
-              className="px-3 py-1.5 border border-gray-300 bg-white rounded-lg font-medium disabled:opacity-50"
-            >
-              Next
-            </button>
+
+          {/* Tablet / desktop table — low-priority columns reveal at lg */}
+          <div className="hidden md:block">
+            <TableWrap>
+              <Table>
+                <THead>
+                  <tr>
+                    <TH>ID</TH>
+                    <TH>Name</TH>
+                    <TH className="hidden lg:table-cell">Email</TH>
+                    <TH>Role</TH>
+                    <TH>Access</TH>
+                    <TH>Account Status</TH>
+                    <TH className="hidden lg:table-cell">College</TH>
+                    <TH className="hidden lg:table-cell">Department</TH>
+                    <TH className="hidden lg:table-cell">Phone</TH>
+                    <TH className="hidden lg:table-cell">Created</TH>
+                    <TH className="text-right">Actions</TH>
+                  </tr>
+                </THead>
+                <TBody>
+                  {rows.map((u) => (
+                    <TR key={u.id}>
+                      <TD className="whitespace-nowrap font-mono text-body-sm">#{u.id}</TD>
+                      <TD className="whitespace-nowrap font-medium text-ink-900">
+                        {u.firstName} {u.middleName ? u.middleName + ' ' : ''}
+                        {u.lastName}
+                      </TD>
+                      <TD className="hidden whitespace-nowrap break-all lg:table-cell">{u.email}</TD>
+                      <TD className="whitespace-nowrap">
+                        <RoleBadge role={u.role} />
+                      </TD>
+                      <TD className="whitespace-nowrap">
+                        <AccessBadge user={u} />
+                      </TD>
+                      <TD className="whitespace-nowrap">
+                        <AccountStatusBadge status={u.accountStatus} />
+                      </TD>
+                      <TD className="hidden whitespace-nowrap lg:table-cell">{u.college ?? '—'}</TD>
+                      <TD className="hidden whitespace-nowrap lg:table-cell">{u.department ?? '—'}</TD>
+                      <TD className="hidden whitespace-nowrap lg:table-cell">{u.phoneNumber ?? '—'}</TD>
+                      <TD className="hidden whitespace-nowrap text-caption text-ink-500 lg:table-cell">
+                        {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : '—'}
+                      </TD>
+                      <TD className="whitespace-nowrap text-right">
+                        <div className="flex justify-end gap-2">
+                          {canManageAccessFor(u) && (
+                            <Button variant="secondary" size="sm" onClick={() => setManageAccessTarget(u)}>
+                              Manage Access
+                            </Button>
+                          )}
+                          <DropdownMenu triggerLabel={`Actions for ${u.firstName} ${u.lastName}`} items={userMenuItems(u)} />
+                        </div>
+                      </TD>
+                    </TR>
+                  ))}
+                </TBody>
+              </Table>
+            </TableWrap>
           </div>
-        </div>
-      </div>
+
+          <Card className="flex flex-col items-center justify-between gap-3 px-4 py-3 text-body-sm text-ink-600 sm:flex-row">
+            <div>
+              Showing {rows.length} of {total}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={page <= 1 || loading}
+              >
+                Previous
+              </Button>
+              <span className="min-w-[4rem] text-center font-medium text-ink-900">
+                Page {page} of {totalPages}
+              </span>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={page >= totalPages || loading}
+              >
+                Next
+              </Button>
+            </div>
+          </Card>
+        </>
+      )}
+
+      {/* Mobile filters drawer */}
+      <Drawer
+        isOpen={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        title="Filters"
+        side="right"
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={clearFilters}>
+              Clear all
+            </Button>
+            <Button onClick={() => setFiltersOpen(false)}>Apply</Button>
+          </>
+        }
+      >
+        <div className="space-y-4">{roleFilterFields}</div>
+      </Drawer>
 
       <Modal
         isOpen={modal.open}
         onClose={() => setModal({ open: false, kind: 'create' })}
+        size="lg"
         title={
           modal.kind === 'create'
             ? 'Create User'
@@ -1143,90 +1257,83 @@ const UsersPage: React.FC = () => {
         }
         footer={
           <>
-            <button
-              onClick={() => setModal({ open: false, kind: 'create' })}
-              className="px-4 py-2 text-gray-600 hover:text-gray-800 font-medium text-sm"
-            >
+            <Button variant="secondary" onClick={() => setModal({ open: false, kind: 'create' })} disabled={submitting}>
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               onClick={submitModal}
+              loading={submitting}
               disabled={
-                submitting ||
                 !form.firstName.trim() ||
                 !form.lastName.trim() ||
                 !form.email.trim() ||
                 (modal.kind === 'create' && !form.password.trim())
               }
-              className="px-6 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50 inline-flex items-center gap-2"
             >
               {submitting ? 'Saving…' : 'Save'}
-            </button>
+            </Button>
           </>
         }
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Field label="First Name">
-            <input
-              className={inputCls}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="First name" htmlFor="user-first-name" required>
+            <Input
+              id="user-first-name"
               value={form.firstName}
               onChange={(e) => setForm({ ...form, firstName: e.target.value })}
               placeholder="First name"
             />
           </Field>
-          <Field label="Middle Name">
-            <input
-              className={inputCls}
+          <Field label="Middle name" htmlFor="user-middle-name" helper="Optional">
+            <Input
+              id="user-middle-name"
               value={form.middleName}
               onChange={(e) => setForm({ ...form, middleName: e.target.value })}
-              placeholder="Middle name (optional)"
+              placeholder="Middle name"
             />
           </Field>
-          <div className="sm:col-span-2">
-            <Field label="Last Name">
-              <input
-                className={inputCls}
-                value={form.lastName}
-                onChange={(e) => setForm({ ...form, lastName: e.target.value })}
-                placeholder="Last name"
-              />
-            </Field>
-          </div>
-          <div className="sm:col-span-2">
-            <Field
-              label={
-                modal.kind === 'edit' ? 'Email (cannot be changed)' : 'Email'
-              }
-            >
-              <input
-                className={`${inputCls} ${modal.kind === 'edit' ? 'bg-gray-100' : ''}`}
-                value={form.email}
-                onChange={(e) =>
-                  modal.kind !== 'edit' && setForm({ ...form, email: e.target.value })
-                }
-                placeholder="email@university.edu"
-                disabled={modal.kind === 'edit'}
-              />
-            </Field>
-          </div>
+          <Field label="Last name" htmlFor="user-last-name" required className="sm:col-span-2">
+            <Input
+              id="user-last-name"
+              value={form.lastName}
+              onChange={(e) => setForm({ ...form, lastName: e.target.value })}
+              placeholder="Last name"
+            />
+          </Field>
+          <Field
+            label={modal.kind === 'edit' ? 'Email (cannot be changed)' : 'Email'}
+            htmlFor="user-email"
+            required
+            className="sm:col-span-2"
+          >
+            <Input
+              id="user-email"
+              type="email"
+              value={form.email}
+              onChange={(e) => modal.kind !== 'edit' && setForm({ ...form, email: e.target.value })}
+              placeholder="email@university.edu"
+              disabled={modal.kind === 'edit'}
+            />
+          </Field>
           {modal.kind === 'create' && (
-            <div className="sm:col-span-2">
-              <Field label="Password">
-                <input
-                  className={inputCls}
-                  value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  placeholder="Password"
-                />
-                <p className="mt-1 text-xs text-gray-500">
-                  Leave default or edit; shown only once on save
-                </p>
-              </Field>
-            </div>
+            <Field
+              label="Password"
+              htmlFor="user-password"
+              required
+              helper="Leave default or edit; shown only once on save"
+              className="sm:col-span-2"
+            >
+              <Input
+                id="user-password"
+                value={form.password}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                placeholder="Password"
+              />
+            </Field>
           )}
-          <Field label="Role">
-            <select
-              className={inputCls}
+          <Field label="Role" htmlFor="user-role" required>
+            <Select
+              id="user-role"
               value={form.role}
               onChange={(e) => setForm({ ...form, role: e.target.value as 'ADMIN' | 'BURSARY' })}
             >
@@ -1235,14 +1342,14 @@ const UsersPage: React.FC = () => {
                   {r}
                 </option>
               ))}
-            </select>
+            </Select>
           </Field>
-          <Field label="Phone">
-            <input
-              className={inputCls}
+          <Field label="Phone" htmlFor="user-phone" helper="Optional">
+            <Input
+              id="user-phone"
               value={form.phoneNumber}
               onChange={(e) => setForm({ ...form, phoneNumber: e.target.value })}
-              placeholder="Phone number (optional)"
+              placeholder="Phone number"
             />
           </Field>
         </div>
@@ -1253,31 +1360,24 @@ const UsersPage: React.FC = () => {
         onClose={() => setResetPwdModal({ open: false, password: '' })}
         title="Password Reset Successful"
         footer={
-          <button
-            onClick={() => setResetPwdModal({ open: false, password: '' })}
-            className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-bold text-sm"
-          >
-            OK
-          </button>
+          <Button onClick={() => setResetPwdModal({ open: false, password: '' })}>OK</Button>
         }
       >
         <div className="space-y-4">
-          <div className="rounded-lg border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-800">
-            A new temporary password has been generated.
-          </div>
+          <Alert tone="success">A new temporary password has been generated.</Alert>
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">
-              Generated Password
-            </label>
-            <div className="relative">
-              <input
+            <Field label="Generated Password" htmlFor="reset-generated-password">
+              <Input
+                id="reset-generated-password"
                 readOnly
                 value={resetPwdModal.password}
-                className="w-full px-4 py-3 rounded-lg border border-gray-300 bg-gray-50 font-mono text-base font-bold text-gray-900 select-all"
+                className="font-mono"
               />
-            </div>
-            <button
-              type="button"
+            </Field>
+            <Button
+              variant="link"
+              size="sm"
+              className="mt-2"
               onClick={() => {
                 try {
                   navigator.clipboard.writeText(resetPwdModal.password);
@@ -1285,12 +1385,11 @@ const UsersPage: React.FC = () => {
                   /* noop */
                 }
               }}
-              className="mt-2 text-sm text-blue-700 hover:text-blue-900 font-medium"
             >
               Copy to clipboard
-            </button>
+            </Button>
           </div>
-          <p className="text-sm text-gray-600 leading-relaxed">
+          <p className="text-body-sm leading-relaxed text-ink-600">
             Share this password securely with the user; it cannot be retrieved later.
           </p>
         </div>
@@ -1320,17 +1419,12 @@ const UsersPage: React.FC = () => {
         onClose={() => setAlert({ ...alert, isOpen: false })}
         title={alert.title}
         footer={
-          <button
-            onClick={() => setAlert({ ...alert, isOpen: false })}
-            className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-bold text-sm"
-          >
-            OK
-          </button>
+          <Button onClick={() => setAlert({ ...alert, isOpen: false })}>OK</Button>
         }
       >
-        <p className="text-gray-700 whitespace-pre-wrap break-words select-text text-sm">
-          {alert.message}
-        </p>
+        <Alert tone={alert.type === 'success' ? 'success' : alert.type === 'error' ? 'danger' : 'info'}>
+          <span className="whitespace-pre-wrap break-words">{alert.message}</span>
+        </Alert>
       </Modal>
 
       <ManageAccessModal
@@ -1339,7 +1433,7 @@ const UsersPage: React.FC = () => {
         onClose={() => setManageAccessTarget(null)}
         onSaved={(message) => {
           setManageAccessTarget(null);
-          setAlert({ isOpen: true, title: 'Access updated', message, type: 'success' });
+          toast.success('Access updated', message);
           load();
         }}
       />

@@ -134,7 +134,7 @@ function buttonByText(needle: string): HTMLButtonElement | undefined {
 const viewRowsButton = () => buttonByText('View Rows');
 const resendButton = () => buttonByText('Resend Credentials');
 function alertEl(): HTMLElement | null {
-  return container.querySelector('[role="alert"]') as HTMLElement | null;
+  return container.querySelector('[data-tone]') as HTMLElement | null;
 }
 
 /** Load runs, open the run, load its rows. Leaves the page ready to resend. */
@@ -196,7 +196,7 @@ describe('Import History — resend outcome → alert mapping (§14)', () => {
     const el = alertEl();
     expect(el).toBeTruthy();
     expect(el!.textContent).toContain('Credential email delivered');
-    expect(el!.className).toContain('bg-emerald-50');
+    expect(el!.getAttribute('data-tone')).toBe('success');
   });
 
   it('presents a queue hand-off as informational (bg-blue-50) and NEVER claims success', async () => {
@@ -207,8 +207,8 @@ describe('Import History — resend outcome → alert mapping (§14)', () => {
     const el = alertEl();
     expect(el).toBeTruthy();
     expect(el!.textContent).toContain('not proof of delivery');
-    expect(el!.className).toContain('bg-blue-50');
-    expect(el!.className).not.toContain('bg-emerald-50');
+    expect(el!.getAttribute('data-tone')).toBe('info');
+    expect(el!.getAttribute('data-tone')).not.toBe('success');
   });
 
   it('presents an inline/deduped outcome as a WARNING (bg-amber-50) — never "sent"', async () => {
@@ -221,8 +221,8 @@ describe('Import History — resend outcome → alert mapping (§14)', () => {
 
     const el = alertEl();
     expect(el).toBeTruthy();
-    expect(el!.className).toContain('bg-amber-50');
-    expect(el!.className).not.toContain('bg-emerald-50');
+    expect(el!.getAttribute('data-tone')).toBe('warning');
+    expect(el!.getAttribute('data-tone')).not.toBe('success');
     expect(el!.textContent).not.toContain('delivered');
   });
 
@@ -237,7 +237,7 @@ describe('Import History — resend outcome → alert mapping (§14)', () => {
     const el = alertEl();
     expect(el).toBeTruthy();
     expect(el!.textContent).toContain('Credential email request submitted');
-    expect(el!.className).toContain('bg-amber-50');
+    expect(el!.getAttribute('data-tone')).toBe('warning');
   });
 
   it('presents an API failure as a danger alert (bg-red-50)', async () => {
@@ -249,6 +249,6 @@ describe('Import History — resend outcome → alert mapping (§14)', () => {
     const el = alertEl();
     expect(el).toBeTruthy();
     expect(el!.textContent).toContain('Resend failed.');
-    expect(el!.className).toContain('bg-red-50');
+    expect(el!.getAttribute('data-tone')).toBe('danger');
   });
 });

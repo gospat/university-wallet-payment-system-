@@ -1,12 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Shield, Pencil, Eye, ChevronDown, ChevronRight, Loader2, CheckCircle2, AlertTriangle, Info, Lock, UserCog } from 'lucide-react';
+import { Shield, Pencil, Eye, ChevronDown, ChevronRight, Lock, UserCog } from 'lucide-react';
 import PortalShell from '../../components/PortalShell';
 import Modal from '../../components/Modal';
 import { useAuth } from '../../context/AuthContext';
 import { rolesApi, permissionsApi, RoleOut, PermissionOut, RoleDiff } from '../../services/adminApi';
 import { navCounters, NavCounters } from '../../services/api';
 import { i18n } from '../../i18n/en';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  ConfirmDialog,
+  EmptyState,
+  PageHeader,
+  Spinner,
+  useToast,
+} from '../../components/ui';
+import type { BadgeTone } from '../../components/ui';
+import { cn } from '../../lib/cn';
 
 type AlertState = {
   isOpen: boolean;
@@ -17,42 +31,10 @@ type AlertState = {
 
 type RoleName = 'ADMIN' | 'BURSARY' | 'STUDENT';
 
-const ROLE_META: Record<RoleName, {
-  name: string;
-  kind: string;
-  description: string;
-  badgeClass: string;
-  iconClass: string;
-  barClass: string;
-  trackClass: string;
-}> = {
-  ADMIN: {
-    name: 'ADMIN',
-    kind: 'Super Administrator',
-    description: 'Full system access. Protected role — cannot be modified.',
-    badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-200',
-    iconClass: 'text-indigo-600',
-    barClass: 'bg-indigo-500',
-    trackClass: 'bg-indigo-50',
-  },
-  BURSARY: {
-    name: 'BURSARY',
-    kind: 'Finance / Bursary Staff',
-    description: 'Financial operations, payments and receipts. Customizable permissions.',
-    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    iconClass: 'text-emerald-600',
-    barClass: 'bg-emerald-500',
-    trackClass: 'bg-emerald-50',
-  },
-  STUDENT: {
-    name: 'STUDENT',
-    kind: 'Student Portal User',
-    description: 'Fixed student self-service access. System role — not configurable.',
-    badgeClass: 'bg-sky-100 text-sky-800 border-sky-200',
-    iconClass: 'text-sky-600',
-    barClass: 'bg-sky-500',
-    trackClass: 'bg-sky-50',
-  },
+const ROLE_META: Record<RoleName, { kind: string; tone: BadgeTone }> = {
+  ADMIN: { kind: 'Super Administrator', tone: 'brand' },
+  BURSARY: { kind: 'Finance / Bursary Staff', tone: 'success' },
+  STUDENT: { kind: 'Student Portal User', tone: 'info' },
 };
 
 // Display order for known categories. Categories NOT listed here are appended
@@ -90,6 +72,7 @@ const groupByCategory = <T extends { category?: string | null }>(perms: T[]): Ma
 
 const RolesPage: React.FC = () => {
   const { user, logout, refetchUser } = useAuth();
+  const toast = useToast();
   const brand = i18n.portals.admin.dashboardBrand;
   const userText = i18n.portals.admin.dashboardGreeting(
     `${user?.firstName ?? ''} ${user?.lastName ?? ''}`.trim() || 'Admin'
@@ -223,14 +206,12 @@ const RolesPage: React.FC = () => {
       const addedN = diff.added?.length ?? 0;
       const removedN = diff.removed?.length ?? 0;
       if (addedN === 0 && removedN === 0) {
-        setAlert({ isOpen: true, title: 'No changes', message: 'Role permissions are unchanged.', type: 'info' });
+        toast.info('No changes', 'Role permissions are unchanged.');
       } else {
-        setAlert({
-          isOpen: true,
-          title: 'Role saved',
-          message: `+${addedN} added / -${removedN} removed. Changes are live for all users now.`,
-          type: 'success',
-        });
+        toast.success(
+          'Role saved',
+          `+${addedN} added / -${removedN} removed. Changes are live for all users now.`,
+        );
       }
       try {
         await refetchUser();
@@ -260,19 +241,17 @@ const RolesPage: React.FC = () => {
 
   const content = (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Roles &amp; Permissions</h1>
-        </div>
-      </div>
+      <PageHeader
+        title="Roles & Permissions"
+        description="Shared permission baselines applied to every user in a role."
+      />
 
       {/* Super Admin is a FLAG on the ADMIN role, not a role of its own, and role
           permissions are a DIFFERENT concept from per-user individual permissions
           (contract §3 item 7). Both are explained here and the individual flow is
           linked rather than merged into the role editor. */}
-      <div className="rounded-2xl border border-indigo-100 bg-indigo-50/60 p-4 flex items-start gap-3">
-        <Info className="h-5 w-5 text-indigo-600 mt-0.5 shrink-0" />
-        <div className="text-sm text-indigo-900 space-y-2">
+      <Alert tone="info">
+        <div className="space-y-2">
           <p>
             <span className="font-semibold">Super Administrator</span> is an account-level flag on the
             ADMIN role, not a distinct role: it grants unrestricted full-system access, and the ADMIN
@@ -286,156 +265,164 @@ const RolesPage: React.FC = () => {
           </p>
           <Link
             to="/admin/users"
-            className="inline-flex items-center gap-1.5 font-semibold text-indigo-700 hover:text-indigo-900 underline underline-offset-2"
+            className="inline-flex items-center gap-1.5 font-semibold text-brand-700 underline underline-offset-2 hover:text-brand-600"
           >
-            <UserCog className="h-4 w-4" /> Manage individual access from Users → Manage Access
+            <UserCog className="h-4 w-4" aria-hidden="true" /> Manage individual access from Users → Manage Access
           </Link>
         </div>
-      </div>
+      </Alert>
 
-      {loading && roles.length === 0 && (
-        <div className="bg-white border border-gray-200 rounded-2xl p-12 text-center text-gray-500">Loading…</div>
-      )}
-
-      {!loading && roles.length === 0 && (
-        <div className="bg-white border border-gray-200 rounded-2xl p-12 text-center text-gray-500">No roles found.</div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {roles.map((role) => {
-          const meta = ROLE_META[role.role as RoleName] ?? ROLE_META.STUDENT;
-          const grouped = groupByCategory(role.permissions);
-          const total = allPermissions.length || 1;
-          const pct = Math.round((role.permissionsCount / total) * 100);
-          const canManage = role.modifiable === true || (role.role === 'ADMIN' && viewerIsSuperAdmin);
-          return (
-            <div key={role.role} className="bg-white border border-gray-200 rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
-              <div className="p-6 border-b border-gray-100">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-3 mb-2 flex-wrap">
-                      <Shield className={`h-5 w-5 shrink-0 ${meta.iconClass}`} />
-                      <span className={`inline-flex items-center px-3 py-1 rounded-full text-sm font-bold border ${meta.badgeClass}`}>
-                        {role.role}
-                      </span>
-                      {role.isSuperAdmin && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium border border-gray-200 bg-gray-50 text-gray-700">
-                          <Lock className="h-3 w-3" /> Protected
-                        </span>
-                      )}
-                      {!canManage && !role.isSuperAdmin && (
-                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium border border-gray-200 bg-gray-50 text-gray-700">
-                          System Role
-                        </span>
-                      )}
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border border-gray-200 bg-white text-gray-700">
-                        {role.permissionsCount}/{allPermissions.length || 0} permissions
-                      </span>
-                    </div>
-                    <div className="text-xl font-bold text-gray-900 mt-1">{meta.kind}</div>
-                    <p className="text-sm text-gray-500 mt-1">{role.description}</p>
-                    <div className={`mt-4 h-2 w-full rounded-full ${meta.trackClass} overflow-hidden`}>
-                      <div
-                        className={`h-full ${meta.barClass} rounded-full transition-[width] duration-500 ease-out`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
-                  <div className="shrink-0 flex flex-col items-end gap-1.5">
-                    {canManage ? (
-                      <button
-                        onClick={() => openEdit(role)}
-                        className="inline-flex items-center gap-1.5 text-blue-700 hover:text-blue-900 px-3 py-1.5 rounded-lg hover:bg-blue-50 text-sm font-medium border border-transparent hover:border-blue-100 transition-colors"
-                      >
-                        <Pencil className="h-4 w-4" /> Manage Permissions
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => openView(role)}
-                        className="inline-flex items-center gap-1.5 text-gray-600 hover:text-gray-900 px-3 py-1.5 rounded-lg hover:bg-gray-50 text-sm font-medium border border-transparent hover:border-gray-200 transition-colors"
-                      >
-                        <Eye className="h-4 w-4" /> View Permissions
-                      </button>
-                    )}
-                    {role.role === 'ADMIN' && !canManage && (
-                      <span className="text-[11px] text-gray-500 max-w-[13rem] text-right leading-snug">
-                        Editing the ADMIN baseline requires a Super Administrator.
-                      </span>
-                    )}
-                    {role.role === 'STUDENT' && (
-                      <span className="text-[11px] text-gray-500 max-w-[13rem] text-right leading-snug">
-                        Fixed self-service role — not configurable.
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-6">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-sm font-semibold text-gray-900">
-                    {role.isSuperAdmin ? 'All system permissions (cannot be modified)' : `Assigned permissions (${role.permissionsCount})`}
-                  </h3>
-                </div>
-
-                <div className="space-y-4">
-                  {allCategories.map((cat) => {
-                    const catPerms = grouped.get(cat) ?? [];
-                    const catTotal = groupedAllPerms.get(cat)?.length ?? 0;
-                    if (catPerms.length === 0 && catTotal === 0) return null;
-                    return (
-                      <div key={cat} className="border border-gray-100 rounded-xl overflow-hidden">
-                        <button
-                          type="button"
-                          onClick={() => toggleCat(cat)}
-                          className="w-full flex items-center justify-between px-4 py-3 bg-gray-50/70 hover:bg-gray-50 transition-colors"
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-semibold text-gray-800">{cat}</span>
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-white border border-gray-200 text-gray-600">
-                              {catPerms.length}/{catTotal}
-                            </span>
-                          </div>
-                          {expandedCats.has(cat) ? (
-                            <ChevronDown className="h-4 w-4 text-gray-500" />
-                          ) : (
-                            <ChevronRight className="h-4 w-4 text-gray-500" />
-                          )}
-                        </button>
-                        {expandedCats.has(cat) && catPerms.length === 0 && (
-                          <div className="px-4 py-6 text-center text-xs text-gray-500">No permissions assigned in this category.</div>
+      {loading && roles.length === 0 ? (
+        <Card>
+          <CardBody className="flex items-center justify-center py-12">
+            <Spinner />
+          </CardBody>
+        </Card>
+      ) : !loading && roles.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={<Shield className="h-6 w-6" aria-hidden="true" />}
+            title="No roles found"
+            description="No roles are available."
+          />
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {roles.map((role) => {
+            const meta = ROLE_META[role.role as RoleName] ?? ROLE_META.STUDENT;
+            const grouped = groupByCategory(role.permissions);
+            const total = allPermissions.length || 1;
+            const pct = Math.round((role.permissionsCount / total) * 100);
+            const canManage = role.modifiable === true || (role.role === 'ADMIN' && viewerIsSuperAdmin);
+            return (
+              <Card key={role.role} className="flex flex-col">
+                <div className="border-b border-line-100 p-5">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <div className="mb-2 flex flex-wrap items-center gap-2">
+                        <Shield className="h-5 w-5 shrink-0 text-ink-500" aria-hidden="true" />
+                        <Badge tone={meta.tone}>{role.role}</Badge>
+                        {role.isSuperAdmin && (
+                          <Badge tone="neutral">
+                            <Lock className="h-3 w-3" aria-hidden="true" /> Protected
+                          </Badge>
                         )}
-                        {expandedCats.has(cat) && catPerms.length > 0 && (
-                          <div className="divide-y divide-gray-50">
-                            {catPerms.map((perm) => (
-                              <div key={perm.key} className="px-4 py-3">
-                                <div className="flex items-start justify-between gap-3">
-                                  <div className="min-w-0 flex-1">
-                                    <div className="font-semibold text-gray-900 text-sm">{perm.name}</div>
-                                    <div className="font-mono text-xs text-gray-500 mt-0.5">{perm.key}</div>
-                                    {perm.description && (
-                                      <p className="text-xs text-gray-600 mt-1">{perm.description}</p>
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
+                        {!canManage && !role.isSuperAdmin && <Badge tone="neutral">System Role</Badge>}
+                        <Badge tone="neutral">
+                          {role.permissionsCount}/{allPermissions.length || 0} permissions
+                        </Badge>
                       </div>
-                    );
-                  })}
+                      <div className="mt-1 text-section text-ink-900">{meta.kind}</div>
+                      <p className="mt-1 text-body-sm text-ink-500">{role.description}</p>
+                      <div className="mt-4 h-2 w-full overflow-hidden rounded-badge bg-line-100">
+                        <div
+                          className="h-full rounded-badge bg-brand-500 transition-[width] duration-500 ease-out"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1.5">
+                      {canManage ? (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          leadingIcon={<Pencil className="h-4 w-4" aria-hidden="true" />}
+                          onClick={() => openEdit(role)}
+                        >
+                          Manage Permissions
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          leadingIcon={<Eye className="h-4 w-4" aria-hidden="true" />}
+                          onClick={() => openView(role)}
+                        >
+                          View Permissions
+                        </Button>
+                      )}
+                      {role.role === 'ADMIN' && !canManage && (
+                        <span className="max-w-[13rem] text-right text-caption leading-snug text-ink-500">
+                          Editing the ADMIN baseline requires a Super Administrator.
+                        </span>
+                      )}
+                      {role.role === 'STUDENT' && (
+                        <span className="max-w-[13rem] text-right text-caption leading-snug text-ink-500">
+                          Fixed self-service role — not configurable.
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+
+                <div className="p-5">
+                  <div className="mb-4 flex items-center justify-between">
+                    <h3 className="text-card-title text-ink-900">
+                      {role.isSuperAdmin
+                        ? 'All system permissions (cannot be modified)'
+                        : `Assigned permissions (${role.permissionsCount})`}
+                    </h3>
+                  </div>
+
+                  <div className="space-y-4">
+                    {allCategories.map((cat) => {
+                      const catPerms = grouped.get(cat) ?? [];
+                      const catTotal = groupedAllPerms.get(cat)?.length ?? 0;
+                      if (catPerms.length === 0 && catTotal === 0) return null;
+                      return (
+                        <div key={cat} className="overflow-hidden rounded-card border border-line-200">
+                          <button
+                            type="button"
+                            onClick={() => toggleCat(cat)}
+                            aria-expanded={expandedCats.has(cat)}
+                            className="flex w-full items-center justify-between gap-3 bg-surface-muted px-4 py-3 text-left transition-colors duration-[var(--dur-micro)] hover:bg-line-100"
+                          >
+                            <div className="flex items-center gap-2">
+                              <span className="text-body-sm font-semibold text-ink-900">{cat}</span>
+                              <Badge tone="neutral">
+                                {catPerms.length}/{catTotal}
+                              </Badge>
+                            </div>
+                            {expandedCats.has(cat) ? (
+                              <ChevronDown className="h-4 w-4 shrink-0 text-ink-500" aria-hidden="true" />
+                            ) : (
+                              <ChevronRight className="h-4 w-4 shrink-0 text-ink-500" aria-hidden="true" />
+                            )}
+                          </button>
+                          {expandedCats.has(cat) && catPerms.length === 0 && (
+                            <p className="px-4 py-6 text-center text-caption text-ink-500">
+                              No permissions assigned in this category.
+                            </p>
+                          )}
+                          {expandedCats.has(cat) && catPerms.length > 0 && (
+                            <div className="divide-y divide-line-100">
+                              {catPerms.map((perm) => (
+                                <div key={perm.key} className="px-4 py-3">
+                                  <div className="text-body-sm font-semibold text-ink-900">{perm.name}</div>
+                                  <div className="mt-0.5 font-mono text-caption text-ink-500">{perm.key}</div>
+                                  {perm.description && (
+                                    <p className="mt-1 text-caption text-ink-600">{perm.description}</p>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
 
       {/* === Permission modal: read-only (view) or editable (edit) === */}
       <Modal
         isOpen={modal.open}
         onClose={closeModal}
+        size="lg"
         title={
           modal.mode === 'view'
             ? `Permissions: ${modal.role?.role ?? ''}`
@@ -443,128 +430,92 @@ const RolesPage: React.FC = () => {
         }
         footer={
           modal.mode === 'view' ? (
-            <button
-              onClick={closeModal}
-              className="px-6 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold"
-            >
-              Close
-            </button>
+            <Button onClick={closeModal}>Close</Button>
           ) : (
             <>
-              <button
-                onClick={closeModal}
-                disabled={submitting}
-                className="px-4 py-2 text-gray-600 hover:text-gray-800 font-medium text-sm disabled:opacity-50 rounded-lg hover:bg-gray-50 transition-colors"
-              >
+              <Button variant="secondary" onClick={closeModal} disabled={submitting}>
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 onClick={() => setConfirmOpen(true)}
                 disabled={submitting || !diff.hasChanges}
-                className="px-6 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 transition-colors"
                 title={!diff.hasChanges && !submitting ? 'Make a change to enable saving' : ''}
+                loading={submitting}
               >
-                {submitting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Saving…
-                  </>
-                ) : (
-                  <>
-                    {diff.hasChanges
-                      ? `Review & Save (${selectedPerms.size} selected)`
-                      : 'Save'}
-                  </>
-                )}
-              </button>
+                {submitting
+                  ? 'Saving…'
+                  : diff.hasChanges
+                  ? `Review & Save (${selectedPerms.size} selected)`
+                  : 'Save'}
+              </Button>
             </>
           )
         }
       >
         <div className="space-y-4">
           {modal.mode === 'view' && (
-            <div className="flex items-start gap-3 rounded-xl border border-gray-100 bg-gray-50 p-3">
-              <Lock className="h-4 w-4 text-gray-500 mt-0.5 shrink-0" />
-              <div className="text-xs text-gray-600">
-                ADMIN is a protected super-administrator and always holds the complete permission
-                set. Its permissions cannot be modified.
-              </div>
-            </div>
+            <Alert tone="info" icon={<Lock className="h-4.5 w-4.5" aria-hidden="true" />}>
+              ADMIN is a protected super-administrator and always holds the complete permission set. Its
+              permissions cannot be modified.
+            </Alert>
           )}
 
           {modal.mode === 'edit' && diff.hasChanges && (
-            <div className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/70 p-3">
-              <Info className="h-4 w-4 text-blue-600 mt-0.5 shrink-0" />
-              <div className="flex-1 min-w-0">
-                <div className="text-sm font-semibold text-blue-900">Pending changes</div>
-                <div className="mt-1 flex flex-wrap gap-2 text-xs">
-                  <span className="inline-flex items-center px-2 py-1 rounded-full bg-white border border-gray-200 text-gray-700 font-medium">
-                    Permissions selected: {selectedPerms.size}
-                  </span>
-                  {diff.added.length > 0 && (
-                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium">
-                      +{diff.added.length} added
-                    </span>
-                  )}
-                  {diff.removed.length > 0 && (
-                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-800 font-medium">
-                      -{diff.removed.length} removed
-                    </span>
-                  )}
-                </div>
+            <Alert tone="info" title="Pending changes">
+              <div className="flex flex-wrap gap-2">
+                <Badge tone="neutral">Permissions selected: {selectedPerms.size}</Badge>
+                {diff.added.length > 0 && <Badge tone="success">+{diff.added.length} added</Badge>}
+                {diff.removed.length > 0 && <Badge tone="danger">-{diff.removed.length} removed</Badge>}
               </div>
-            </div>
+            </Alert>
           )}
           {modal.mode === 'edit' && !diff.hasChanges && !submitting && (
-            <div className="flex items-start gap-3 rounded-xl border border-gray-100 bg-gray-50 p-3">
-              <AlertTriangle className="h-4 w-4 text-gray-500 mt-0.5 shrink-0" />
-              <div className="text-xs text-gray-600">
-                Toggle any permission to enable the <span className="font-semibold">Save</span> button.
-              </div>
-            </div>
+            <Alert tone="warning">
+              Toggle any permission to enable the <span className="font-semibold">Save</span> button.
+            </Alert>
           )}
 
           {modal.mode === 'edit' ? (
-            <div className="pt-2 border-t border-gray-100">
-              <div className="flex items-center justify-between mb-3">
-                <div className="text-sm font-semibold text-gray-800">
+            <div className="border-t border-line-100 pt-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="text-body-sm font-semibold text-ink-900">
                   Permissions ({selectedPerms.size}/{editPerms.length})
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     onClick={() => setSelectedPerms(new Set(editPerms.map((p) => p.key)))}
                     disabled={submitting}
-                    className="text-xs px-2.5 py-1 rounded-md border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 font-medium transition-colors"
                   >
                     Select all
-                  </button>
-                  <button
-                    type="button"
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     onClick={() => setSelectedPerms(new Set())}
                     disabled={submitting}
-                    className="text-xs px-2.5 py-1 rounded-md border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 font-medium transition-colors"
                   >
                     Clear
-                  </button>
+                  </Button>
                 </div>
               </div>
-              <p className="text-xs text-gray-500 mb-3">
+              <p className="mb-3 text-caption text-ink-500">
                 {editIsAdminRole
                   ? 'This is the ADMIN role maximum (the full canonical registry). Removing a permission narrows the baseline for every ADMIN who inherits it.'
                   : 'ADMIN-only permissions are not listed here — they can never be granted to this role.'}
               </p>
-              <div className="space-y-3 max-h-[50vh] overflow-y-auto pr-1">
+              <div className="max-h-[50vh] space-y-3 overflow-y-auto pr-1">
                 {editCategories.map((cat) => {
                   const catPerms = editGrouped.get(cat) ?? [];
                   if (catPerms.length === 0) return null;
                   const catChecked = catPerms.every((p) => selectedPerms.has(p.key));
                   const catSomeChecked = catPerms.some((p) => selectedPerms.has(p.key));
                   return (
-                    <div key={cat} className="border border-gray-100 rounded-xl overflow-hidden">
-                      <div className="flex items-center justify-between px-4 py-3 bg-gray-50/70">
+                    <div key={cat} className="overflow-hidden rounded-card border border-line-200">
+                      <div className="flex items-center justify-between gap-3 bg-surface-muted px-4 py-3">
                         <div className="flex items-center gap-2">
-                          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                          <label className="inline-flex cursor-pointer select-none items-center gap-2">
                             <input
                               type="checkbox"
                               checked={catChecked}
@@ -573,54 +524,52 @@ const RolesPage: React.FC = () => {
                               }}
                               onChange={(e) => toggleCategoryAll(cat, e.target.checked)}
                               disabled={submitting}
-                              className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 disabled:opacity-60"
+                              className="h-4 w-4 rounded border-line-300 text-brand-600 focus:ring-brand-500 disabled:opacity-60"
                             />
-                            <span className="text-sm font-semibold text-gray-800">{cat}</span>
+                            <span className="text-body-sm font-semibold text-ink-900">{cat}</span>
                           </label>
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-white border border-gray-200 text-gray-600">
+                          <Badge tone="neutral">
                             {catPerms.filter((p) => selectedPerms.has(p.key)).length}/{catPerms.length}
-                          </span>
+                          </Badge>
                         </div>
                       </div>
-                      <div className="px-4 py-3 space-y-2.5">
+                      <div className="space-y-2.5 px-4 py-3">
                         {catPerms.map((perm) => {
                           const isChecked = selectedPerms.has(perm.key);
                           const wasAdded = isChecked && !origPermsAtOpen.has(perm.key);
                           const wasRemoved = !isChecked && origPermsAtOpen.has(perm.key);
-                          const rowClass = wasAdded
-                            ? 'bg-emerald-50/60 border border-emerald-100 rounded-lg px-2 -mx-2'
-                            : wasRemoved
-                            ? 'bg-rose-50/60 border border-rose-100 rounded-lg px-2 -mx-2'
-                            : '';
                           return (
-                            <div key={perm.key} className={rowClass}>
-                              <label className={`flex items-start gap-3 cursor-pointer p-1 rounded transition-colors ${submitting ? 'cursor-not-allowed opacity-80' : 'hover:bg-gray-50'}`}>
+                            <div
+                              key={perm.key}
+                              className={cn(
+                                wasAdded && 'rounded-control border border-success-line bg-success-soft px-2',
+                                wasRemoved && 'rounded-control border border-danger-line bg-danger-soft px-2',
+                              )}
+                            >
+                              <label
+                                className={cn(
+                                  'flex items-start gap-3 rounded-control p-1 transition-colors',
+                                  submitting ? 'cursor-not-allowed opacity-80' : 'cursor-pointer hover:bg-surface-muted',
+                                )}
+                              >
                                 <input
                                   type="checkbox"
                                   checked={isChecked}
                                   onChange={() => togglePerm(perm.key)}
                                   disabled={submitting}
-                                  className="mt-0.5 h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 shrink-0 disabled:opacity-60"
+                                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-line-300 text-brand-600 focus:ring-brand-500 disabled:opacity-60"
                                 />
                                 <div className="min-w-0 flex-1 py-0.5">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <div className="text-sm font-medium text-gray-900">{perm.name}</div>
-                                    {wasAdded && (
-                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                                        ADDED
-                                      </span>
-                                    )}
-                                    {wasRemoved && (
-                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
-                                        REMOVED
-                                      </span>
-                                    )}
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <div className="text-body-sm font-medium text-ink-900">{perm.name}</div>
+                                    {wasAdded && <Badge tone="success">ADDED</Badge>}
+                                    {wasRemoved && <Badge tone="danger">REMOVED</Badge>}
                                   </div>
-                                  <div className="font-mono text-xs text-gray-500 mt-0.5 inline-block px-1.5 py-0.5 bg-gray-100 rounded">
+                                  <code className="mt-0.5 inline-block rounded-control bg-line-100 px-1.5 py-0.5 font-mono text-caption text-ink-600">
                                     {perm.key}
-                                  </div>
+                                  </code>
                                   {perm.description && (
-                                    <p className="text-xs text-gray-600 mt-1">{perm.description}</p>
+                                    <p className="mt-1 text-caption text-ink-600">{perm.description}</p>
                                   )}
                                 </div>
                               </label>
@@ -634,20 +583,20 @@ const RolesPage: React.FC = () => {
               </div>
             </div>
           ) : (
-            <div className="space-y-3 max-h-[55vh] overflow-y-auto pr-1">
+            <div className="max-h-[55vh] space-y-3 overflow-y-auto pr-1">
               {allCategories.map((cat) => {
                 const catPerms = groupByCategory(modal.role?.permissions ?? []).get(cat) ?? [];
                 if (catPerms.length === 0) return null;
                 return (
-                  <div key={cat} className="border border-gray-100 rounded-xl overflow-hidden">
-                    <div className="px-4 py-2.5 bg-gray-50/70 text-sm font-semibold text-gray-800">
-                      {cat} <span className="text-xs font-normal text-gray-500">({catPerms.length})</span>
+                  <div key={cat} className="overflow-hidden rounded-card border border-line-200">
+                    <div className="bg-surface-muted px-4 py-2.5 text-body-sm font-semibold text-ink-900">
+                      {cat} <span className="text-caption font-normal text-ink-500">({catPerms.length})</span>
                     </div>
-                    <div className="divide-y divide-gray-50">
+                    <div className="divide-y divide-line-100">
                       {catPerms.map((perm) => (
                         <div key={perm.key} className="px-4 py-2.5">
-                          <div className="text-sm font-medium text-gray-900">{perm.name}</div>
-                          <div className="font-mono text-xs text-gray-500 mt-0.5">{perm.key}</div>
+                          <div className="text-body-sm font-medium text-ink-900">{perm.name}</div>
+                          <div className="mt-0.5 font-mono text-caption text-ink-500">{perm.key}</div>
                         </div>
                       ))}
                     </div>
@@ -660,81 +609,36 @@ const RolesPage: React.FC = () => {
       </Modal>
 
       {/* === Confirmation dialog before replacing role permissions === */}
-      <Modal
+      <ConfirmDialog
         isOpen={confirmOpen}
         onClose={() => !submitting && setConfirmOpen(false)}
+        onConfirm={submitModal}
         title={`Confirm permission change: ${modal.role?.role ?? ''}`}
-        footer={
+        description={
           <>
-            <button
-              onClick={() => setConfirmOpen(false)}
-              disabled={submitting}
-              className="px-4 py-2 text-gray-600 hover:text-gray-800 font-medium text-sm disabled:opacity-50 rounded-lg hover:bg-gray-50 transition-colors"
-            >
-              Back
-            </button>
-            <button
-              onClick={submitModal}
-              disabled={submitting}
-              className="px-6 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center gap-2 transition-colors"
-            >
-              {submitting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Saving…
-                </>
-              ) : (
-                'Confirm & Save'
-              )}
-            </button>
-          </>
-        }
-      >
-        <div className="space-y-3 text-sm text-gray-700">
-          <p>
             You are about to replace the permissions of the{' '}
             <span className="font-semibold">{modal.role?.role}</span> role. This takes effect
             immediately for every signed-in user with that role.
-          </p>
-          <div className="rounded-xl border border-gray-100 bg-gray-50 p-3">
-            <div className="text-sm font-semibold text-gray-900">
-              Permissions selected: {selectedPerms.size}
-            </div>
-            <div className="mt-1 text-xs text-gray-600">
-              Added: {diff.added.length} · Removed: {diff.removed.length}
-            </div>
-          </div>
-        </div>
-      </Modal>
+          </>
+        }
+        objectLabel={`Permissions selected: ${selectedPerms.size} · Added: ${diff.added.length} · Removed: ${diff.removed.length}`}
+        confirmLabel="Confirm & Save"
+        cancelLabel="Back"
+        destructive={false}
+        loading={submitting}
+      />
 
       <Modal
         isOpen={alert.isOpen}
         onClose={() => setAlert({ ...alert, isOpen: false })}
         title={alert.title}
         footer={
-          <button
-            onClick={() => setAlert({ ...alert, isOpen: false })}
-            className={`px-6 py-2 rounded-lg font-bold text-sm transition-colors ${
-              alert.type === 'success'
-                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                : 'bg-blue-600 hover:bg-blue-700 text-white'
-            }`}
-          >
-            OK
-          </button>
+          <Button onClick={() => setAlert({ ...alert, isOpen: false })}>OK</Button>
         }
       >
-        <div className="flex items-start gap-3">
-          {alert.type === 'success' && (
-            <CheckCircle2 className="h-5 w-5 text-emerald-500 mt-0.5 shrink-0" />
-          )}
-          {alert.type === 'info' && (
-            <Info className="h-5 w-5 text-blue-500 mt-0.5 shrink-0" />
-          )}
-          {alert.type === 'error' && (
-            <AlertTriangle className="h-5 w-5 text-rose-500 mt-0.5 shrink-0" />
-          )}
-          <p className="text-gray-700 whitespace-pre-wrap break-words select-text text-sm flex-1">{alert.message}</p>
-        </div>
+        <Alert tone={alert.type === 'success' ? 'success' : alert.type === 'error' ? 'danger' : 'info'}>
+          <span className="whitespace-pre-wrap break-words">{alert.message}</span>
+        </Alert>
       </Modal>
     </div>
   );

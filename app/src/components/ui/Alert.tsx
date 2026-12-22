@@ -48,6 +48,7 @@ export const Alert: React.FC<AlertProps> = ({
   const t = TONES[tone];
   return (
     <div
+      data-tone={tone}
       role={tone === 'danger' ? 'alert' : 'status'}
       className={cn('flex items-start gap-3 rounded-control border px-3.5 py-3', t, className)}
       {...rest}

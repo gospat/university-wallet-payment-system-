@@ -1488,13 +1488,14 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
       >
         <div className="flex items-start gap-3">
           <div
+            data-tone={alert.type === 'error' ? 'danger' : alert.type}
             className={
               'flex h-10 w-10 shrink-0 items-center justify-center rounded-control border ' +
               (alert.type === 'success'
-                ? 'bg-emerald-50 text-emerald-600 border-emerald-100'
+                ? 'bg-success-soft text-success border-success-line'
                 : alert.type === 'error'
-                ? 'bg-red-50 text-red-600 border-red-100'
-                : 'bg-blue-50 text-blue-600 border-blue-100')
+                ? 'bg-danger-soft text-danger border-danger-line'
+                : 'bg-brand-50 text-brand-700 border-brand-100')
             }
           >
             {alert.type === 'success' ? (
