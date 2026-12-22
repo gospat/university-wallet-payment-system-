@@ -3,6 +3,7 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { ShieldAlert } from 'lucide-react';
 import { mapRoleToLogin, mapRoleToDashboard, type Role } from '../config/session';
+import { Spinner, buttonClasses } from './ui';
 
 interface PrivateRouteProps {
   roles?: Array<Role>;
@@ -38,25 +39,25 @@ const AccessDenied: React.FC<{ user?: SessionUser }> = ({ user }) => {
   const correctDashboard = user ? mapRoleToDashboard(user.role) : '/student/login';
   const correctLogin = user ? mapRoleToLogin(user.role) : '/student/login';
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-      <div className="max-w-md w-full bg-white rounded-2xl shadow-xl p-8 border border-gray-100 text-center">
-        <div className="bg-red-100 p-4 rounded-full w-20 h-20 flex items-center justify-center mx-auto mb-6">
-          <ShieldAlert className="h-10 w-10 text-red-600" aria-hidden="true" />
+    <div className="min-h-screen flex items-center justify-center bg-page px-4">
+      <div className="max-w-md w-full bg-surface rounded-panel shadow-card p-8 border border-line-100 text-center">
+        <div className="bg-danger-soft p-4 rounded-full w-20 h-20 flex items-center justify-center mx-auto mb-6">
+          <ShieldAlert className="h-10 w-10 text-danger" aria-hidden="true" />
         </div>
-        <h1 className="text-2xl font-bold text-gray-900 mb-2">Access Denied</h1>
-        <p className="text-gray-500 mb-6">
+        <h1 className="text-2xl font-bold text-ink-900 mb-2">Access Denied</h1>
+        <p className="text-ink-500 mb-6">
           Your account does not have the required permissions to view this page.
         </p>
         <div className="space-y-3">
           <a
             href={correctDashboard}
-            className="block w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-lg"
+            className={buttonClasses('primary', 'lg', 'w-full')}
           >
             Go to {user ? portalLabel(user.role) : ''} Portal
           </a>
           <a
             href={correctLogin}
-            className="block w-full bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold py-3 rounded-lg"
+            className={buttonClasses('secondary', 'lg', 'w-full')}
           >
             Return to {user ? portalLabel(user.role) : ''} Sign In
           </a>
@@ -67,8 +68,8 @@ const AccessDenied: React.FC<{ user?: SessionUser }> = ({ user }) => {
 };
 
 const SessionSpinner: React.FC = () => (
-  <div className="min-h-screen flex items-center justify-center bg-gray-50">
-    <div className="inline-block h-10 w-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+  <div className="min-h-screen flex items-center justify-center bg-page">
+    <Spinner className="h-10 w-10" label="Verifying session" />
   </div>
 );
 
@@ -78,10 +79,10 @@ const PrivateRoute: React.FC<PrivateRouteProps> = ({ roles, permission }) => {
 
   if (isValidating) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center text-gray-500" aria-live="polite">
-          <div className="inline-block h-10 w-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mb-4" />
-          <p className="text-sm font-medium">Verifying session…</p>
+      <div className="min-h-screen flex items-center justify-center bg-page">
+        <div className="flex flex-col items-center text-ink-500" aria-live="polite">
+          <Spinner className="h-10 w-10" label="Verifying session" />
+          <p className="mt-4 text-sm font-medium">Verifying session…</p>
         </div>
       </div>
     );

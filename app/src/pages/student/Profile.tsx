@@ -4,8 +4,21 @@ import PortalShell from '../../components/PortalShell';
 import { useAuth } from '../../context/AuthContext';
 import { i18n } from '../../i18n/en';
 import api from '../../services/api';
-import { KeyRound, User, Save, GraduationCap, Mail, Phone, MapPin, CheckCircle2, AlertTriangle, Loader2, XCircle } from 'lucide-react';
+import { KeyRound, User, Save, GraduationCap, Mail, Phone, MapPin } from 'lucide-react';
 import PasswordInput, { scorePassword } from '../../components/ui/PasswordInput';
+import {
+  PageHeader,
+  Card,
+  CardHeader,
+  CardTitle,
+  CardBody,
+  Field,
+  Input,
+  Textarea,
+  Button,
+  Alert,
+  Spinner,
+} from '../../components/ui';
 
 type StudentProfileResponse = {
   data?: {
@@ -128,168 +141,189 @@ const ProfilePage: React.FC = () => {
       showGlobalSearch={false}
     >
       <div className="w-full space-y-6">
-        <div className="mb-6">
-          <h1 className="text-2xl font-black text-gray-900 tracking-tight flex items-center gap-2">
-            <User className="h-6 w-6 text-blue-600" /> {t.title}
-          </h1>
-        </div>
+        <PageHeader
+          title={
+            <span className="inline-flex items-center gap-2">
+              <User className="h-6 w-6 text-brand-600" aria-hidden="true" />
+              {t.title}
+            </span>
+          }
+        />
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 space-y-6">
-            <section className="bg-white border border-gray-100 rounded-2xl shadow-sm p-6">
-              <header className="mb-5 flex items-start justify-between gap-4">
-                <div>
-                  <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                    <Mail className="h-5 w-5 text-blue-600" /> {t.contactTitle}
-                  </h2>
-                </div>
-              </header>
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  <span className="inline-flex items-center gap-2">
+                    <Mail className="h-5 w-5 text-brand-600" aria-hidden="true" /> {t.contactTitle}
+                  </span>
+                </CardTitle>
+              </CardHeader>
+              <CardBody className="space-y-5">
+                {loading ? (
+                  <div className="flex h-32 items-center justify-center">
+                    <Spinner />
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                    <Field label={t.emailLabel} htmlFor="profile-email">
+                      <Input
+                        id="profile-email"
+                        type="email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                      />
+                    </Field>
+                    <Field
+                      htmlFor="profile-phone"
+                      label={
+                        <span className="inline-flex items-center gap-1">
+                          <Phone className="h-3.5 w-3.5" aria-hidden="true" /> {t.phoneLabel}
+                        </span>
+                      }
+                    >
+                      <Input
+                        id="profile-phone"
+                        type="tel"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                      />
+                    </Field>
+                    <Field
+                      className="md:col-span-2"
+                      htmlFor="profile-address"
+                      label={
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="h-3.5 w-3.5" aria-hidden="true" /> {t.addressLabel}
+                        </span>
+                      }
+                    >
+                      <Textarea
+                        id="profile-address"
+                        rows={3}
+                        value={address}
+                        onChange={(e) => setAddress(e.target.value)}
+                        className="resize-none"
+                      />
+                    </Field>
+                  </div>
+                )}
 
-              {loading ? (
-                <div className="h-32 flex items-center justify-center text-gray-400">Loading profile…</div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  <label className="block">
-                    <span className="text-sm font-medium text-gray-700 mb-1 block">{t.emailLabel}</span>
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="w-full rounded-lg border border-gray-200 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="text-sm font-medium text-gray-700 mb-1 block">
-                      <Phone className="h-3.5 w-3.5 inline mr-1 -mt-0.5" /> {t.phoneLabel}
-                    </span>
-                    <input
-                      type="tel"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      className="w-full rounded-lg border border-gray-200 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    />
-                  </label>
-                  <label className="block md:col-span-2">
-                    <span className="text-sm font-medium text-gray-700 mb-1 block">
-                      <MapPin className="h-3.5 w-3.5 inline mr-1 -mt-0.5" /> {t.addressLabel}
-                    </span>
-                    <textarea
-                      rows={3}
-                      value={address}
-                      onChange={(e) => setAddress(e.target.value)}
-                      className="w-full rounded-lg border border-gray-200 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
-                    />
-                  </label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    onClick={onSave}
+                    disabled={saving || loading}
+                    loading={saving}
+                    leadingIcon={<Save className="h-4 w-4" />}
+                  >
+                    {saving ? t.saving : t.saveChanges}
+                  </Button>
                 </div>
-              )}
-
-              <div className="mt-6 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={onSave}
-                  disabled={saving || loading}
-                  className="inline-flex items-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white font-semibold px-5 py-2.5 rounded-lg shadow-sm"
-                >
-                  {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                  {saving ? t.saving : t.saveChanges}
-                </button>
                 {toast && (
-                  <span className={`inline-flex items-center gap-1.5 text-sm ${toast.type === 'ok' ? 'text-green-700' : 'text-red-700'}`}>
-                    {toast.type === 'ok' ? <CheckCircle2 className="h-4 w-4" /> : <AlertTriangle className="h-4 w-4" />}
-                    {toast.text}
-                  </span>
+                  <Alert tone={toast.type === 'ok' ? 'success' : 'danger'}>{toast.text}</Alert>
                 )}
-              </div>
-            </section>
+              </CardBody>
+            </Card>
 
-            <section className="bg-white border border-gray-100 rounded-2xl shadow-sm p-6">
-              <header className="mb-5">
-                <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                  <KeyRound className="h-5 w-5 text-blue-600" /> {t.passwordTitle}
-                </h2>
-              </header>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <PasswordInput
-                  label={t.currentPasswordLabel}
-                  value={currentPw}
-                  onChange={(e) => setCurrentPw(e.target.value)}
-                  autoComplete="current-password"
-                  inputClassName="px-3 py-2"
-                />
-                <PasswordInput
-                  label={t.newPasswordLabel}
-                  value={newPw}
-                  onChange={(e) => setNewPw(e.target.value)}
-                  autoComplete="new-password"
-                  strength={scorePassword(newPw).level}
-                  showStrengthBar
-                  strengthHint={scorePassword(newPw).hint ?? null}
-                  inputClassName="px-3 py-2"
-                />
-                <PasswordInput
-                  label={t.confirmPasswordLabel}
-                  value={confirmPw}
-                  onChange={(e) => setConfirmPw(e.target.value)}
-                  autoComplete="new-password"
-                  matchOk={!!confirmPw && confirmPw === newPw}
-                  mismatch={!!confirmPw && confirmPw !== newPw}
-                  strengthHint={
-                    !!confirmPw
-                      ? confirmPw === newPw
-                        ? undefined
-                        : 'Passwords do not match.'
-                      : null
-                  }
-                  inputClassName="px-3 py-2"
-                />
-              </div>
-              <div className="mt-5 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={onChangePassword}
-                  disabled={changing || (!!confirmPw && confirmPw !== newPw)}
-                  className="inline-flex items-center gap-2 bg-gray-900 hover:bg-gray-800 disabled:opacity-60 text-white font-semibold px-5 py-2.5 rounded-lg shadow-sm"
-                >
-                  {changing ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
-                  {changing ? t.updatingPassword : t.updatePassword}
-                </button>
-                {pwToast && (
-                  <span className={`inline-flex items-center gap-1.5 text-sm ${pwToast.type === 'ok' ? 'text-green-700' : 'text-red-700'}`}>
-                    {pwToast.type === 'ok' ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
-                    {pwToast.text}
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  <span className="inline-flex items-center gap-2">
+                    <KeyRound className="h-5 w-5 text-brand-600" aria-hidden="true" /> {t.passwordTitle}
                   </span>
+                </CardTitle>
+              </CardHeader>
+              <CardBody>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  <PasswordInput
+                    label={t.currentPasswordLabel}
+                    value={currentPw}
+                    onChange={(e) => setCurrentPw(e.target.value)}
+                    autoComplete="current-password"
+                    inputClassName="px-3 py-2"
+                  />
+                  <PasswordInput
+                    label={t.newPasswordLabel}
+                    value={newPw}
+                    onChange={(e) => setNewPw(e.target.value)}
+                    autoComplete="new-password"
+                    strength={scorePassword(newPw).level}
+                    showStrengthBar
+                    strengthHint={scorePassword(newPw).hint ?? null}
+                    inputClassName="px-3 py-2"
+                  />
+                  <PasswordInput
+                    label={t.confirmPasswordLabel}
+                    value={confirmPw}
+                    onChange={(e) => setConfirmPw(e.target.value)}
+                    autoComplete="new-password"
+                    matchOk={!!confirmPw && confirmPw === newPw}
+                    mismatch={!!confirmPw && confirmPw !== newPw}
+                    strengthHint={
+                      !!confirmPw
+                        ? confirmPw === newPw
+                          ? undefined
+                          : 'Passwords do not match.'
+                        : null
+                    }
+                    inputClassName="px-3 py-2"
+                  />
+                </div>
+                <div className="mt-5 flex flex-wrap items-center gap-3">
+                  <Button
+                    accent="navy"
+                    onClick={onChangePassword}
+                    disabled={changing || (!!confirmPw && confirmPw !== newPw)}
+                    loading={changing}
+                    leadingIcon={<KeyRound className="h-4 w-4" />}
+                  >
+                    {changing ? t.updatingPassword : t.updatePassword}
+                  </Button>
+                </div>
+                {pwToast && (
+                  <Alert tone={pwToast.type === 'ok' ? 'success' : 'danger'} className="mt-3">
+                    {pwToast.text}
+                  </Alert>
                 )}
-              </div>
-            </section>
+              </CardBody>
+            </Card>
           </div>
 
           <aside className="space-y-6">
-            <section className="bg-white border border-gray-100 rounded-2xl shadow-sm p-6">
-              <header className="mb-4">
-                <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                  <GraduationCap className="h-5 w-5 text-amber-600" /> {t.academicTitle}
-                </h2>
-              </header>
-              <dl className="grid grid-cols-1 gap-3 text-sm">
-                {[
-                  [t.matricLabel, profile?.matricNumber || (user as any)?.matricNumber || '—'],
-                  [t.levelLabel, profile?.level || (user as any)?.level || '—'],
-                  [t.sessionLabel, profile?.currentSession || '—'],
-                  [t.collegeLabel, profile?.college || (user as any)?.college || '—'],
-                  [t.deptLabel, profile?.department || (user as any)?.department || '—'],
-                  [t.programmeLabel, profile?.programme || (user as any)?.programme || '—'],
-                  [t.studentTypeLabel, profile?.studentType || (user as any)?.studentType || '—'],
-                  [t.entryModeLabel, profile?.entryMode || (user as any)?.entryMode || '—'],
-                  [t.admissionYearLabel, profile?.admissionYear ? String(profile.admissionYear) : '—'],
-                  [t.graduationYearLabel, profile?.graduationYear ? String(profile.graduationYear) : '—'],
-                ].map(([label, value]) => (
-                  <div key={String(label)} className="bg-gray-50 rounded-lg px-3 py-2 border border-gray-100">
-                    <dt className="text-xs uppercase tracking-wider text-gray-500 font-semibold">{label}</dt>
-                    <dd className="mt-0.5 text-gray-900 font-medium truncate">{value}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  <span className="inline-flex items-center gap-2">
+                    <GraduationCap className="h-5 w-5 text-gold-600" aria-hidden="true" /> {t.academicTitle}
+                  </span>
+                </CardTitle>
+              </CardHeader>
+              <CardBody>
+                <dl className="grid grid-cols-1 gap-3 text-sm">
+                  {[
+                    [t.matricLabel, profile?.matricNumber || (user as any)?.matricNumber || '—'],
+                    [t.levelLabel, profile?.level || (user as any)?.level || '—'],
+                    [t.sessionLabel, profile?.currentSession || '—'],
+                    [t.collegeLabel, profile?.college || (user as any)?.college || '—'],
+                    [t.deptLabel, profile?.department || (user as any)?.department || '—'],
+                    [t.programmeLabel, profile?.programme || (user as any)?.programme || '—'],
+                    [t.studentTypeLabel, profile?.studentType || (user as any)?.studentType || '—'],
+                    [t.entryModeLabel, profile?.entryMode || (user as any)?.entryMode || '—'],
+                    [t.admissionYearLabel, profile?.admissionYear ? String(profile.admissionYear) : '—'],
+                    [t.graduationYearLabel, profile?.graduationYear ? String(profile.graduationYear) : '—'],
+                  ].map(([label, value]) => (
+                    <div
+                      key={String(label)}
+                      className="rounded-control border border-line-100 bg-surface-muted px-3 py-2"
+                    >
+                      <dt className="text-caption font-semibold uppercase tracking-wider text-ink-500">{label}</dt>
+                      <dd className="mt-0.5 truncate font-medium text-ink-900">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </CardBody>
+            </Card>
           </aside>
         </div>
       </div>

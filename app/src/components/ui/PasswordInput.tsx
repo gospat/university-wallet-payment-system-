@@ -28,26 +28,26 @@ const STRENGTH_META: Record<
 > = {
   weak: {
     label: 'Weak',
-    barColor: 'bg-red-500',
-    textColor: 'text-red-600',
+    barColor: 'bg-danger',
+    textColor: 'text-danger',
     width: 'w-1/4',
   },
   fair: {
     label: 'Fair',
-    barColor: 'bg-orange-500',
-    textColor: 'text-orange-600',
+    barColor: 'bg-warning',
+    textColor: 'text-warning',
     width: 'w-2/4',
   },
   good: {
     label: 'Good',
-    barColor: 'bg-amber-500',
-    textColor: 'text-amber-600',
+    barColor: 'bg-info',
+    textColor: 'text-info',
     width: 'w-3/4',
   },
   strong: {
     label: 'Strong',
-    barColor: 'bg-emerald-500',
-    textColor: 'text-emerald-600',
+    barColor: 'bg-success',
+    textColor: 'text-success',
     width: 'w-full',
   },
 };
@@ -98,31 +98,33 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
       variant === 'dark'
         ? {
             input:
-              'bg-gray-700 text-white placeholder:text-gray-500 border-gray-600 focus:border-blue-400 focus:ring-blue-500/30',
-            leadingIcon: 'text-gray-400',
-            label: 'text-gray-300',
-            hint: 'text-gray-500',
-            strengthBg: 'bg-gray-600',
-            eyeBtn: 'text-gray-400 hover:text-gray-200 focus:ring-gray-500',
+              'bg-ink-900 text-white placeholder:text-ink-500 border-ink-700 focus:border-brand-500 focus:ring-brand-500/30',
+            leadingIcon: 'text-ink-400',
+            label: 'text-ink-400',
+            hint: 'text-ink-500',
+            strengthBg: 'bg-ink-600',
+            eyeBtn: 'text-ink-400 hover:text-white focus:ring-ink-500',
           }
         : {
-            input:
-              'bg-white text-gray-900 placeholder-gray-400 border-gray-300 focus:border-blue-500 focus:ring-blue-200',
-            leadingIcon: 'text-gray-400',
-            label: 'text-gray-700',
-            hint: 'text-gray-500',
-            strengthBg: 'bg-gray-200',
-            eyeBtn: 'text-gray-500 hover:text-gray-700 focus:ring-blue-400',
+            input: clsx(
+              'text-ink-900 placeholder:text-ink-400 border-line-300 focus:border-brand-500 focus:ring-brand-500/25',
+              disabled ? 'bg-surface-muted' : 'bg-white',
+            ),
+            leadingIcon: 'text-ink-400',
+            label: 'text-ink-700',
+            hint: 'text-ink-500',
+            strengthBg: 'bg-line-200',
+            eyeBtn: 'text-ink-500 hover:text-ink-700 focus:ring-brand-400',
           };
 
     const borderOverride = mismatch
       ? variant === 'dark'
-        ? '!border-red-400 !focus:border-red-400 !focus:ring-red-500/30'
-        : '!border-red-300 !focus:border-red-400 !focus:ring-red-200'
+        ? '!border-danger !focus:border-danger !focus:ring-danger/30'
+        : '!border-danger-line !focus:border-danger !focus:ring-danger/25'
       : matchOk
         ? variant === 'dark'
-          ? '!border-emerald-400 !focus:border-emerald-400 !focus:ring-emerald-500/30'
-          : '!border-emerald-300 !focus:border-emerald-400 !focus:ring-emerald-200'
+          ? '!border-success !focus:border-success !focus:ring-success/30'
+          : '!border-success-line !focus:border-success !focus:ring-success/25'
         : '';
 
     return (
@@ -166,11 +168,9 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
             disabled={disabled}
             aria-describedby={showStrengthBar || strengthHint ? `${inputId}-hint` : undefined}
             className={clsx(
-              'w-full py-3 rounded-lg border outline-none transition-all shadow-sm',
+              'w-full py-3 rounded-control border outline-none transition-all shadow-sm',
               'focus:ring-2 focus:outline-none focus:ring-opacity-50',
               disabled ? 'opacity-60 cursor-not-allowed' : '',
-              disabled && variant === 'light' ? 'bg-gray-50' : '',
-              disabled && variant === 'dark' ? 'bg-gray-800' : '',
               leadingIcon ? 'pl-10' : 'pl-4',
               'pr-12',
               variantStyles.input,
@@ -190,7 +190,7 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
             aria-label={visible ? 'Hide password' : 'Reveal password'}
             disabled={disabled}
             className={clsx(
-              'absolute right-1 top-1/2 -translate-y-1/2 h-8 w-8 inline-flex items-center justify-center rounded-md',
+              'absolute right-1 top-1/2 -translate-y-1/2 h-8 w-8 inline-flex items-center justify-center rounded-control',
               'focus:outline-none focus:ring-2 focus:ring-offset-0',
               variantStyles.eyeBtn,
               disabled ? 'opacity-50 cursor-not-allowed' : '',
@@ -218,11 +218,7 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
             className={clsx(
               'text-[11px] leading-relaxed',
               mismatch ? 'font-medium' : variantStyles.hint,
-              mismatch
-                ? variant === 'dark'
-                  ? 'text-red-400'
-                  : 'text-red-600'
-                : undefined,
+              mismatch ? 'text-danger' : undefined,
             )}
           >
             {mismatch ? strengthHint ?? 'Passwords do not match.' : strengthHint}

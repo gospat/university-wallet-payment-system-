@@ -52,9 +52,9 @@ const MfaEnrollmentGate: React.FC<{ children: React.ReactNode }> = ({ children }
   // token refresh never flashes a loader over an already-rendered portal.
   if (token && !resolved) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="inline-flex items-center gap-3 text-sm text-gray-500 bg-white rounded-xl px-5 py-3 border border-gray-200 shadow-sm">
-          <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+      <div className="min-h-screen flex items-center justify-center bg-page">
+        <div className="inline-flex items-center gap-3 text-sm text-ink-500 bg-surface rounded-card px-5 py-3 border border-line-200 shadow-card">
+          <Loader2 className="h-4 w-4 animate-spin text-brand-600" />
           <span className="font-medium">Checking account security…</span>
         </div>
       </div>
@@ -64,19 +64,22 @@ const MfaEnrollmentGate: React.FC<{ children: React.ReactNode }> = ({ children }
   if (!required) return <>{children}</>;
 
   return (
-    <div className="fixed inset-0 z-[9998] bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 flex items-start sm:items-center justify-center p-4 sm:p-6 overflow-y-auto">
+    <div
+      className="fixed inset-0 bg-ink-900 flex items-start sm:items-center justify-center p-4 sm:p-6 overflow-y-auto"
+      style={{ zIndex: 'var(--z-overlay-gate)' }}
+    >
       <div className="relative w-full max-w-2xl my-auto">
-        <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
-          <div className="px-8 pt-8 pb-6 bg-gradient-to-r from-indigo-600 via-blue-600 to-cyan-600">
+        <div className="bg-surface rounded-panel shadow-modal border border-line-200 overflow-hidden">
+          <div className="px-8 pt-8 pb-6 bg-brand-600">
             <div className="flex items-start gap-4">
-              <div className="w-14 h-14 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center shrink-0 border border-white/20">
+              <div className="w-14 h-14 rounded-panel bg-white/15 backdrop-blur flex items-center justify-center shrink-0 border border-white/20">
                 <ShieldAlert className="w-7 h-7 text-white" />
               </div>
               <div className="flex-1 min-w-0">
                 <h2 className="text-xl font-extrabold text-white tracking-tight">
                   Action required — secure your account
                 </h2>
-                <p className="text-sm text-indigo-100 mt-1 leading-relaxed">
+                <p className="text-sm text-brand-100 mt-1 leading-relaxed">
                   Two-factor authentication is required for {user?.role === 'BURSARY' ? 'Bursary' : 'your'}{' '}
                   staff accounts. Set it up now to continue to the portal.
                 </p>
@@ -92,14 +95,14 @@ const MfaEnrollmentGate: React.FC<{ children: React.ReactNode }> = ({ children }
             <button
               type="button"
               onClick={() => logout('LOGOUT')}
-              className="inline-flex items-center gap-1.5 text-sm font-semibold text-gray-500 hover:text-gray-700"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-500 hover:text-ink-700"
             >
               <LogOut className="h-4 w-4" /> Log out
             </button>
           </div>
         </div>
 
-        <div className="mt-5 text-center text-[11px] text-slate-300">
+        <div className="mt-5 text-center text-[11px] text-ink-400">
           Need help? Contact your administrator or the IT support team.
         </div>
       </div>

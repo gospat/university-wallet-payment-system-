@@ -11,13 +11,21 @@ import {
   ShieldCheck,
   Clock,
   CalendarClock,
-  CheckCircle2,
-  XCircle,
-  Loader2,
-  Info,
 } from 'lucide-react';
 import PasswordInput, { scorePassword } from '../../components/ui/PasswordInput';
 import MfaEnrollmentPanel from '../../components/security/MfaEnrollmentPanel';
+import {
+  PageHeader,
+  Card,
+  CardHeader,
+  CardTitle,
+  CardBody,
+  Badge,
+  Alert,
+  Button,
+  Spinner,
+} from '../../components/ui';
+import type { BadgeTone } from '../../components/ui';
 
 /**
  * Shared self-service "My Profile" page for the STAFF portals (ADMIN + BURSARY).
@@ -66,11 +74,11 @@ const ROLE_FRIENDLY: Record<string, string> = {
   BURSARY: 'Bursary',
 };
 
-const STATUS_STYLE: Record<string, string> = {
-  ACTIVE: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  SUSPENDED: 'bg-amber-50 text-amber-700 border-amber-200',
-  GRADUATED: 'bg-blue-50 text-blue-700 border-blue-200',
-  WITHDRAWN: 'bg-gray-100 text-gray-600 border-gray-200',
+const ACCOUNT_STATUS_TONE: Record<string, BadgeTone> = {
+  ACTIVE: 'success',
+  SUSPENDED: 'warning',
+  GRADUATED: 'info',
+  WITHDRAWN: 'neutral',
 };
 
 const formatDateTime = (value?: string | null): string => {
@@ -160,13 +168,9 @@ const StaffProfile: React.FC = () => {
     {
       label: 'Account Status',
       value: (
-        <span
-          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${
-            STATUS_STYLE[accountStatus] ?? 'bg-gray-100 text-gray-600 border-gray-200'
-          }`}
-        >
+        <Badge tone={ACCOUNT_STATUS_TONE[accountStatus] ?? 'neutral'}>
           {titleCaseStatus(accountStatus)}
-        </span>
+        </Badge>
       ),
     },
     { label: 'Last Login', value: source.lastLoginAt ? formatDateTime(source.lastLoginAt) : 'Never' },
@@ -239,130 +243,127 @@ const StaffProfile: React.FC = () => {
       showGlobalSearch
     >
       <div className="w-full space-y-6">
-        <div>
-          <h1 className="text-2xl font-black text-gray-900 tracking-tight flex items-center gap-2">
-            <UserCircle2 className={`h-6 w-6 ${role === 'BURSARY' ? 'text-amber-600' : 'text-gray-700'}`} />
-            My Profile
-          </h1>
-        </div>
+        <PageHeader
+          title={
+            <span className="inline-flex items-center gap-2">
+              <UserCircle2
+                className={`h-6 w-6 ${role === 'BURSARY' ? 'text-gold-600' : 'text-ink-700'}`}
+                aria-hidden="true"
+              />
+              My Profile
+            </span>
+          }
+        />
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 space-y-6">
             {/* ---------------- Account Information (read-only) ---------------- */}
-            <section className="bg-white border border-gray-100 rounded-2xl shadow-sm p-6">
-              <header className="mb-5 flex items-start justify-between gap-4">
-                <div>
-                  <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                    <Mail className="h-5 w-5 text-blue-600" /> Account Information
-                  </h2>
-                </div>
-              </header>
-
-              {loading ? (
-                <div className="h-32 flex items-center justify-center gap-2 text-gray-400">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Loading your account…
-                </div>
-              ) : (
-                <>
-                  {loadError && (
-                    <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                      {loadError}
-                    </div>
-                  )}
-                  <dl className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {accountRows.map((row) => (
-                      <div
-                        key={row.label}
-                        className="bg-gray-50 rounded-lg px-3 py-2 border border-gray-100"
-                      >
-                        <dt className="text-xs uppercase tracking-wider text-gray-500 font-semibold">
-                          {row.label}
-                        </dt>
-                        <dd className="mt-0.5 text-gray-900 font-medium truncate">{row.value}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                  <div className="mt-4 flex items-start gap-2 text-xs text-gray-500">
-                    <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-                    <span>
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  <span className="inline-flex items-center gap-2">
+                    <Mail className="h-5 w-5 text-brand-600" aria-hidden="true" /> Account Information
+                  </span>
+                </CardTitle>
+              </CardHeader>
+              <CardBody>
+                {loading ? (
+                  <div className="flex h-32 items-center justify-center gap-2 text-ink-400">
+                    <Spinner /> Loading your account…
+                  </div>
+                ) : (
+                  <>
+                    {loadError && (
+                      <Alert tone="warning" className="mb-4">
+                        {loadError}
+                      </Alert>
+                    )}
+                    <dl className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      {accountRows.map((row) => (
+                        <div
+                          key={row.label}
+                          className="rounded-control border border-line-100 bg-surface-muted px-3 py-2"
+                        >
+                          <dt className="text-caption font-semibold uppercase tracking-wider text-ink-500">
+                            {row.label}
+                          </dt>
+                          <dd className="mt-0.5 truncate font-medium text-ink-900">{row.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <Alert tone="info" className="mt-4">
                       Your role, account status and permissions are managed by an administrator and
                       cannot be changed from this page.
-                    </span>
-                  </div>
-                </>
-              )}
-            </section>
+                    </Alert>
+                  </>
+                )}
+              </CardBody>
+            </Card>
 
             {/* ------------------------- Change Password ------------------------ */}
-            <section className="bg-white border border-gray-100 rounded-2xl shadow-sm p-6">
-              <header className="mb-5">
-                <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                  <KeyRound className="h-5 w-5 text-blue-600" /> Change Password
-                </h2>
-                <p className="text-sm text-gray-500 mt-1">
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  <span className="inline-flex items-center gap-2">
+                    <KeyRound className="h-5 w-5 text-brand-600" aria-hidden="true" /> Change Password
+                  </span>
+                </CardTitle>
+              </CardHeader>
+              <CardBody>
+                <p className="mb-5 text-body-sm text-ink-500">
                   You must confirm your current password before setting a new one.
                 </p>
-              </header>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <PasswordInput
-                  label="Current Password"
-                  value={currentPw}
-                  onChange={(e) => setCurrentPw(e.target.value)}
-                  autoComplete="current-password"
-                  inputClassName="px-3 py-2"
-                />
-                <PasswordInput
-                  label="New Password"
-                  value={newPw}
-                  onChange={(e) => setNewPw(e.target.value)}
-                  autoComplete="new-password"
-                  strength={newStrength.level}
-                  showStrengthBar
-                  strengthHint={newStrength.hint ?? null}
-                  inputClassName="px-3 py-2"
-                />
-                <PasswordInput
-                  label="Confirm New Password"
-                  value={confirmPw}
-                  onChange={(e) => setConfirmPw(e.target.value)}
-                  autoComplete="new-password"
-                  matchOk={!!confirmPw && confirmPw === newPw}
-                  mismatch={!!confirmPw && confirmPw !== newPw}
-                  strengthHint={
-                    confirmPw ? (confirmPw === newPw ? undefined : 'Passwords do not match.') : null
-                  }
-                  inputClassName="px-3 py-2"
-                />
-              </div>
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                  <PasswordInput
+                    label="Current Password"
+                    value={currentPw}
+                    onChange={(e) => setCurrentPw(e.target.value)}
+                    autoComplete="current-password"
+                    inputClassName="px-3 py-2"
+                  />
+                  <PasswordInput
+                    label="New Password"
+                    value={newPw}
+                    onChange={(e) => setNewPw(e.target.value)}
+                    autoComplete="new-password"
+                    strength={newStrength.level}
+                    showStrengthBar
+                    strengthHint={newStrength.hint ?? null}
+                    inputClassName="px-3 py-2"
+                  />
+                  <PasswordInput
+                    label="Confirm New Password"
+                    value={confirmPw}
+                    onChange={(e) => setConfirmPw(e.target.value)}
+                    autoComplete="new-password"
+                    matchOk={!!confirmPw && confirmPw === newPw}
+                    mismatch={!!confirmPw && confirmPw !== newPw}
+                    strengthHint={
+                      confirmPw ? (confirmPw === newPw ? undefined : 'Passwords do not match.') : null
+                    }
+                    inputClassName="px-3 py-2"
+                  />
+                </div>
 
-              <div className="mt-5 flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={onChangePassword}
-                  disabled={changing || (!!confirmPw && confirmPw !== newPw)}
-                  className="inline-flex items-center gap-2 bg-gray-900 hover:bg-gray-800 disabled:opacity-60 text-white font-semibold px-5 py-2.5 rounded-lg shadow-sm"
-                >
-                  {changing ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
-                  {changing ? 'Updating…' : 'Update Password'}
-                </button>
-                {pwFeedback && (
-                  <span
-                    role={pwFeedback.type === 'ok' ? 'status' : 'alert'}
-                    className={`inline-flex items-center gap-1.5 text-sm ${
-                      pwFeedback.type === 'ok' ? 'text-green-700' : 'text-red-700'
-                    }`}
+                <div className="mt-5 flex flex-wrap items-center gap-3">
+                  <Button
+                    accent="navy"
+                    onClick={onChangePassword}
+                    disabled={changing || (!!confirmPw && confirmPw !== newPw)}
+                    loading={changing}
+                    leadingIcon={<KeyRound className="h-4 w-4" />}
                   >
-                    {pwFeedback.type === 'ok' ? (
-                      <CheckCircle2 className="h-4 w-4" />
-                    ) : (
-                      <XCircle className="h-4 w-4" />
-                    )}
+                    {changing ? 'Updating…' : 'Update Password'}
+                  </Button>
+                </div>
+                {pwFeedback && (
+                  <Alert tone={pwFeedback.type === 'ok' ? 'success' : 'danger'} className="mt-3">
                     {pwFeedback.text}
-                  </span>
+                  </Alert>
                 )}
-              </div>
-            </section>
+              </CardBody>
+            </Card>
 
             {/* --------------------- Two-Factor Authentication ------------------- */}
             <MfaEnrollmentPanel />
@@ -370,75 +371,75 @@ const StaffProfile: React.FC = () => {
 
           {/* ------------------------------ Summary ------------------------------ */}
           <aside className="space-y-6">
-            <section className="bg-white border border-gray-100 rounded-2xl shadow-sm p-6">
-              <div className="flex items-center gap-3">
-                <div
-                  className={`h-12 w-12 shrink-0 rounded-full flex items-center justify-center text-sm font-bold ${
-                    role === 'BURSARY' ? 'bg-amber-50 text-amber-700' : 'bg-gray-100 text-gray-700'
-                  }`}
-                >
-                  {initials}
+            <Card>
+              <CardBody>
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-sm font-bold ${
+                      role === 'BURSARY' ? 'bg-gold-50 text-gold-600' : 'bg-line-100 text-ink-700'
+                    }`}
+                  >
+                    {initials}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-base font-bold text-ink-900">{fullName}</div>
+                    <div className="truncate text-caption text-ink-500">
+                      {source.email || user?.email || '—'}
+                    </div>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <div className="text-base font-bold text-gray-900 truncate">{fullName}</div>
-                  <div className="text-xs text-gray-500 truncate">{source.email || user?.email || '—'}</div>
-                </div>
-              </div>
 
-              <div className="mt-4 flex flex-wrap gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-2.5 py-1 text-xs font-semibold text-gray-700">
-                  <ShieldCheck className="h-3.5 w-3.5" /> {roleFriendly}
-                </span>
-                <span
-                  className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                    STATUS_STYLE[accountStatus] ?? 'bg-gray-100 text-gray-600 border-gray-200'
-                  }`}
-                >
-                  {titleCaseStatus(accountStatus)}
-                </span>
-              </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-badge border border-line-200 bg-surface-muted px-2.5 py-1 text-badge font-semibold text-ink-700">
+                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" /> {roleFriendly}
+                  </span>
+                  <Badge tone={ACCOUNT_STATUS_TONE[accountStatus] ?? 'neutral'}>
+                    {titleCaseStatus(accountStatus)}
+                  </Badge>
+                </div>
 
-              <dl className="mt-5 space-y-3 text-sm">
-                <div className="flex items-center justify-between gap-3">
-                  <dt className="inline-flex items-center gap-1.5 text-gray-500">
-                    <Clock className="h-3.5 w-3.5" /> Last Login
-                  </dt>
-                  <dd className="text-gray-900 font-medium text-right">
-                    {source.lastLoginAt ? formatDateTime(source.lastLoginAt) : 'Never'}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <dt className="inline-flex items-center gap-1.5 text-gray-500">
-                    <CalendarClock className="h-3.5 w-3.5" /> Created
-                  </dt>
-                  <dd className="text-gray-900 font-medium text-right">
-                    {formatDateTime(source.createdAt)}
-                  </dd>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <dt className="inline-flex items-center gap-1.5 text-gray-500">
-                    <CalendarClock className="h-3.5 w-3.5" /> Updated
-                  </dt>
-                  <dd className="text-gray-900 font-medium text-right">
-                    {formatDateTime(source.updatedAt)}
-                  </dd>
-                </div>
-              </dl>
-            </section>
+                <dl className="mt-5 space-y-3 text-sm">
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="inline-flex items-center gap-1.5 text-ink-500">
+                      <Clock className="h-3.5 w-3.5" aria-hidden="true" /> Last Login
+                    </dt>
+                    <dd className="text-right font-medium text-ink-900">
+                      {source.lastLoginAt ? formatDateTime(source.lastLoginAt) : 'Never'}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="inline-flex items-center gap-1.5 text-ink-500">
+                      <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" /> Created
+                    </dt>
+                    <dd className="text-right font-medium text-ink-900">
+                      {formatDateTime(source.createdAt)}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="inline-flex items-center gap-1.5 text-ink-500">
+                      <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" /> Updated
+                    </dt>
+                    <dd className="text-right font-medium text-ink-900">
+                      {formatDateTime(source.updatedAt)}
+                    </dd>
+                  </div>
+                </dl>
+              </CardBody>
+            </Card>
 
-            <section className="bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-100 rounded-2xl p-5">
+            <Card padded>
               <div className="flex items-start gap-3">
-                <ShieldCheck className="h-5 w-5 text-blue-700 mt-0.5 shrink-0" />
-                <div className="text-sm text-blue-900">
-                  <p className="font-semibold">Account security</p>
-                  <p className="opacity-80 mt-1">
+                <ShieldCheck className="h-5 w-5 shrink-0 text-brand-600" aria-hidden="true" />
+                <div className="text-body-sm">
+                  <p className="font-semibold text-ink-900">Account security</p>
+                  <p className="mt-1 text-ink-600">
                     This page always shows your own account — it is linked to your signed-in session
                     and cannot be used to view or edit another user. Contact an administrator if any
                     detail is incorrect.
                   </p>
                 </div>
               </div>
-            </section>
+            </Card>
           </aside>
         </div>
       </div>
