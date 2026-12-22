@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Pencil, Ban, Plus, Trash2, Search, RotateCcw } from 'lucide-react';
+import { Ban, ChevronLeft, ChevronRight, Pencil, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import PortalShell from '../../components/PortalShell';
 import ConfirmAction from '../../components/ConfirmAction';
 import Modal from '../../components/Modal';
@@ -12,6 +12,28 @@ import {
 } from '../../services/studentCategoriesApi';
 import { navCounters, NavCounters, apiErrorMessage } from '../../services/api';
 import { i18n } from '../../i18n/en';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  DropdownMenu,
+  EmptyState,
+  Field,
+  Input,
+  PageHeader,
+  Table,
+  TableSkeleton,
+  TableWrap,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
+  Textarea,
+} from '../../components/ui';
+import type { MenuItem } from '../../components/ui';
 
 type AlertState = {
   isOpen: boolean;
@@ -19,22 +41,6 @@ type AlertState = {
   message: string;
   type: 'error' | 'success' | 'info';
 };
-
-const ActivePill: React.FC<{ value: boolean }> = ({ value }) => (
-  <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${value ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-200 text-gray-600'}`}>
-    {value ? 'Active' : 'Inactive'}
-  </span>
-);
-
-const Field: React.FC<{ label: string; children: React.ReactNode; hint?: string }> = ({ label, children, hint }) => (
-  <div>
-    <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
-    {children}
-    {hint && <p className="text-[11px] text-gray-500 mt-1">{hint}</p>}
-  </div>
-);
-
-const inputCls = 'w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 text-sm';
 
 type ConfirmState = {
   isOpen: boolean;
@@ -250,199 +256,272 @@ const StudentCategoriesPage: React.FC = () => {
     });
   };
 
+  const activePathPrefix = portalRole === 'BURSARY' ? '/bursary' : '/admin';
+
+  // Secondary row actions live behind the "⋯" menu so each row keeps a single
+  // primary action; every capability remains reachable.
+  const rowMenuItems = (c: StudentCategory): MenuItem[] => {
+    const deleteBlocked = (c._count?.students ?? 0) > 0;
+    const items: MenuItem[] = [];
+    if (c.isActive) {
+      items.push({
+        id: 'deactivate',
+        label: 'Deactivate',
+        icon: <Ban className="h-4 w-4" aria-hidden="true" />,
+        onClick: () => openDeactivate(c),
+        disabled: !canWrite,
+      });
+    } else {
+      items.push({
+        id: 'reactivate',
+        label: 'Reactivate',
+        icon: <RotateCcw className="h-4 w-4" aria-hidden="true" />,
+        onClick: () => reactivate(c),
+        disabled: !canWrite,
+      });
+    }
+    items.push({
+      id: 'delete',
+      label: 'Delete',
+      icon: <Trash2 className="h-4 w-4" aria-hidden="true" />,
+      onClick: () => openDelete(c),
+      danger: true,
+      disabled: !canWrite || deleteBlocked,
+    });
+    return items;
+  };
+
+  // Mobile card overflow menu — keeps Edit + every row capability reachable.
+  const cardMenuItems = (c: StudentCategory): MenuItem[] => [
+    { id: 'edit', label: 'Edit', icon: <Pencil className="h-4 w-4" aria-hidden="true" />, onClick: () => openEdit(c), disabled: !canWrite },
+    ...rowMenuItems(c),
+  ];
+
   const content = (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Student Categories</h1>
-          <p className="text-sm text-gray-500 mt-1">Bursary role has read-only access.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
+      <PageHeader
+        breadcrumb={[
+          { label: 'Dashboard', to: `${activePathPrefix}/dashboard` },
+          { label: 'Academic Structure' },
+          { label: 'Student Categories' },
+        ]}
+        title="Student Categories"
+        description="Bursary role has read-only access."
+        actions={
+          <Button
             onClick={openCreate}
             disabled={!canWrite}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+            leadingIcon={<Plus className="h-4 w-4" aria-hidden="true" />}
           >
-            <Plus className="h-4 w-4" /> Create Category
-          </button>
-        </div>
-      </div>
+            Create Category
+          </Button>
+        }
+      />
 
-      <div className="bg-white border border-gray-200 rounded-2xl p-4">
-        <div className="flex items-center gap-3 max-w-md">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-            <input
-              className="w-full h-9 pl-9 pr-4 rounded-lg border border-gray-200 text-sm"
+      <Card>
+        <CardBody>
+          <Field label="Search" htmlFor="cat-search">
+            <Input
+              id="cat-search"
+              type="search"
+              leadingIcon={<Search className="h-4 w-4" aria-hidden="true" />}
               placeholder="Search name, code or description..."
               value={q}
               onChange={(e) => { setQ(e.target.value); setPage(1); }}
             />
-          </div>
-        </div>
-      </div>
+          </Field>
+        </CardBody>
+      </Card>
 
-      <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200 text-sm">
-            <thead className="bg-gray-50">
-              <tr>
-                <th className="px-4 py-3 text-left font-semibold text-gray-700">Name</th>
-                <th className="px-4 py-3 text-left font-semibold text-gray-700">Code</th>
-                <th className="px-4 py-3 text-left font-semibold text-gray-700">Description</th>
-                <th className="px-4 py-3 text-center font-semibold text-gray-700">Students</th>
-                <th className="px-4 py-3 text-center font-semibold text-gray-700">Sort</th>
-                <th className="px-4 py-3 text-center font-semibold text-gray-700">Status</th>
-                <th className="px-4 py-3 text-right font-semibold text-gray-700">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {loading && rows.length === 0 && (
-                <tr><td colSpan={7} className="px-4 py-12 text-center text-gray-500">Loading…</td></tr>
-              )}
-              {!loading && rows.length === 0 && (
-                <tr><td colSpan={7} className="px-4 py-12 text-center text-gray-500">No student categories found.</td></tr>
-              )}
+      <Card>
+        {loading && rows.length === 0 ? (
+          <TableSkeleton rows={6} cols={7} />
+        ) : rows.length === 0 ? (
+          <EmptyState title="No student categories found." />
+        ) : (
+          <>
+            {/* Mobile cards */}
+            <div className="space-y-3 p-3 md:hidden">
               {rows.map((c) => {
                 const studentCount = c._count?.students ?? 0;
-                const deleteBlocked = studentCount > 0;
                 return (
-                  <tr key={c.id} className="hover:bg-gray-50/60">
-                    <td className="px-4 py-3 font-medium text-gray-900">{c.name}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-gray-800">{c.code ?? '—'}</td>
-                    <td className="px-4 py-3 text-gray-600 max-w-md truncate">{c.description ?? '—'}</td>
-                    <td className="px-4 py-3 text-center text-gray-800">{studentCount}</td>
-                    <td className="px-4 py-3 text-center text-gray-800">{c.sortOrder ?? '—'}</td>
-                    <td className="px-4 py-3 text-center"><ActivePill value={c.isActive} /></td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center justify-end gap-1 text-xs">
-                        <button
-                          onClick={() => openEdit(c)}
-                          disabled={!canWrite}
-                          className="inline-flex items-center gap-1 text-blue-700 hover:text-blue-900 px-2 py-1 rounded hover:bg-blue-50 disabled:opacity-40 disabled:cursor-not-allowed"
-                        >
-                          <Pencil className="h-3.5 w-3.5" /> Edit
-                        </button>
-                        {c.isActive ? (
-                          <button
-                            onClick={() => openDeactivate(c)}
-                            disabled={!canWrite}
-                            className="inline-flex items-center gap-1 text-amber-700 hover:text-amber-900 px-2 py-1 rounded hover:bg-amber-50 disabled:opacity-40 disabled:cursor-not-allowed"
-                          >
-                            <Ban className="h-3.5 w-3.5" /> Deactivate
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => reactivate(c)}
-                            disabled={!canWrite}
-                            className="inline-flex items-center gap-1 text-emerald-700 hover:text-emerald-900 px-2 py-1 rounded hover:bg-emerald-50 disabled:opacity-40 disabled:cursor-not-allowed"
-                          >
-                            <RotateCcw className="h-3.5 w-3.5" /> Reactivate
-                          </button>
+                  <Card key={c.id}>
+                    <CardBody className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="truncate font-medium text-ink-900">{c.name}</div>
+                        <div className="mt-0.5 font-mono text-body-sm text-ink-500">{c.code ?? '—'}</div>
+                        {c.description && (
+                          <p className="mt-1 break-words text-body-sm text-ink-500">{c.description}</p>
                         )}
-                        <button
-                          onClick={() => openDelete(c)}
-                          disabled={!canWrite || deleteBlocked}
-                          title={deleteBlocked ? `Cannot delete — ${studentCount} student(s) are assigned to this category. Deactivate it instead.` : 'Delete category'}
-                          className="inline-flex items-center gap-1 text-red-700 hover:text-red-900 px-2 py-1 rounded bg-red-50 hover:bg-red-100 disabled:opacity-40 disabled:cursor-not-allowed"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" /> Delete
-                        </button>
+                        <div className="mt-1 text-caption text-ink-500">
+                          Students: <span className="text-ink-700">{studentCount}</span>
+                          {' · '}
+                          Sort: <span className="text-ink-700">{c.sortOrder ?? '—'}</span>
+                        </div>
+                        <div className="mt-2">
+                          <Badge tone={c.isActive ? 'success' : 'neutral'}>{c.isActive ? 'Active' : 'Inactive'}</Badge>
+                        </div>
                       </div>
-                    </td>
-                  </tr>
+                      <DropdownMenu triggerLabel={`Actions for ${c.name}`} items={cardMenuItems(c)} />
+                    </CardBody>
+                  </Card>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
-        <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 bg-gray-50/50 text-sm text-gray-600">
-          <div>Showing {rows.length} of {total}</div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              disabled={page <= 1 || loading}
-              className="px-3 py-1.5 border border-gray-300 bg-white rounded-lg font-medium disabled:opacity-50"
-            >
-              Prev
-            </button>
-            <span className="font-medium text-gray-900 min-w-[4rem] text-center">Page {page} of {totalPages}</span>
-            <button
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              disabled={page >= totalPages || loading}
-              className="px-3 py-1.5 border border-gray-300 bg-white rounded-lg font-medium disabled:opacity-50"
-            >
-              Next
-            </button>
-          </div>
-        </div>
-      </div>
+            </div>
+
+            {/* Tablet / desktop table */}
+            <div className="hidden md:block">
+              <TableWrap>
+                <Table>
+                  <THead>
+                    <tr>
+                      <TH>Name</TH>
+                      <TH>Code</TH>
+                      <TH className="hidden lg:table-cell">Description</TH>
+                      <TH>Students</TH>
+                      <TH className="hidden lg:table-cell">Sort</TH>
+                      <TH>Status</TH>
+                      <TH className="text-right">Actions</TH>
+                    </tr>
+                  </THead>
+                  <TBody>
+                    {rows.map((c) => {
+                      const studentCount = c._count?.students ?? 0;
+                      return (
+                        <TR key={c.id}>
+                          <TD className="whitespace-nowrap">
+                            <div className="font-medium text-ink-900">{c.name}</div>
+                          </TD>
+                          <TD className="whitespace-nowrap font-mono text-body-sm">{c.code ?? '—'}</TD>
+                          <TD className="hidden max-w-md lg:table-cell">
+                            <span className="block truncate">{c.description ?? '—'}</span>
+                          </TD>
+                          <TD className="whitespace-nowrap">{studentCount}</TD>
+                          <TD className="hidden whitespace-nowrap lg:table-cell">{c.sortOrder ?? '—'}</TD>
+                          <TD>
+                            <Badge tone={c.isActive ? 'success' : 'neutral'}>{c.isActive ? 'Active' : 'Inactive'}</Badge>
+                          </TD>
+                          <TD className="whitespace-nowrap text-right">
+                            <div className="inline-flex items-center gap-2">
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                disabled={!canWrite}
+                                leadingIcon={<Pencil className="h-3.5 w-3.5" aria-hidden="true" />}
+                                onClick={() => openEdit(c)}
+                              >
+                                Edit
+                              </Button>
+                              <DropdownMenu triggerLabel={`Actions for ${c.name}`} items={rowMenuItems(c)} />
+                            </div>
+                          </TD>
+                        </TR>
+                      );
+                    })}
+                  </TBody>
+                </Table>
+              </TableWrap>
+            </div>
+
+            {/* Pagination */}
+            <div className="flex flex-col gap-3 border-t border-line-100 px-4 py-3 text-body-sm text-ink-500 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                Showing <span className="font-medium text-ink-900">{rows.length}</span> of{' '}
+                <span className="font-medium text-ink-900">{total}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  leadingIcon={<ChevronLeft className="h-4 w-4" aria-hidden="true" />}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  disabled={page <= 1 || loading}
+                >
+                  Prev
+                </Button>
+                <span className="min-w-[5rem] text-center font-medium text-ink-900">Page {page} of {totalPages}</span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  trailingIcon={<ChevronRight className="h-4 w-4" aria-hidden="true" />}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  disabled={page >= totalPages || loading}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          </>
+        )}
+      </Card>
 
       <Modal
         isOpen={modal.open}
         onClose={() => setModal({ open: false, kind: 'create' })}
         title={modal.kind === 'create' ? 'Create Student Category' : `Edit Student Category: ${modal.initial?.name ?? ''}`}
+        size="lg"
         footer={
           <>
-            <button
-              onClick={() => setModal({ open: false, kind: 'create' })}
-              className="px-4 py-2 text-gray-600 hover:text-gray-800 font-medium text-sm"
-            >
+            <Button variant="ghost" onClick={() => setModal({ open: false, kind: 'create' })}>
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               onClick={submitModal}
-              disabled={submitting || !formValid}
-              className="px-6 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50 inline-flex items-center gap-2"
+              loading={submitting}
+              disabled={!formValid}
             >
-              {submitting ? 'Saving…' : 'Save'}
-            </button>
+              Save
+            </Button>
           </>
         }
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Field label="Name">
-            <input
-              className={inputCls}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Name" htmlFor="cat-name" required>
+            <Input
+              id="cat-name"
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               placeholder="e.g. Undergraduate"
             />
           </Field>
-          <Field label="Code" hint="Optional. Auto-uppercased. Must be at least 2 characters.">
-            <input
-              className={inputCls}
+          <Field label="Code" htmlFor="cat-code" helper="Optional. Auto-uppercased. Must be at least 2 characters.">
+            <Input
+              id="cat-code"
               value={form.code}
               onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
               placeholder="e.g. UNDERGRADUATE"
             />
           </Field>
-          <div className="sm:col-span-2">
-            <Field label="Description" hint="Optional. Max 500 characters.">
-              <textarea
-                rows={2}
-                maxLength={500}
-                className={inputCls}
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                placeholder="Optional description"
-              />
-            </Field>
-          </div>
-          <Field label="Sort Order" hint="Optional. 0–9999. Lower numbers appear first in pickers.">
-            <input
+          <Field label="Description" htmlFor="cat-desc" className="sm:col-span-2" helper="Optional. Max 500 characters.">
+            <Textarea
+              id="cat-desc"
+              rows={2}
+              maxLength={500}
+              value={form.description}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              placeholder="Optional description"
+            />
+          </Field>
+          <Field label="Sort Order" htmlFor="cat-sort" helper="Optional. 0–9999. Lower numbers appear first in pickers.">
+            <Input
+              id="cat-sort"
               type="number"
               min={0}
               max={9999}
-              className={inputCls}
               value={form.sortOrder}
               onChange={(e) => setForm({ ...form, sortOrder: e.target.value })}
               placeholder="e.g. 10"
             />
           </Field>
           <div className="flex items-end">
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} />
+            <label htmlFor="cat-active" className="flex items-center gap-2 text-body-sm text-ink-700">
+              <input
+                id="cat-active"
+                type="checkbox"
+                className="h-4 w-4 rounded-control border-line-300 accent-brand-600"
+                checked={form.isActive}
+                onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
+              />
               <span>Active</span>
             </label>
           </div>
@@ -467,20 +546,17 @@ const StudentCategoriesPage: React.FC = () => {
         onClose={() => setAlert({ ...alert, isOpen: false })}
         title={alert.title}
         footer={
-          <button
-            onClick={() => setAlert({ ...alert, isOpen: false })}
-            className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-bold text-sm"
-          >
+          <Button onClick={() => setAlert({ ...alert, isOpen: false })}>
             OK
-          </button>
+          </Button>
         }
       >
-        <p className="text-gray-700 whitespace-pre-wrap break-words select-text text-sm">{alert.message}</p>
+        <Alert tone={alert.type === 'error' ? 'danger' : alert.type}>
+          <span className="whitespace-pre-wrap break-words select-text">{alert.message}</span>
+        </Alert>
       </Modal>
     </div>
   );
-
-  const activePathPrefix = portalRole === 'BURSARY' ? '/bursary' : '/admin';
 
   return (
     <PortalShell
