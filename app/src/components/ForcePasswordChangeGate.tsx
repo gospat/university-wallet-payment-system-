@@ -18,7 +18,7 @@ const StrengthBar: React.FC<{ score: number }> = ({ score }) => {
   const idx = Math.max(0, Math.min(3, score - 1));
   return (
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-muted">
-      <div className={`h-full transition-all duration-300 ${score > 0 ? widths[idx] + ' ' + colors[idx] : 'w-0'}`} />
+      <div className={`h-full transition-all duration-[var(--dur-page)] ease-standard ${score > 0 ? widths[idx] + ' ' + colors[idx] : 'w-0'}`} />
     </div>
   );
 };

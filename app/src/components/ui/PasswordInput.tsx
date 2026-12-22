@@ -168,7 +168,7 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
             disabled={disabled}
             aria-describedby={showStrengthBar || strengthHint ? `${inputId}-hint` : undefined}
             className={clsx(
-              'w-full py-3 rounded-control border outline-none transition-all shadow-sm',
+              'w-full py-3 rounded-control border outline-none transition-all duration-[var(--dur-micro)] ease-standard shadow-sm',
               'focus:ring-2 focus:outline-none focus:ring-opacity-50',
               disabled ? 'opacity-60 cursor-not-allowed' : '',
               leadingIcon ? 'pl-10' : 'pl-4',
@@ -207,7 +207,7 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
             )}
           >
             <div
-              className={clsx('h-full transition-all duration-300', strengthMeta?.barColor ?? 'w-0')}
+              className={clsx('h-full transition-all duration-[var(--dur-page)] ease-standard', strengthMeta?.barColor ?? 'w-0')}
               style={{ width: strengthMeta ? `${(strengthMeta.width.includes('1/4') ? 25 : strengthMeta.width.includes('2/4') ? 50 : strengthMeta.width.includes('3/4') ? 75 : 100)}%` : '0%' }}
             />
           </div>

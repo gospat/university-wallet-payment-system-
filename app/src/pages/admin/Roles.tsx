@@ -316,7 +316,7 @@ const RolesPage: React.FC = () => {
                       <p className="mt-1 text-body-sm text-ink-500">{role.description}</p>
                       <div className="mt-4 h-2 w-full overflow-hidden rounded-badge bg-line-100">
                         <div
-                          className="h-full rounded-badge bg-brand-500 transition-[width] duration-500 ease-out"
+                          className="h-full rounded-badge bg-brand-500 transition-[width] duration-[var(--dur-page)] ease-standard"
                           style={{ width: `${pct}%` }}
                         />
                       </div>
