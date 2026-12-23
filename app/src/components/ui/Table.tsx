@@ -9,7 +9,7 @@ export const TableWrap: React.FC<React.HTMLAttributes<HTMLDivElement>> = ({
 }) => (
   <div
     className={cn(
-      'overflow-hidden rounded-card border border-line-200 bg-surface shadow-card',
+      'relative overflow-hidden rounded-card border border-line-200 bg-surface shadow-card',
       className,
     )}
     {...rest}

@@ -80,7 +80,7 @@ export const UniversityLogo: React.FC<UniversityLogoProps> = ({
   const content = (
     <div
       className={clsx(
-        'inline-flex items-center gap-3 select-none',
+        'inline-flex max-w-full min-w-0 items-center gap-3 select-none',
         onClick ? 'cursor-pointer' : '',
         className,
       )}
