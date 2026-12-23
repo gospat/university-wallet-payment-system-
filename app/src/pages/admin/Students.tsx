@@ -12,6 +12,7 @@ import { programmesApi } from '../../services/academicApi';
 import { emailResendCredentialsApi } from '../../services/adminApi';
 import { studentCategoriesApi, StudentCategory } from '../../services/studentCategoriesApi';
 import { normalizeStudentStage, validSampleColumns, StudentImportStage } from '../../utils/studentImportStage';
+import { generateStrongPassword } from '../../utils/password';
 import ImportHistoryPage from './ImportHistoryPage';
 import {
   Badge,
@@ -91,20 +92,6 @@ type ConfirmState = {
 };
 
 const STATUSES = ['ACTIVE', 'SUSPENDED', 'GRADUATED', 'WITHDRAWN'] as const;
-
-function generateStrongPassword(length = 14): string {
-  const uppers = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const lowers = 'abcdefghijkmnpqrstuvwxyz';
-  const digits = '23456789';
-  const syms = '!@#$%^&*';
-  const all = uppers + lowers + digits + syms;
-  let out = uppers[Math.floor(Math.random() * uppers.length)];
-  out += lowers[Math.floor(Math.random() * lowers.length)];
-  out += digits[Math.floor(Math.random() * digits.length)];
-  out += syms[Math.floor(Math.random() * syms.length)];
-  for (let i = 4; i < length; i++) out += all[Math.floor(Math.random() * all.length)];
-  return out.split('').sort(() => Math.random() - 0.5).join('');
-}
 
 type StudentInputState = {
   email: string;
