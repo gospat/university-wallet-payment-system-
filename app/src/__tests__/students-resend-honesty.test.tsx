@@ -200,7 +200,7 @@ describe('Students — resend credentials honesty (§14)', () => {
     const title = container.querySelector('[data-testid="modal-title"]')!;
     expect(title.textContent).toContain('Delivered');
     expect(text()).toContain('Credential email delivered');
-    expect(container.querySelector('.bg-emerald-50')).toBeTruthy();
+    expect(container.querySelector('[data-tone="success"]')).toBeTruthy();
   });
 
   it('presents a queue hand-off as "Queued" (info) and never as delivered', async () => {
@@ -210,8 +210,8 @@ describe('Students — resend credentials honesty (§14)', () => {
     expect(title.textContent).toContain('Queued');
     expect(title.textContent).not.toContain('Delivered');
     expect(text()).toContain('not proof of delivery');
-    expect(container.querySelector('.bg-blue-50')).toBeTruthy();
-    expect(container.querySelector('.bg-emerald-50')).toBeNull();
+    expect(container.querySelector('[data-tone="info"]')).toBeTruthy();
+    expect(container.querySelector('[data-tone="success"]')).toBeNull();
   });
 
   it('presents an unresolved outcome as "Delivery Not Confirmed" (info), never success', async () => {
@@ -223,7 +223,7 @@ describe('Students — resend credentials honesty (§14)', () => {
 
     const title = container.querySelector('[data-testid="modal-title"]')!;
     expect(title.textContent).toContain('Delivery Not Confirmed');
-    expect(container.querySelector('.bg-emerald-50')).toBeNull();
+    expect(container.querySelector('[data-tone="success"]')).toBeNull();
   });
 
   it('presents a failed request with an error title and styling', async () => {
@@ -232,6 +232,6 @@ describe('Students — resend credentials honesty (§14)', () => {
 
     const title = container.querySelector('[data-testid="modal-title"]')!;
     expect(title.textContent).toContain('Failed to queue credentials email');
-    expect(container.querySelector('.bg-red-50')).toBeTruthy();
+    expect(container.querySelector('[data-tone="danger"]')).toBeTruthy();
   });
 });

@@ -4,8 +4,9 @@ import { useAuth } from '../../context/AuthContext';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
 import { User, GraduationCap } from 'lucide-react';
 import PasswordInput from '../../components/ui/PasswordInput';
-import UniversityLogo from '../../components/ui/UniversityLogo';
 import MfaChallengeStep from '../../components/security/MfaChallengeStep';
+import { AuthLayout, AuthHeading } from '../../components/auth/AuthLayout';
+import { Alert, Button, Field, Input } from '../../components/ui';
 
 const StudentLogin: React.FC = () => {
   const [identifier, setIdentifier] = useState('');
@@ -58,94 +59,81 @@ const StudentLogin: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 via-white to-sky-100 px-4 py-8">
-      <div className="max-w-md w-full">
-        <div className="flex justify-center mb-6">
-          <Link to="/login" className="inline-flex items-center gap-3">
-            <UniversityLogo size="lg" showName nameVariant="brand" />
-          </Link>
-        </div>
+    <AuthLayout homeHref="/student/login">
+      {mfaToken ? (
+        <MfaChallengeStep
+          variant="brand"
+          challengeToken={mfaToken}
+          accountHint={identifier.trim() || undefined}
+          onVerified={({ token, user }) => finishLogin(token, user)}
+          onBack={() => {
+            setMfaToken(null);
+            setPassword('');
+            setError('');
+          }}
+        />
+      ) : (
+        <>
+          <AuthHeading
+            accent="brand"
+            icon={<User className="h-6 w-6" />}
+            title="Student Portal"
+            description="Sign in to view your fees, pay outstanding invoices and download receipts."
+          />
 
-        <div className="bg-white rounded-2xl shadow-xl p-8 border border-blue-50">
-          {mfaToken ? (
-            <MfaChallengeStep
-              variant="brand"
-              challengeToken={mfaToken}
-              accountHint={identifier.trim() || undefined}
-              onVerified={({ token, user }) => finishLogin(token, user)}
-              onBack={() => {
-                setMfaToken(null);
-                setPassword('');
-                setError('');
-              }}
-            />
-          ) : (
-            <>
-              <div className="text-center mb-8">
-                <div className="bg-blue-100 p-3 rounded-full w-16 h-16 flex items-center justify-center mx-auto mb-4">
-                  <User className="h-8 w-8 text-blue-600" />
-                </div>
-                <h1 className="text-3xl font-bold text-gray-900">Student Portal</h1>
-              </div>
-
-              {error && (
-                <div className="bg-red-50 text-red-600 p-4 rounded-lg mb-6 text-sm border border-red-100">
-                  {error}
-                </div>
-              )}
-
-              <form onSubmit={handleSubmit} className="space-y-6">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">Matric Number or Student Email</label>
-                  <div className="relative">
-                    <GraduationCap className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-400" />
-                    <input
-                      type="text"
-                      value={identifier}
-                      onChange={(e) => setIdentifier(e.target.value)}
-                      className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
-                      autoComplete="username"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <PasswordInput
-                  label="Password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                  placeholder="••••••••"
-                  inputClassName="border-gray-300 focus:ring-blue-500 focus:border-blue-500"
-                  required
-                />
-
-                <div className="flex items-center justify-end">
-                  <Link
-                    to="/forgot-password"
-                    className="text-sm font-medium text-[var(--brand-primary,#0e74cc)] hover:text-blue-800 transition"
-                  >
-                    Forgot Password?
-                  </Link>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full bg-[var(--brand-primary,#0e74cc)] hover:bg-[var(--brand-primary-hover,#0b64b0)] text-white font-bold py-3 rounded-lg transition-all transform hover:scale-[1.02] active:scale-95 disabled:opacity-70 disabled:cursor-not-allowed shadow-lg shadow-blue-200"
-                >
-                  {loading ? 'Authenticating...' : 'Access Portal'}
-                </button>
-              </form>
-            </>
+          {error && (
+            <Alert tone="danger" className="mb-5">
+              {error}
+            </Alert>
           )}
-        </div>
 
-        <p className="text-center text-xs text-gray-500 mt-6">
-          &copy; {new Date().getFullYear()} Bells University of Technology. All rights reserved.
-        </p>
-      </div>
-    </div>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <Field label="Matric Number or Student Email" htmlFor="student-identifier" required>
+              <Input
+                id="student-identifier"
+                type="text"
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                autoComplete="username"
+                placeholder="BU20CSC1001"
+                leadingIcon={<GraduationCap className="h-4.5 w-4.5" />}
+                required
+              />
+            </Field>
+
+            <PasswordInput
+              label="Password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              placeholder="••••••••"
+              inputClassName="h-10"
+              required
+            />
+
+            <div className="flex items-center justify-end">
+              <Link
+                to="/forgot-password"
+                className="text-body-sm font-medium text-brand-600 transition-colors hover:text-brand-700"
+              >
+                Forgot Password?
+              </Link>
+            </div>
+
+            <Button
+              type="submit"
+              accent="brand"
+              size="lg"
+              fullWidth
+              loading={loading}
+              leadingIcon={<GraduationCap className="h-4 w-4" />}
+            >
+              {loading ? 'Authenticating…' : 'Access Portal'}
+            </Button>
+          </form>
+        </>
+      )}
+    </AuthLayout>
   );
 };
 

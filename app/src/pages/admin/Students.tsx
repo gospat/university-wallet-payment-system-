@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { i18n, students, statusLabels, studentTypes } from '../../i18n/en';
 import Modal from '../../components/Modal';
 import ConfirmAction from '../../components/ConfirmAction';
@@ -7,12 +7,36 @@ import api, { navCounters, NavCounters, downloadBlob, apiErrorMessage } from '..
 import type { AxiosRequestConfig } from 'axios';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { Copy, Download, Eye, EyeOff, RefreshCw, CheckCircle2, Loader2, XCircle, AlertTriangle, GraduationCap, ShieldAlert, Key, Lock, Send, Trash2, Upload, ArrowLeft, FileSpreadsheet, FileText, ChevronRight, Info } from 'lucide-react';
+import { Copy, Download, Eye, EyeOff, RefreshCw, CheckCircle2, Loader2, XCircle, AlertTriangle, GraduationCap, ShieldAlert, Key, Lock, Send, Trash2, Upload, ArrowLeft, FileSpreadsheet, FileText, ChevronRight, Info, User, Search, SlidersHorizontal, X } from 'lucide-react';
 import { programmesApi } from '../../services/academicApi';
 import { emailResendCredentialsApi } from '../../services/adminApi';
 import { studentCategoriesApi, StudentCategory } from '../../services/studentCategoriesApi';
 import { normalizeStudentStage, validSampleColumns, StudentImportStage } from '../../utils/studentImportStage';
+import { generateStrongPassword } from '../../utils/password';
 import ImportHistoryPage from './ImportHistoryPage';
+import {
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  Drawer,
+  DropdownMenu,
+  EmptyState,
+  ErrorState,
+  Input,
+  PageHeader,
+  Select,
+  Table,
+  TableSkeleton,
+  TableWrap,
+  Tabs,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
+} from '../../components/ui';
+import type { BadgeTone, MenuItem } from '../../components/ui';
 
 type ProgrammeOption = {
   id: number;
@@ -68,20 +92,6 @@ type ConfirmState = {
 };
 
 const STATUSES = ['ACTIVE', 'SUSPENDED', 'GRADUATED', 'WITHDRAWN'] as const;
-
-function generateStrongPassword(length = 14): string {
-  const uppers = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const lowers = 'abcdefghijkmnpqrstuvwxyz';
-  const digits = '23456789';
-  const syms = '!@#$%^&*';
-  const all = uppers + lowers + digits + syms;
-  let out = uppers[Math.floor(Math.random() * uppers.length)];
-  out += lowers[Math.floor(Math.random() * lowers.length)];
-  out += digits[Math.floor(Math.random() * digits.length)];
-  out += syms[Math.floor(Math.random() * syms.length)];
-  for (let i = 4; i < length; i++) out += all[Math.floor(Math.random() * all.length)];
-  return out.split('').sort(() => Math.random() - 0.5).join('');
-}
 
 type StudentInputState = {
   email: string;
@@ -164,31 +174,33 @@ const emptyInput = (): StudentInputState => ({
   studentCategoryId: '', phoneNumber: '', accountStatus: 'ACTIVE',
 });
 
-const StatusPill: React.FC<{ status: string }> = ({ status }) => {
-  const map: Record<string, string> = {
-    ACTIVE: 'bg-green-50 text-green-700 border-green-200',
-    SUSPENDED: 'bg-red-50 text-red-700 border-red-200',
-    GRADUATED: 'bg-gray-100 text-gray-700 border-gray-200',
-    WITHDRAWN: 'bg-amber-50 text-amber-700 border-amber-200',
-  };
-  const cls = map[status] ?? 'bg-gray-100 text-gray-700 border-gray-200';
-  return (
-    <span className={`inline-flex items-center px-2 py-1 rounded-md text-xs font-medium border ${cls}`}>
-      {(statusLabels as any)[status] ?? status}
-    </span>
-  );
+const STATUS_TONE_MAP: Record<string, BadgeTone> = {
+  ACTIVE: 'success',
+  SUSPENDED: 'danger',
+  GRADUATED: 'neutral',
+  WITHDRAWN: 'warning',
 };
+
+const StatusPill: React.FC<{ status: string }> = ({ status }) => (
+  <Badge tone={STATUS_TONE_MAP[status] ?? 'neutral'} dot>
+    {(statusLabels as any)[status] ?? status}
+  </Badge>
+);
 
 type Validity = 'idle' | 'ok' | 'warn' | 'err';
 
-const baseInputCls = 'w-full px-3 py-2 rounded-lg border text-sm bg-white transition';
+const baseInputCls =
+  'w-full h-10 px-3 rounded-control border text-body text-ink-900 bg-white ' +
+  'placeholder:text-ink-400 transition-[border-color,box-shadow] duration-[var(--dur-micro)] ' +
+  'ease-standard focus:outline-none focus:ring-2 ' +
+  'disabled:bg-surface-muted disabled:text-ink-500 disabled:cursor-not-allowed';
 
 const borderFor = (validity: Validity): string => {
   switch (validity) {
-    case 'ok': return 'border-green-400 focus:ring-green-500 focus:border-green-500';
-    case 'warn': return 'border-amber-400 focus:ring-amber-500 focus:border-amber-500';
-    case 'err': return 'border-red-400 focus:ring-red-500 focus:border-red-500';
-    default: return 'border-gray-300 focus:ring-blue-500 focus:border-blue-500';
+    case 'ok': return 'border-success focus:border-success focus:ring-success/25';
+    case 'warn': return 'border-warning focus:border-warning focus:ring-warning/25';
+    case 'err': return 'border-danger focus:border-danger focus:ring-danger/25';
+    default: return 'border-line-300 focus:border-brand-500 focus:ring-brand-500/25';
   }
 };
 
@@ -204,16 +216,16 @@ const Field: React.FC<{
 }> = ({ label, hint, required, validity = 'idle', forceValidation = false, children }) => {
   const state = (forceValidation || validity === 'ok') ? validity : 'idle';
   return (
-    <div className="space-y-1">
-      <label className="flex items-center gap-1 text-[13px] font-semibold text-gray-800">
+    <div className="space-y-1.5">
+      <label className="flex items-center gap-1 text-label text-ink-700">
         {label}
-        <span className={`text-red-500 leading-none ${required ? '' : 'hidden'}`}>*</span>
-        <CheckCircle2 className={`w-3.5 h-3.5 text-green-600 ${state === 'ok' ? '' : 'hidden'}`} />
-        <AlertTriangle className={`w-3.5 h-3.5 text-amber-600 ${state === 'warn' ? '' : 'hidden'}`} />
-        <XCircle className={`w-3.5 h-3.5 text-red-600 ${state === 'err' ? '' : 'hidden'}`} />
+        <span className={`text-danger leading-none ${required ? '' : 'hidden'}`}>*</span>
+        <CheckCircle2 className={`w-3.5 h-3.5 text-success ${state === 'ok' ? '' : 'hidden'}`} />
+        <AlertTriangle className={`w-3.5 h-3.5 text-warning ${state === 'warn' ? '' : 'hidden'}`} />
+        <XCircle className={`w-3.5 h-3.5 text-danger ${state === 'err' ? '' : 'hidden'}`} />
       </label>
       {children}
-      <p className={`text-[11px] text-gray-500 leading-tight ${hint && state !== 'err' ? '' : 'hidden'}`}>{hint ?? ''}</p>
+      <p className={`text-helper text-ink-500 leading-tight ${hint && state !== 'err' ? '' : 'hidden'}`}>{hint ?? ''}</p>
     </div>
   );
 };
@@ -334,6 +346,11 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
     | { items: StudentRow[]; total: number; page: number; pageSize: number; pageCount?: number };
   const [data, setData] = useState<StudentsPageDataNormalized | null>(null);
   const [loading, setLoading] = useState(false);
+  // Safe, generic load-failure surface (§22). Raw backend/ORM detail (e.g. a
+  // Prisma "Unknown argument `mode`" message) must never be shown to an
+  // operator — only a plain message plus a client reference id.
+  const [loadError, setLoadError] = useState<{ message: string; ref: string } | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const debounceRef = useRef<number | null>(null);
   const loadedOnceRef = useRef(false);
 
@@ -361,13 +378,23 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
       } else {
         setData(null);
       }
+      setLoadError(null);
       loadedOnceRef.current = true;
     } catch (err: any) {
       if (signal?.aborted) return;
       if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') return;
-      setAlert({ isOpen: true, title: 'Failed to load', message: err?.message ?? i18n.errors.generic, type: 'error' });
+      // Do not echo `err.message` — a server-side ORM error would leak here.
+      setData(null);
+      setLoadError({
+        message: i18n.errors.server,
+        ref: Math.random().toString(36).slice(2, 8).toUpperCase(),
+      });
     } finally {
-      setLoading(false);
+      // A superseded (aborted) request must not clear the loading flag — the
+      // replacement request owns it. Without this guard the StrictMode/dev
+      // double-invoke aborts the first request and its `finally` hides the
+      // skeleton while the live request is still in flight.
+      if (!signal?.aborted) setLoading(false);
     }
   }, [query]);
 
@@ -566,6 +593,9 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
   // ---- resend credentials ------------------------------------------------
   const [resendStudent, setResendStudent] = useState<StudentRow | null>(null);
   const [resendSubmitting, setResendSubmitting] = useState(false);
+
+  // ---- student details drawer --------------------------------------------
+  const [detailStudent, setDetailStudent] = useState<StudentRow | null>(null);
 
   const submitResendCredentials = async () => {
     if (!resendStudent) return;
@@ -868,14 +898,12 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
   };
   const rerollPw = () => patchEditor({ password: generateStrongPassword() });
 
-  const inputCls: string = validInput();
-
   const sectionHead = (title: string, icon: React.ReactNode, subtitle?: string) => (
-    <div className="flex items-start gap-3 pb-2 mb-3 border-b border-gray-100">
-      <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">{icon}</div>
+    <div className="mb-3 flex items-start gap-3 border-b border-line-100 pb-2">
+      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control bg-brand-50 text-brand-700">{icon}</div>
       <div>
-        <h3 className="text-sm font-bold text-gray-900">{title}</h3>
-        {subtitle && <p className="text-xs text-gray-500 mt-0.5">{subtitle}</p>}
+        <h3 className="text-card-title text-ink-900">{title}</h3>
+        {subtitle && <p className="mt-0.5 text-helper text-ink-500">{subtitle}</p>}
       </div>
     </div>
   );
@@ -906,6 +934,137 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
     return '—';
   };
 
+  // Secondary row actions live behind the "⋯" menu so the row keeps a single
+  // primary action; every capability remains reachable.
+  const rowMenuItems = (s: StudentRow): MenuItem[] => [
+    {
+      id: 'reset-password',
+      label: students.resetPasswordAction,
+      icon: <Key className="h-4 w-4" aria-hidden="true" />,
+      onClick: () => {
+        setTempPassword(null);
+        setResetOpen(s);
+      },
+    },
+    ...STATUSES.map((st) => ({
+      id: `status-${st}`,
+      label: `${students.setStatusAction}: ${(statusLabels as any)[st] ?? st}`,
+      disabled: s.accountStatus === st,
+      danger: statusIsDestructive(st) && s.accountStatus !== st,
+      onClick: () => setSetStatusStudent({ student: s, status: st }),
+    })),
+  ];
+
+  // ---- mobile directory: active-filter chips, sort presets, card menu ------
+  const SORT_FIELDS = [
+    { key: 'createdAt', label: students.sortCreatedAt },
+    { key: 'firstName', label: students.sortFirstName },
+    { key: 'lastName', label: students.sortLastName },
+    { key: 'email', label: students.sortEmail },
+    { key: 'matricNumber', label: students.sortMatricNumber },
+  ];
+  const SORT_PRESETS = SORT_FIELDS.flatMap((f) => [
+    { id: `${f.key}-asc`, label: `${f.label} ↑`, sort: f.key, order: 'asc' },
+    { id: `${f.key}-desc`, label: `${f.label} ↓`, sort: f.key, order: 'desc' },
+  ]);
+
+  const activeFilterChips = useMemo(() => {
+    const chips: { key: string; label: string; value: string }[] = [];
+    if (query.matric) chips.push({ key: 'matric', label: 'Matric', value: query.matric });
+    if (query.college) chips.push({ key: 'college', label: students.filterCollege, value: query.college });
+    if (query.department) chips.push({ key: 'department', label: students.filterDepartment, value: query.department });
+    if (query.program) chips.push({ key: 'program', label: students.filterProgram, value: query.program });
+    if (query.studentCategoryId) {
+      const cat = categoryOptions.find((c) => String(c.id) === query.studentCategoryId);
+      chips.push({ key: 'studentCategoryId', label: students.filterStudentCategory, value: cat?.name ?? query.studentCategoryId });
+    }
+    if (query.accountStatus) {
+      chips.push({ key: 'accountStatus', label: students.filterAccountStatus, value: (statusLabels as any)[query.accountStatus] ?? query.accountStatus });
+    }
+    return chips;
+  }, [query.matric, query.college, query.department, query.program, query.studentCategoryId, query.accountStatus, categoryOptions]);
+
+  const activeFilterCount = activeFilterChips.length;
+  const hasActiveSearchOrFilters = !!query.q.trim() || activeFilterCount > 0;
+
+  // Clears only the advanced filters (search stays as typed) — used by the
+  // filter drawer's `Clear` action.
+  const clearAdvancedFilters = () =>
+    setQuery((prev) => ({
+      ...prev,
+      matric: '', college: '', department: '', program: '',
+      studentCategoryId: '', accountStatus: '', page: '1',
+    }));
+
+  const clearFilters = () =>
+    setQuery((prev) => ({
+      ...prev,
+      q: '', matric: '', college: '', department: '', program: '',
+      studentCategoryId: '', accountStatus: '', page: '1',
+    }));
+
+  const removeFilter = (key: string) => setQuery((prev) => ({ ...prev, [key]: '', page: '1' }));
+
+  // Mobile card overflow menu — every row capability stays reachable.
+  const cardMenuItems = (s: StudentRow): MenuItem[] => [
+    { id: 'view', label: students.detailsAction, onClick: () => setDetailStudent(s) },
+    { id: 'edit', label: students.editAction, onClick: () => openEdit(s) },
+    { id: 'resend', label: students.resendAction, onClick: () => setResendStudent(s) },
+    ...rowMenuItems(s),
+    { id: 'delete', label: students.deleteAction, danger: true, onClick: () => openDeleteStudent(s) },
+  ];
+
+  // The advanced filter controls, rendered identically in the desktop filter bar
+  // and the mobile/tablet filter drawer so the two never drift apart.
+  const advancedFilterFields = (
+    <>
+      <Field label="Matric">
+        <Input placeholder="2023/SCI/1000" value={query.matric} onChange={(e) => setQuery({ ...query, matric: e.target.value, page: '1' })} />
+      </Field>
+      <Field label={students.filterCollege}>
+        <Input placeholder={i18n.dashboard.admin.collegePlaceholder} value={query.college} onChange={(e) => setQuery({ ...query, college: e.target.value, page: '1' })} />
+      </Field>
+      <Field label={students.filterDepartment}>
+        <Input placeholder={i18n.dashboard.admin.departmentPlaceholder} value={query.department} onChange={(e) => setQuery({ ...query, department: e.target.value, page: '1' })} />
+      </Field>
+      <Field label={students.filterProgram}>
+        <Input placeholder="B.Sc. Computer Science" value={query.program} onChange={(e) => setQuery({ ...query, program: e.target.value, page: '1' })} />
+      </Field>
+      <Field label={students.filterStudentCategory}>
+        <Select value={query.studentCategoryId} onChange={(e) => setQuery({ ...query, studentCategoryId: e.target.value, page: '1' })}>
+          <option value="">{students.filterAll}</option>
+          {categoryOptions.map((c) => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
+        </Select>
+      </Field>
+      <Field label={students.filterAccountStatus}>
+        <Select value={query.accountStatus} onChange={(e) => setQuery({ ...query, accountStatus: e.target.value, page: '1' })}>
+          <option value="">{students.filterAll}</option>
+          {STATUSES.map((s) => <option key={s} value={s}>{(statusLabels as any)[s]}</option>)}
+        </Select>
+      </Field>
+      <Field label={students.sortBy}>
+        <Select value={query.sort} onChange={(e) => setQuery({ ...query, sort: e.target.value })}>
+          <option value="createdAt">{students.sortCreatedAt}</option>
+          <option value="firstName">{students.sortFirstName}</option>
+          <option value="lastName">{students.sortLastName}</option>
+          <option value="email">{students.sortEmail}</option>
+          <option value="matricNumber">{students.sortMatricNumber}</option>
+        </Select>
+      </Field>
+      <Field label={students.order}>
+        <Select value={query.order} onChange={(e) => setQuery({ ...query, order: e.target.value })}>
+          <option value="asc">{students.orderAsc}</option>
+          <option value="desc">{students.orderDesc}</option>
+        </Select>
+      </Field>
+      <Field label={students.pageSize}>
+        <Select value={query.pageSize} onChange={(e) => setQuery({ ...query, pageSize: e.target.value, page: '1' })}>
+          {[10, 25, 50, 100].map((n) => <option key={n} value={String(n)}>{n}</option>)}
+        </Select>
+      </Field>
+    </>
+  );
+
   // Bulk-upload preview sample columns (union of the sample records' fields).
   const bulkValidSample = bulkStage?.preview.validSample ?? [];
   const bulkValidColumns = validSampleColumns(bulkValidSample);
@@ -923,54 +1082,28 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
       navCounters={navCounts}
     >
       {!editorOpen && !bulkOpen ? (
-      <div className="w-full space-y-8">
-        <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-6 mb-8">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">{students.pageTitle}</h1>
-            <p className="text-gray-500 mt-1">{students.pageSubtitle}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex rounded-xl border border-gray-200 bg-white p-1.5 shadow-sm">
-              <button
-                onClick={() => setSearchParams({})}
-                className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors inline-flex items-center gap-2 ${
-                  !viewMode || viewMode === 'list'
-                    ? 'bg-blue-600 text-white shadow-sm'
-                    : 'text-gray-700 hover:bg-gray-50'
-                }`}
-              >
-                📋 {students.pageTitle}
-              </button>
-              {canBulk && (
-                <button
-                  onClick={() => { setSearchParams({ view: 'upload' }); }}
-                  className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors inline-flex items-center gap-2 ${
-                    viewMode === 'upload'
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'text-gray-700 hover:bg-gray-50'
-                  }`}
-                >
-                  📦 {students.uploadButton}
-                </button>
-              )}
-              {canViewHistory && (
-                <button
-                  onClick={() => { setSearchParams({ view: 'history' }); }}
-                  className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors inline-flex items-center gap-2 ${
-                    viewMode === 'history'
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'text-gray-700 hover:bg-gray-50'
-                  }`}
-                >
-                  🕘 {students.historyTab}
-                </button>
-              )}
-            </div>
-            <button onClick={() => { setSearchParams({ view: 'create' }); }} className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium text-sm shadow-sm">
-              ＋ {students.createButton}
-            </button>
-          </div>
-        </div>
+      <div className="w-full space-y-6">
+        <PageHeader
+          title={students.pageTitle}
+          description={students.pageSubtitle}
+          actions={
+            <Button onClick={() => setSearchParams({ view: 'create' })}>
+              {students.createButton}
+            </Button>
+          }
+          tabs={
+            <Tabs
+              variant="pill"
+              value={viewMode === 'upload' || viewMode === 'history' ? viewMode : 'list'}
+              onChange={(id) => setSearchParams(id === 'list' ? {} : { view: id })}
+              items={[
+                { id: 'list', label: students.pageTitle },
+                ...(canBulk ? [{ id: 'upload', label: students.uploadButton }] : []),
+                ...(canViewHistory ? [{ id: 'history', label: students.historyTab }] : []),
+              ]}
+            />
+          }
+        />
 
         {viewMode === 'history' && canViewHistory ? (
           <ImportHistoryPage />
@@ -980,177 +1113,335 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
           <div
             role="alert"
             data-testid="import-history-access-denied"
-            className="bg-white border border-red-200 rounded-2xl p-8 text-center max-w-xl mx-auto"
+            className="mx-auto max-w-xl rounded-panel border border-danger-line bg-surface p-8 text-center shadow-card"
           >
-            <div className="w-14 h-14 rounded-full bg-red-100 flex items-center justify-center mx-auto mb-4">
-              <XCircle className="h-7 w-7 text-red-600" />
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-danger-soft">
+              <XCircle className="h-7 w-7 text-danger" />
             </div>
-            <h2 className="text-xl font-bold text-gray-900 mb-2">Access Denied</h2>
-            <p className="text-gray-500 mb-6">
+            <h2 className="mb-2 text-section text-ink-900">Access Denied</h2>
+            <p className="mb-6 text-body text-ink-500">
               Your account does not have the required permissions to view Import History.
             </p>
-            <button
-              onClick={() => setSearchParams({})}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium text-sm shadow-sm"
-            >
-              Back to Students
-            </button>
+            <Button onClick={() => setSearchParams({})}>Back to Students</Button>
           </div>
         ) : (
           <>
-        {/* Filters */}
-        <div className="bg-white border border-gray-200 rounded-2xl p-6 mb-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            <Field label="Search">
-              <input className={inputCls} placeholder={students.searchPlaceholder} value={query.q} onChange={(e) => setQuery({ ...query, q: e.target.value, page: '1' })} />
+        {/* Directory toolbar — mobile-first: page identity → primary action →
+            search → compact filter/sort controls → results. The full advanced
+            filter set is NOT rendered inline on small screens (§2/§3). */}
+        <Card>
+          <CardBody className="space-y-3">
+            <Field label={students.searchLabel}>
+              <Input
+                type="search"
+                leadingIcon={<Search className="h-4 w-4" aria-hidden="true" />}
+                placeholder={students.searchPlaceholder}
+                value={query.q}
+                onChange={(e) => setQuery({ ...query, q: e.target.value, page: '1' })}
+              />
             </Field>
-            <Field label="Matric">
-              <input className={inputCls} placeholder="2023/SCI/1000" value={query.matric} onChange={(e) => setQuery({ ...query, matric: e.target.value, page: '1' })} />
-            </Field>
-            <Field label={students.filterCollege}>
-              <input className={inputCls} placeholder={i18n.dashboard.admin.collegePlaceholder} value={query.college} onChange={(e) => setQuery({ ...query, college: e.target.value, page: '1' })} />
-            </Field>
-            <Field label={students.filterDepartment}>
-              <input className={inputCls} placeholder={i18n.dashboard.admin.departmentPlaceholder} value={query.department} onChange={(e) => setQuery({ ...query, department: e.target.value, page: '1' })} />
-            </Field>
-            <Field label={students.filterProgram}>
-              <input className={inputCls} placeholder="B.Sc. Computer Science" value={query.program} onChange={(e) => setQuery({ ...query, program: e.target.value, page: '1' })} />
-            </Field>
-            <Field label={students.filterStudentCategory}>
-              <select className={inputCls} value={query.studentCategoryId} onChange={(e) => setQuery({ ...query, studentCategoryId: e.target.value, page: '1' })}>
-                <option value="">{students.filterAll}</option>
-                {categoryOptions.map((c) => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
-              </select>
-            </Field>
-            <Field label={students.filterAccountStatus}>
-              <select className={inputCls} value={query.accountStatus} onChange={(e) => setQuery({ ...query, accountStatus: e.target.value, page: '1' })}>
-                <option value="">{students.filterAll}</option>
-                {STATUSES.map((s) => <option key={s} value={s}>{(statusLabels as any)[s]}</option>)}
-              </select>
-            </Field>
-            <Field label={students.sortBy}>
-              <select className={inputCls} value={query.sort} onChange={(e) => setQuery({ ...query, sort: e.target.value })}>
-                <option value="createdAt">{students.sortCreatedAt}</option>
-                <option value="firstName">{students.sortFirstName}</option>
-                <option value="lastName">{students.sortLastName}</option>
-                <option value="email">{students.sortEmail}</option>
-                <option value="matricNumber">{students.sortMatricNumber}</option>
-              </select>
-            </Field>
-            <Field label={students.order}>
-              <select className={inputCls} value={query.order} onChange={(e) => setQuery({ ...query, order: e.target.value })}>
-                <option value="asc">{students.orderAsc}</option>
-                <option value="desc">{students.orderDesc}</option>
-              </select>
-            </Field>
-            <Field label={students.pageSize}>
-              <select className={inputCls} value={query.pageSize} onChange={(e) => setQuery({ ...query, pageSize: e.target.value, page: '1' })}>
-                {[10, 25, 50, 100].map((n) => <option key={n} value={String(n)}>{n}</option>)}
-              </select>
-            </Field>
-          </div>
-        </div>
 
-        {/* Table */}
-        <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200 text-sm">
-              <thead className="bg-gray-50">
-                <tr>
-                  {[
-                    students.headerMatric, students.headerName, students.headerEmail, students.headerPhone,
-                    students.headerCollege, students.headerDepartment, students.headerProgram,
-                    students.headerStudentCategory,
-                    students.headerAccountStatus, students.headerWalletBalance, students.headerCreated,
-                    students.headerActions,
-                  ].map((h) => (
-                    <th key={h} className="px-4 py-3 text-left font-semibold text-gray-700 whitespace-nowrap">
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 bg-white">
-                {loading && !loadedOnceRef.current ? (
-                  <tr><td colSpan={12} className="px-4 py-12 text-center text-gray-500">Loading…</td></tr>
-                ) : rows.length === 0 ? (
-                  <tr><td colSpan={12} className="px-4 py-12 text-center text-gray-500">{students.empty}</td></tr>
-                ) : rows.map((s) => (
-                  <tr key={s.id} className="hover:bg-gray-50/60">
-                    <td className="px-4 py-3 font-mono text-xs text-gray-800 whitespace-nowrap">{s.matricNumber ?? '—'}</td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="font-medium text-gray-900">{s.firstName} {s.middleName ?? ''} {s.lastName}</div>
-                      <div className="text-xs text-gray-500">#{s.id}</div>
-                    </td>
-                    <td className="px-4 py-3 text-gray-700 whitespace-nowrap break-all">{s.email}</td>
-                    <td className="px-4 py-3 text-gray-700 whitespace-nowrap">{s.phoneNumber ?? '—'}</td>
-                    <td className="px-4 py-3 text-gray-700 whitespace-nowrap">{s.college ?? '—'}</td>
-                    <td className="px-4 py-3 text-gray-700 whitespace-nowrap">{s.department ?? '—'}</td>
-                    <td className="px-4 py-3 text-gray-700 whitespace-nowrap">{s.program ?? '—'}</td>
-                    <td className="px-4 py-3 text-gray-700 whitespace-nowrap">{categoryLabel(s)}</td>
-                    <td className="px-4 py-3 whitespace-nowrap"><StatusPill status={s.accountStatus} /></td>
-                    <td className="px-4 py-3 text-gray-900 font-medium whitespace-nowrap">{walletBalance(s)}</td>
-                    <td className="px-4 py-3 text-gray-500 whitespace-nowrap text-xs">{s.createdAt ? new Date(s.createdAt).toLocaleDateString() : '—'}</td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <button className="text-blue-600 hover:text-blue-800 text-sm font-medium" onClick={() => openEdit(s)}>{students.editAction}</button>
-                        <button className="text-amber-700 hover:text-amber-900 text-sm font-medium" onClick={() => { setTempPassword(null); setResetOpen(s); }}>{students.resetPasswordAction}</button>
-                        <button
-                          className="inline-flex items-center gap-1 text-indigo-700 hover:text-indigo-900 text-sm font-medium"
-                          onClick={() => setResendStudent(s)}
-                          title="Force reset password & resend credentials email"
-                        >
-                          <Send className="w-3.5 h-3.5" /> Resend Creds
-                        </button>
-                        <select
-                          className="border border-gray-300 rounded-md text-xs px-2 py-1 bg-white"
-                          defaultValue=""
-                          onChange={(e) => {
-                            const val = e.target.value as any;
-                            if (val && STATUSES.includes(val)) setSetStatusStudent({ student: s, status: val });
-                            e.target.value = '';
-                          }}
-                        >
-                          <option value="" disabled>{students.setStatusAction}</option>
-                          {STATUSES.map((st) => (
-                            <option key={st} value={st} disabled={s.accountStatus === st}>
-                              {(statusLabels as any)[st]}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          className="inline-flex items-center gap-1 text-red-700 hover:text-red-900 hover:bg-red-50 px-2 py-1 rounded text-xs font-medium"
-                          title="Delete student permanently"
-                          onClick={() => openDeleteStudent(s)}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" /> Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
+            {/* Compact controls — mobile / tablet only. */}
+            <div className="flex items-center gap-2 lg:hidden">
+              <Button
+                variant="secondary"
+                leadingIcon={<SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => setFiltersOpen(true)}
+              >
+                {students.filtersLabel}{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+              </Button>
+              <Select
+                aria-label={students.sortLabel}
+                className="min-w-0 flex-1"
+                value={`${query.sort}-${query.order}`}
+                onChange={(e) => {
+                  const preset = SORT_PRESETS.find((p) => p.id === e.target.value);
+                  if (preset) setQuery({ ...query, sort: preset.sort, order: preset.order });
+                }}
+              >
+                {SORT_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>{p.label}</option>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </Select>
+            </div>
 
-          {/* Pagination */}
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 px-6 py-4 border-t border-gray-100 bg-gray-50/50 text-sm text-gray-600">
-            <div>
-              {data ? `${data.pageSize * (data.page - 1) + (rows.length ? 1 : 0)}–${data.pageSize * (data.page - 1) + rows.length} ${students.of} ${data.total}` : loadedOnceRef.current ? '0 results' : ''}
+            {/* Advanced filters — desktop only (semantics unchanged). */}
+            <div className="hidden grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid lg:grid-cols-4">
+              {advancedFilterFields}
             </div>
-            <div className="flex items-center gap-2">
-              <button onClick={() => setPage(currentPage - 1)} disabled={currentPage <= 1 || !data} className="px-3 py-1.5 border border-gray-300 bg-white rounded-lg font-medium disabled:opacity-50">
-                {students.prev}
-              </button>
-              <span className="font-medium text-gray-900 min-w-[4rem] text-center">
-                {students.page} {currentPage} {students.of} {totalPages}
-              </span>
-              <button onClick={() => setPage(currentPage + 1)} disabled={currentPage >= totalPages || !data} className="px-3 py-1.5 border border-gray-300 bg-white rounded-lg font-medium disabled:opacity-50">
-                {students.next}
-              </button>
+
+            {/* Removable active-filter chips (§3). */}
+            {activeFilterCount > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                {activeFilterChips.map((c) => (
+                  <span
+                    key={c.key}
+                    className="inline-flex max-w-full items-center gap-1 rounded-badge border border-line-200 bg-surface-muted py-1 pl-2.5 pr-1 text-caption text-ink-700"
+                  >
+                    <span className="font-medium text-ink-500">{c.label}:</span>
+                    <span className="truncate">{c.value}</span>
+                    <button
+                      type="button"
+                      aria-label={`${students.removeFilter}: ${c.label}`}
+                      className="rounded-full p-0.5 text-ink-400 transition-colors duration-[var(--dur-micro)] hover:bg-line-100 hover:text-ink-700"
+                      onClick={() => removeFilter(c.key)}
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
+                <button
+                  type="button"
+                  className="rounded-control px-2 py-1 text-caption font-medium text-brand-600 transition-colors duration-[var(--dur-micro)] hover:bg-brand-50"
+                  onClick={clearFilters}
+                >
+                  {students.clearAll}
+                </button>
+              </div>
+            )}
+          </CardBody>
+        </Card>
+
+        {/* Results — cards at mobile (§5), column-reduced table at ≥md (§6). */}
+        {loading && !loadedOnceRef.current ? (
+          <TableWrap>
+            <TableSkeleton rows={7} cols={7} />
+          </TableWrap>
+        ) : loadError ? (
+          <TableWrap>
+            <ErrorState
+              title={students.loadErrorTitle}
+              description={
+                <>
+                  {students.loadErrorDesc}
+                  <span className="mt-1 block font-mono text-caption text-ink-400">Reference: {loadError.ref}</span>
+                </>
+              }
+              action={<Button variant="secondary" onClick={() => loadStudents()}>{students.retryAction}</Button>}
+            />
+          </TableWrap>
+        ) : rows.length === 0 ? (
+          <TableWrap>
+            <EmptyState
+              icon={<GraduationCap className="h-6 w-6" aria-hidden="true" />}
+              title={hasActiveSearchOrFilters ? students.noMatchTitle : students.noRecords}
+              description={hasActiveSearchOrFilters ? students.noMatchDesc : students.noRecordsDesc}
+              action={
+                hasActiveSearchOrFilters ? (
+                  <Button variant="secondary" onClick={clearFilters}>{students.clearFilters}</Button>
+                ) : undefined
+              }
+            />
+          </TableWrap>
+        ) : (
+          <>
+            {/* Mobile result cards */}
+            <div className="space-y-3 md:hidden">
+              {rows.map((s) => (
+                <Card key={s.id}>
+                  <CardBody className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="truncate font-medium text-ink-900">{s.firstName} {s.middleName ?? ''} {s.lastName}</div>
+                      <div className="mt-0.5 font-mono text-body-sm text-ink-500">{s.matricNumber ?? '—'}</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-ink-500">
+                        <span>{s.program ?? '—'}</span>
+                        {s.level != null && <span>{s.level} Level</span>}
+                      </div>
+                      <div className="mt-2"><StatusPill status={s.accountStatus} /></div>
+                    </div>
+                    <DropdownMenu
+                      trigger={<span aria-hidden="true" className="text-base leading-none">⋯</span>}
+                      triggerLabel={students.moreActions}
+                      items={cardMenuItems(s)}
+                    />
+                  </CardBody>
+                </Card>
+              ))}
             </div>
+
+            {/* Tablet / desktop table — low-priority columns reveal at lg */}
+            <div className="hidden md:block">
+              <TableWrap>
+                <Table>
+                  <THead>
+                    <tr>
+                      {[
+                        { label: students.headerMatric },
+                        { label: students.headerName },
+                        { label: students.headerEmail, className: 'hidden lg:table-cell' },
+                        { label: students.headerPhone, className: 'hidden lg:table-cell' },
+                        { label: students.headerCollege, className: 'hidden lg:table-cell' },
+                        { label: students.headerDepartment, className: 'hidden lg:table-cell' },
+                        { label: students.headerProgram },
+                        { label: students.headerStudentCategory, className: 'hidden lg:table-cell' },
+                        { label: students.headerAccountStatus },
+                        { label: students.headerWalletBalance },
+                        { label: students.headerCreated, className: 'hidden lg:table-cell' },
+                        { label: students.headerActions },
+                      ].map((h) => <TH key={h.label} className={h.className}>{h.label}</TH>)}
+                    </tr>
+                  </THead>
+                  <TBody>
+                    {rows.map((s) => (
+                      <TR key={s.id}>
+                        <TD className="whitespace-nowrap font-mono text-body-sm">{s.matricNumber ?? '—'}</TD>
+                        <TD className="whitespace-nowrap">
+                          <div className="font-medium text-ink-900">{s.firstName} {s.middleName ?? ''} {s.lastName}</div>
+                          <div className="text-caption text-ink-500">#{s.id}</div>
+                        </TD>
+                        <TD className="hidden whitespace-nowrap break-all lg:table-cell">{s.email}</TD>
+                        <TD className="hidden whitespace-nowrap lg:table-cell">{s.phoneNumber ?? '—'}</TD>
+                        <TD className="hidden whitespace-nowrap lg:table-cell">{s.college ?? '—'}</TD>
+                        <TD className="hidden whitespace-nowrap lg:table-cell">{s.department ?? '—'}</TD>
+                        <TD className="whitespace-nowrap">{s.program ?? '—'}</TD>
+                        <TD className="hidden whitespace-nowrap lg:table-cell">{categoryLabel(s)}</TD>
+                        <TD className="whitespace-nowrap"><StatusPill status={s.accountStatus} /></TD>
+                        <TD className="whitespace-nowrap font-medium text-ink-900">{walletBalance(s)}</TD>
+                        <TD className="hidden whitespace-nowrap text-caption text-ink-500 lg:table-cell">{s.createdAt ? new Date(s.createdAt).toLocaleDateString() : '—'}</TD>
+                        <TD className="whitespace-nowrap">
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              className="rounded-control px-2 py-1 text-body-sm font-medium text-brand-600 transition-colors duration-[var(--dur-micro)] hover:bg-brand-50"
+                              onClick={() => setDetailStudent(s)}
+                            >
+                              View
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded-control px-2 py-1 text-body-sm font-medium text-brand-600 transition-colors duration-[var(--dur-micro)] hover:bg-brand-50"
+                              onClick={() => openEdit(s)}
+                            >
+                              {students.editAction}
+                            </button>
+                            <button
+                              type="button"
+                              className="inline-flex items-center gap-1 rounded-control px-2 py-1 text-body-sm font-medium text-info transition-colors duration-[var(--dur-micro)] hover:bg-info-soft"
+                              onClick={() => setResendStudent(s)}
+                              title="Force reset password & resend credentials email"
+                            >
+                              <Send className="h-3.5 w-3.5" /> Resend Creds
+                            </button>
+                            <button
+                              type="button"
+                              className="inline-flex items-center gap-1 rounded-control px-2 py-1 text-body-sm font-medium text-danger transition-colors duration-[var(--dur-micro)] hover:bg-danger-soft"
+                              onClick={() => openDeleteStudent(s)}
+                              title="Delete student permanently"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" /> Delete
+                            </button>
+                            <DropdownMenu
+                              trigger={<span aria-hidden="true" className="text-base leading-none">⋯</span>}
+                              triggerLabel="More actions"
+                              items={rowMenuItems(s)}
+                            />
+                          </div>
+                        </TD>
+                      </TR>
+                    ))}
+                  </TBody>
+                </Table>
+              </TableWrap>
+            </div>
+          </>
+        )}
+
+        {/* Pagination */}
+        <div className="flex flex-col gap-4 px-1 py-1 text-body-sm text-ink-500 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            {data ? `${data.pageSize * (data.page - 1) + (rows.length ? 1 : 0)}–${data.pageSize * (data.page - 1) + rows.length} ${students.of} ${data.total}` : loadedOnceRef.current ? '0 results' : ''}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setPage(currentPage - 1)} disabled={currentPage <= 1 || !data}>
+              {students.prev}
+            </Button>
+            <span className="min-w-[4rem] text-center font-medium text-ink-900">
+              {students.page} {currentPage} {students.of} {totalPages}
+            </span>
+            <Button size="sm" variant="secondary" onClick={() => setPage(currentPage + 1)} disabled={currentPage >= totalPages || !data}>
+              {students.next}
+            </Button>
           </div>
         </div>
+
+        {/* Advanced filters — mobile / tablet drawer (§4). Same field set and
+            semantics as the desktop bar; only the presentation differs. */}
+        <Drawer
+          isOpen={filtersOpen}
+          onClose={() => setFiltersOpen(false)}
+          title={students.filtersLabel}
+          description={students.filterDrawerHint}
+          side="right"
+          size="md"
+          footer={
+            <>
+              <Button variant="ghost" onClick={clearAdvancedFilters}>{students.clearFilters}</Button>
+              <Button onClick={() => setFiltersOpen(false)}>{students.applyFilters}</Button>
+            </>
+          }
+        >
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {advancedFilterFields}
+          </div>
+        </Drawer>
+
+        {/* Student details (read-only) */}
+        <Drawer
+          isOpen={detailStudent !== null}
+          onClose={() => setDetailStudent(null)}
+          title={detailStudent ? `${detailStudent.firstName} ${detailStudent.lastName}` : ''}
+          description={detailStudent ? `Student #${detailStudent.id}` : undefined}
+          size="md"
+          footer={
+            detailStudent ? (
+              <>
+                <Button variant="secondary" onClick={() => setDetailStudent(null)}>Close</Button>
+                <Button
+                  onClick={() => {
+                    const s = detailStudent;
+                    setDetailStudent(null);
+                    openEdit(s);
+                  }}
+                >
+                  {students.editAction}
+                </Button>
+              </>
+            ) : null
+          }
+        >
+          {detailStudent && (
+            <dl className="divide-y divide-line-100">
+              {([
+                ['Matric No.', detailStudent.matricNumber ?? '—'],
+                ['Admission No.', detailStudent.admissionNumber ?? '—'],
+                ['JAMB No.', detailStudent.jambNumber ?? '—'],
+                ['Email', detailStudent.email],
+                ['Phone', detailStudent.phoneNumber ?? '—'],
+                ['College', detailStudent.college ?? '—'],
+                ['Department', detailStudent.department ?? '—'],
+                ['Programme', detailStudent.program ?? '—'],
+                ['Category', categoryLabel(detailStudent)],
+                ['Level', detailStudent.level != null ? String(detailStudent.level) : '—'],
+                ['Entry Mode', detailStudent.entryMode ?? '—'],
+                ['Admission Year', detailStudent.admissionYear != null ? String(detailStudent.admissionYear) : '—'],
+                ['Graduation Year', detailStudent.graduationYear != null ? String(detailStudent.graduationYear) : '—'],
+                ['Academic Session', detailStudent.academicSession ?? '—'],
+                ['Address', detailStudent.address ?? '—'],
+                ['Wallet Balance', walletBalance(detailStudent)],
+                ['Created', detailStudent.createdAt ? new Date(detailStudent.createdAt).toLocaleString() : '—'],
+              ] as Array<[string, string]>).map(([k, v]) => (
+                <div key={k} className="flex items-start justify-between gap-4 py-2.5">
+                  <dt className="text-body-sm text-ink-500">{k}</dt>
+                  <dd className="break-all text-right text-body-sm font-medium text-ink-900">{v}</dd>
+                </div>
+              ))}
+              <div className="flex items-center justify-between py-2.5">
+                <dt className="text-body-sm text-ink-500">Account Status</dt>
+                <dd><StatusPill status={detailStudent.accountStatus} /></dd>
+              </div>
+            </dl>
+          )}
+        </Drawer>
           </>
         )}
       </div>
@@ -1164,89 +1455,76 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
         footer={
           alert.onAction && alert.actionLabel ? (
             <>
-              <button
-                onClick={() => setAlert({ ...alert, isOpen: false })}
-                className="px-4 py-2 text-gray-600 hover:text-gray-800 font-medium"
-              >
+              <Button variant="ghost" onClick={() => setAlert({ ...alert, isOpen: false })}>
                 Close
-              </button>
-              <button
+              </Button>
+              <Button
                 onClick={() => {
                   const fn = alert.onAction;
                   setAlert({ ...alert, isOpen: false });
                   setTimeout(() => fn?.(), 0);
                 }}
-                className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-bold"
               >
                 {alert.actionLabel}
-              </button>
+              </Button>
             </>
           ) : (
-            <button
-              onClick={() => setAlert({ ...alert, isOpen: false })}
-              className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-bold"
-            >
-              OK
-            </button>
+            <Button onClick={() => setAlert({ ...alert, isOpen: false })}>OK</Button>
           )
         }
       >
         <div className="flex items-start gap-3">
           <div
-          className={
-            'shrink-0 w-10 h-10 rounded-xl flex items-center justify-center ' +
-            (alert.type === 'success'
-              ? 'bg-emerald-50 text-emerald-600 border border-emerald-100'
-              : alert.type === 'error'
-              ? 'bg-red-50 text-red-600 border border-red-100'
-              : 'bg-blue-50 text-blue-600 border border-blue-100')
-          }
-        >
-          {alert.type === 'success' ? (
-            <CheckCircle2 className="w-5 h-5" />
-          ) : alert.type === 'error' ? (
-            <XCircle className="w-5 h-5" />
-          ) : (
-            <AlertTriangle className="w-5 h-5" />
-          )}
+            data-tone={alert.type === 'error' ? 'danger' : alert.type}
+            className={
+              'flex h-10 w-10 shrink-0 items-center justify-center rounded-control border ' +
+              (alert.type === 'success'
+                ? 'bg-success-soft text-success border-success-line'
+                : alert.type === 'error'
+                ? 'bg-danger-soft text-danger border-danger-line'
+                : 'bg-brand-50 text-brand-700 border-brand-100')
+            }
+          >
+            {alert.type === 'success' ? (
+              <CheckCircle2 className="w-5 h-5" />
+            ) : alert.type === 'error' ? (
+              <XCircle className="w-5 h-5" />
+            ) : (
+              <AlertTriangle className="w-5 h-5" />
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="whitespace-pre-wrap break-words select-text text-body leading-relaxed text-ink-700">{alert.message}</p>
+            {alert.details && alert.details.length > 0 && (
+              <ul className="mt-3 space-y-1.5">
+                {alert.details.map((d, i) => (
+                  <li key={i} className="ml-0.5 border-l-2 border-line-300 pl-3 text-body-sm leading-relaxed text-ink-600">
+                    {d}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         </div>
-          <div className="flex-1 min-w-0">
-          <p className="text-gray-700 whitespace-pre-wrap break-words select-text leading-relaxed">{alert.message}</p>
-          {alert.details && alert.details.length > 0 && (
-            <ul className="mt-3 space-y-1.5">
-              {alert.details.map((d, i) => (
-                <li key={i} className="text-xs leading-relaxed pl-3 border-l-2 border-black/10 ml-0.5">
-                  <span className="opacity-80">{d}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </div>
       </Modal>
 
       {/* Create / Edit (full-page) */}
       {editorOpen !== null && (
         <div className="w-full space-y-6">
           {/* Page header */}
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <button
-                onClick={closeEditor}
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-600 hover:text-gray-900 mb-2"
-              >
-                ← Back to students
-              </button>
-              <h1 className="text-2xl font-bold text-gray-900">
-                {editorOpen === 'create' ? students.createTitle : students.editTitle}
-              </h1>
-            </div>
+          <div className="space-y-2">
+            <Button variant="link" onClick={closeEditor} leadingIcon={<ArrowLeft className="h-4 w-4" />}>
+              Back to students
+            </Button>
+            <h1 className="text-page-title text-ink-900">
+              {editorOpen === 'create' ? students.createTitle : students.editTitle}
+            </h1>
           </div>
           {/* Form body */}
-          <div className="bg-white border border-gray-200 rounded-2xl p-6">
+          <div className="rounded-card border border-line-200 bg-surface p-6 shadow-card">
         <div className="space-y-6">
           {/* SECTION 1: PERSONAL */}
-          {sectionHead('Personal Information', <span className="text-lg">👤</span>, editorOpen === 'create' ? 'Core identifying details for the new student.' : 'Update student personal details.')}
+          {sectionHead('Personal Information', <User className="h-4 w-4" />, editorOpen === 'create' ? 'Core identifying details for the new student.' : 'Update student personal details.')}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Field label={students.fieldFirstName} required validity={textReq(editorState.firstName)} forceValidation={editorValidityCheck > 0}>
               <input key="create-student-firstname" autoComplete="off" className={validInput(textReq(editorState.firstName))} value={editorState.firstName} onChange={(e) => patchEditor({ firstName: e.target.value })} placeholder="e.g. Adebayo" />
@@ -1275,21 +1553,21 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
           {/* SECTION 2: ACADEMIC PLACEMENT */}
           {sectionHead('Academic Placement', <GraduationCap className="w-4 h-4" />, editorOpen === 'create' ? 'Pick Programme — College & Department are auto-filled for you.' : 'Programme changes auto cascade to Department & College.')}
           {hierarchyLoading ? (
-            <div className="flex items-center gap-2 text-sm text-gray-500 px-3 py-4 bg-gray-50 rounded-lg">
+            <div className="flex items-center gap-2 rounded-control bg-surface-muted px-3 py-4 text-body-sm text-ink-500">
               <Loader2 className="w-4 h-4 animate-spin" /> Loading programmes and sessions…
             </div>
           ) : hierarchyErr ? (
-            <div className="flex items-start gap-2 text-sm text-red-700 px-3 py-4 bg-red-50 border border-red-200 rounded-lg">
-              <XCircle className="w-4 h-4 mt-0.5" />
+            <div className="flex items-start gap-2 rounded-control border border-danger-line bg-danger-soft px-3 py-4 text-body-sm text-danger">
+              <XCircle className="w-4 h-4 mt-0.5 shrink-0" />
               <div>
                 Couldn't load the academic setup. Make sure your session is valid or refresh the page.
-                <div className="text-xs text-red-600 mt-1">{hierarchyErr}</div>
+                <div className="mt-1 text-helper text-danger">{hierarchyErr}</div>
               </div>
             </div>
           ) : (
             <>
               {programmeOptions.length === 0 && (
-                <div className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-lg p-3 mb-4 flex gap-2">
+                <div className="mb-4 flex gap-2 rounded-control border border-warning-line bg-warning-soft p-3 text-helper text-warning">
                   <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
                   <div>
                     <div className="font-semibold">No programmes set up yet.</div>
@@ -1317,14 +1595,14 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
                 </div>
 
                 {selectedProgramme && (selectedProgramme.departmentName || selectedProgramme.collegeName) && (
-                  <div className="sm:col-span-2 -mt-1 mb-1 grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-blue-50/60 border border-blue-100 rounded-lg">
+                  <div className="sm:col-span-2 -mt-1 mb-1 grid grid-cols-1 gap-3 rounded-control border border-info-line bg-info-soft p-3 sm:grid-cols-2">
                     <div>
-                      <div className="text-[11px] font-semibold uppercase tracking-wide text-blue-600">College (auto)</div>
-                      <div className="text-sm text-gray-800 mt-0.5">{selectedProgramme.collegeName || '—'}</div>
+                      <div className="text-badge uppercase tracking-wide text-info">College (auto)</div>
+                      <div className="mt-0.5 text-body-sm text-ink-700">{selectedProgramme.collegeName || '—'}</div>
                     </div>
                     <div>
-                      <div className="text-[11px] font-semibold uppercase tracking-wide text-blue-600">Department (auto)</div>
-                      <div className="text-sm text-gray-800 mt-0.5">{selectedProgramme.departmentName || '—'}</div>
+                      <div className="text-badge uppercase tracking-wide text-info">Department (auto)</div>
+                      <div className="mt-0.5 text-body-sm text-ink-700">{selectedProgramme.departmentName || '—'}</div>
                     </div>
                   </div>
                 )}
@@ -1361,7 +1639,7 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
           )}
 
           {/* SECTION 3: ACCESS */}
-          {sectionHead('Student Login Access', <span className="text-lg">🔐</span>, editorOpen === 'create' ? 'Strong temporary password is auto-generated for you. Share it securely.' : 'Leave the password field blank to keep the existing one.')}
+          {sectionHead('Student Login Access', <Key className="h-4 w-4" />, editorOpen === 'create' ? 'Strong temporary password is auto-generated for you. Share it securely.' : 'Leave the password field blank to keep the existing one.')}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="sm:col-span-2">
               <Field
@@ -1386,16 +1664,16 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
                           type="button"
                           onClick={copyPw}
                           title="Copy password"
-                          className={`w-8 h-8 rounded-md text-xs inline-flex items-center justify-center hover:bg-gray-100 ${copiedPw ? 'text-green-700' : 'text-gray-600'}`}
+                          className={`inline-flex h-8 w-8 items-center justify-center rounded-control text-body-sm transition-colors duration-[var(--dur-micro)] hover:bg-line-100 ${copiedPw ? 'text-success' : 'text-ink-500'}`}
                         >
                           {copiedPw ? <CheckCircle2 className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                         </button>
-                        <button type="button" onClick={rerollPw} title="Generate new password" className="w-8 h-8 rounded-md text-gray-600 hover:bg-gray-100 inline-flex items-center justify-center">
+                        <button type="button" onClick={rerollPw} title="Generate new password" className="inline-flex h-8 w-8 items-center justify-center rounded-control text-ink-500 transition-colors duration-[var(--dur-micro)] hover:bg-line-100">
                           <RefreshCw className="w-4 h-4" />
                         </button>
                       </>
                     )}
-                    <button type="button" onClick={() => setShowPassword((s) => !s)} title={showPassword ? 'Hide password' : 'Show password'} className="w-8 h-8 rounded-md text-gray-600 hover:bg-gray-100 inline-flex items-center justify-center">
+                    <button type="button" onClick={() => setShowPassword((s) => !s)} title={showPassword ? 'Hide password' : 'Show password'} className="inline-flex h-8 w-8 items-center justify-center rounded-control text-ink-500 transition-colors duration-[var(--dur-micro)] hover:bg-line-100">
                       {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
@@ -1406,32 +1684,27 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
         </div>
           </div>
           {/* Action bar */}
-          <div className="flex w-full flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-2">
+          <div className="flex w-full flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
             {editorOpen === 'create' && (
-              <div className="flex flex-wrap gap-1.5 items-center">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {requiredChecksCreate().map((c) => (
-                  <span key={c.field} className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] border ${c.ok ? 'bg-green-50 text-green-700 border-green-200' : editorValidityCheck > 0 ? 'bg-red-50 text-red-700 border-red-200' : 'bg-gray-50 text-gray-500 border-gray-200'}`}>
-                    {c.ok ? <CheckCircle2 className="w-3 h-3" /> : editorValidityCheck > 0 ? <XCircle className="w-3 h-3" /> : null}
+                  <Badge key={c.field} tone={c.ok ? 'success' : editorValidityCheck > 0 ? 'danger' : 'neutral'}>
                     {c.field}
-                  </span>
+                  </Badge>
                 ))}
               </div>
             )}
-            <div className="flex justify-end items-center gap-3 ml-auto">
-              <button
-                onClick={closeEditor}
-                className="px-4 py-2 text-gray-600 hover:text-gray-800 font-medium text-sm"
-              >
+            <div className="ml-auto flex items-center justify-end gap-3">
+              <Button variant="ghost" onClick={closeEditor}>
                 {students.cancelButton}
-              </button>
-              <button
+              </Button>
+              <Button
                 onClick={submitEditor}
-                disabled={editorSubmitting || (editorOpen === 'create' && editorValidityCheck > 0 && !formReadyCreate)}
-                className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed text-white px-6 py-2 rounded-lg font-bold inline-flex items-center gap-2 text-sm"
+                loading={editorSubmitting}
+                disabled={editorOpen === 'create' && editorValidityCheck > 0 && !formReadyCreate}
               >
-                {editorSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
                 {editorSubmitting ? students.submitting : (editorOpen === 'create' ? students.createSubmit : students.editSubmit)}
-              </button>
+              </Button>
             </div>
           </div>
         </div>
@@ -1444,65 +1717,53 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
         title={students.resetTitle}
         footer={
           <>
-            <button
-              onClick={() => setResetOpen(null)}
-              className="px-4 py-2 text-gray-600 hover:text-gray-800 font-medium"
-            >
+            <Button variant="ghost" onClick={() => setResetOpen(null)}>
               {students.cancelButton}
-            </button>
+            </Button>
             {tempPassword ? (
               <div className="flex items-center gap-2">
-                <button
+                <Button
+                  variant="secondary"
                   onClick={submitReset}
-                  disabled={resetSubmitting}
-                  className="px-4 py-2 rounded-lg font-semibold text-gray-700 bg-gray-100 hover:bg-gray-200 border border-gray-200 disabled:opacity-50 inline-flex items-center gap-1.5"
+                  loading={resetSubmitting}
+                  leadingIcon={<RefreshCw className="w-4 h-4" />}
                 >
-                  <RefreshCw className={`w-4 h-4 ${resetSubmitting ? 'animate-spin' : ''}`} />
                   Regenerate
-                </button>
-                <button
-                  onClick={() => setResetOpen(null)}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2 rounded-lg font-bold shadow-sm"
-                >
-                  Done
-                </button>
+                </Button>
+                <Button onClick={() => setResetOpen(null)}>Done</Button>
               </div>
             ) : (
-              <button
-                onClick={submitReset}
-                disabled={resetSubmitting}
-                className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-bold disabled:opacity-50"
-              >
+              <Button onClick={submitReset} loading={resetSubmitting}>
                 {resetSubmitting ? students.submitting : students.resetSubmit}
-              </button>
+              </Button>
             )}
           </>
         }
       >
         {tempPassword ? (
           <div className="space-y-5">
-            <div className="flex items-start gap-3 p-4 bg-amber-50 border border-amber-200 rounded-xl">
-              <ShieldAlert className="w-5 h-5 text-amber-600 mt-0.5 shrink-0" />
+            <div className="flex items-start gap-3 rounded-control border border-warning-line bg-warning-soft p-4">
+              <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-warning" />
               <div className="space-y-1">
-                <div className="text-sm font-semibold text-amber-900">
+                <div className="text-body font-semibold text-warning">
                   Temporary password issued
                 </div>
-                <div className="text-xs text-amber-800 leading-relaxed">
+                <div className="text-helper leading-relaxed text-warning">
                   This password will be shown ONLY ONCE — save or share it securely.
                   On first login, the student <strong>must change it immediately</strong>.
                 </div>
               </div>
             </div>
 
-            <div className="p-5 bg-gradient-to-br from-indigo-50 via-blue-50 to-cyan-50 border border-indigo-100 rounded-2xl">
-              <div className="flex items-center justify-between mb-2">
-                <div className="text-[11px] uppercase font-bold tracking-wider text-indigo-600">
+            <div className="rounded-card border border-line-200 bg-surface-muted p-5">
+              <div className="mb-2 flex items-center justify-between">
+                <div className="text-badge uppercase tracking-wide text-ink-500">
                   Temporary Password
                 </div>
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[11px] font-semibold">
-                  <Key className="w-3 h-3" />
+                <Badge tone="info">
+                  <Key className="h-3 w-3" />
                   14 chars · Strong
-                </div>
+                </Badge>
               </div>
 
               <div className="relative">
@@ -1510,14 +1771,14 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
                   readOnly
                   type={showResetPw ? 'text' : 'password'}
                   value={tempPassword}
-                  className="w-full font-mono tracking-wider pr-[140px] pl-4 py-3.5 text-lg rounded-xl border border-indigo-200 bg-white text-gray-900 shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                  className="w-full rounded-control border border-line-300 bg-white py-3 pl-4 pr-[140px] font-mono text-body tracking-wider text-ink-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
                 />
                 <div className="absolute inset-y-0 right-2 flex items-center gap-1.5 pr-1">
                   <button
                     type="button"
                     onClick={() => setShowResetPw((s) => !s)}
                     title={showResetPw ? 'Hide' : 'Show'}
-                    className="p-1.5 rounded-lg hover:bg-indigo-100 text-indigo-600 transition"
+                    className="rounded-control p-1.5 text-ink-500 transition-colors duration-[var(--dur-micro)] hover:bg-line-100"
                   >
                     {showResetPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -1525,10 +1786,10 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
                     type="button"
                     onClick={copyResetPw}
                     title={copiedResetPw ? 'Copied!' : 'Copy to clipboard'}
-                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold text-xs transition ${
+                    className={`inline-flex items-center gap-1 rounded-control px-3 py-1.5 text-body-sm font-medium transition-colors duration-[var(--dur-micro)] ${
                       copiedResetPw
-                        ? 'bg-emerald-500 text-white shadow-sm'
-                        : 'bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm'
+                        ? 'bg-success text-white'
+                        : 'bg-brand-500 text-white hover:bg-brand-600'
                     }`}
                   >
                     {copiedResetPw ? (
@@ -1545,10 +1806,10 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
               </div>
             </div>
 
-            <div className="flex items-start gap-3 p-4 bg-gray-50 border border-gray-200 rounded-xl">
-              <Lock className="w-4 h-4 text-gray-500 mt-0.5 shrink-0" />
-              <div className="text-[12px] text-gray-600 leading-relaxed">
-                <div className="font-semibold text-gray-800 mb-0.5">Security guidance</div>
+            <div className="flex items-start gap-3 rounded-control border border-line-200 bg-surface-muted p-4">
+              <Lock className="mt-0.5 h-4 w-4 shrink-0 text-ink-500" />
+              <div className="text-helper leading-relaxed text-ink-600">
+                <div className="mb-0.5 font-semibold text-ink-700">Security guidance</div>
                 Share this password via an encrypted or in-person channel (never plain email/SMS).
                 The student's next login is blocked until they choose a NEW personal password.
               </div>
@@ -1556,13 +1817,13 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
           </div>
         ) : (
           <div className="space-y-3">
-            <p className="text-gray-700 leading-relaxed">{students.resetConfirm}</p>
+            <p className="text-body leading-relaxed text-ink-700">{students.resetConfirm}</p>
             {resetOpen && (
-              <div className="p-3 rounded-lg bg-blue-50 border border-blue-100 text-sm">
-                <div className="font-semibold text-gray-800">
+              <div className="rounded-control border border-info-line bg-info-soft p-3 text-body-sm">
+                <div className="font-semibold text-ink-900">
                   {resetOpen.firstName} {resetOpen.middleName ? `${resetOpen.middleName} ` : ''}{resetOpen.lastName}
                 </div>
-                <div className="text-xs text-gray-500 mt-0.5 font-mono">
+                <div className="mt-0.5 font-mono text-caption text-ink-500">
                   {resetOpen.matricNumber ?? `User #${resetOpen.id}`} · {resetOpen.email}
                 </div>
               </div>
@@ -1632,15 +1893,12 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
       {bulkOpen && (
         <div className="w-full space-y-6">
           {/* Page header */}
-          <div>
-            <button
-              onClick={closeBulk}
-              className="mb-2 inline-flex items-center gap-1.5 text-sm font-medium text-gray-500 hover:text-gray-900"
-            >
-              <ArrowLeft className="h-4 w-4" /> Back to students
-            </button>
-            <h1 className="text-2xl font-bold text-gray-900">{students.uploadTitle}</h1>
-            <p className="mt-1 max-w-3xl text-sm text-gray-500">{students.uploadSubtitle}</p>
+          <div className="space-y-2">
+            <Button variant="link" onClick={closeBulk} leadingIcon={<ArrowLeft className="h-4 w-4" />}>
+              Back to students
+            </Button>
+            <h1 className="text-page-title text-ink-900">{students.uploadTitle}</h1>
+            <p className="max-w-3xl text-body-sm text-ink-500">{students.uploadSubtitle}</p>
           </div>
 
           {/* Stepper */}
@@ -1652,90 +1910,90 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
               return (
                 <li key={label} className="flex items-center gap-2">
                   <span
-                    className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${
-                      done ? 'bg-emerald-600 text-white' : active ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-500 ring-1 ring-inset ring-gray-200'
+                    className={`flex h-7 w-7 items-center justify-center rounded-full text-badge ${
+                      done ? 'bg-success text-white' : active ? 'bg-brand-500 text-white' : 'bg-line-100 text-ink-500 ring-1 ring-inset ring-line-200'
                     }`}
                   >
                     {done ? <CheckCircle2 className="h-4 w-4" /> : n}
                   </span>
-                  <span className={`text-sm font-semibold ${active ? 'text-gray-900' : done ? 'text-emerald-700' : 'text-gray-400'}`}>{label}</span>
-                  {i < 2 && <ChevronRight className="mx-1 h-4 w-4 text-gray-300" />}
+                  <span className={`text-body-sm font-medium ${active ? 'text-ink-900' : done ? 'text-success' : 'text-ink-400'}`}>{label}</span>
+                  {i < 2 && <ChevronRight className="mx-1 h-4 w-4 text-ink-400" />}
                 </li>
               );
             })}
           </ol>
 
           {/* Body */}
-          <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
+          <div className="rounded-card border border-line-200 bg-surface p-6 shadow-card sm:p-8">
           {bulkStep === 1 && (
             <div className="space-y-8">
-              <section className="rounded-2xl border border-blue-100 bg-blue-50/50 p-5 sm:p-6">
+              <section className="rounded-card border border-info-line bg-info-soft p-5 sm:p-6">
                 <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
                   <div className="max-w-2xl">
-                    <h2 className="flex items-center gap-2 text-sm font-bold text-gray-900">
-                      <Info className="h-4 w-4 text-blue-600" /> {students.uploadTemplateTitle}
+                    <h2 className="flex items-center gap-2 text-card-title text-ink-900">
+                      <Info className="h-4 w-4 text-info" /> {students.uploadTemplateTitle}
                     </h2>
-                    <p className="mt-2 text-sm text-gray-600">{students.uploadTemplateDesc}</p>
-                    <ul className="mt-3 space-y-2 text-sm text-gray-700">
-                      <li className="flex gap-2.5"><span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-400" /><span>{students.uploadSheetGuide}</span></li>
-                      <li className="flex gap-2.5"><span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-400" /><span>{students.uploadSheetTemplate}</span></li>
-                      <li className="flex gap-2.5"><span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-blue-400" /><span>{students.uploadSheetProgrammes}</span></li>
+                    <p className="mt-2 text-body text-ink-600">{students.uploadTemplateDesc}</p>
+                    <ul className="mt-3 space-y-2 text-body text-ink-700">
+                      <li className="flex gap-2.5"><span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-info" /><span>{students.uploadSheetGuide}</span></li>
+                      <li className="flex gap-2.5"><span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-info" /><span>{students.uploadSheetTemplate}</span></li>
+                      <li className="flex gap-2.5"><span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-info" /><span>{students.uploadSheetProgrammes}</span></li>
                     </ul>
-                    <p className="mt-3 text-xs text-gray-500">{students.uploadRequiredHint}</p>
+                    <p className="mt-3 text-helper text-ink-500">{students.uploadRequiredHint}</p>
                   </div>
                   <div className="flex shrink-0 flex-col gap-2 sm:flex-row lg:flex-col">
-                    <button
-                      type="button"
+                    <Button
+                      variant="primary"
                       onClick={() => void downloadBlob('/admin/students/template.xlsx', 'students-import-template.xlsx')}
-                      className="inline-flex items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-green-700"
+                      leadingIcon={<FileSpreadsheet className="h-4 w-4" />}
                     >
-                      <FileSpreadsheet className="h-4 w-4" /> {students.uploadDownloadXlsx}
-                    </button>
-                    <button
-                      type="button"
+                      {students.uploadDownloadXlsx}
+                    </Button>
+                    <Button
+                      variant="secondary"
                       onClick={() => void downloadBlob('/admin/students/template.csv', 'students-template.csv')}
-                      className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 shadow-sm hover:bg-gray-50"
+                      leadingIcon={<FileText className="h-4 w-4" />}
                     >
-                      <FileText className="h-4 w-4" /> {students.uploadDownloadCsv}
-                    </button>
+                      {students.uploadDownloadCsv}
+                    </Button>
                   </div>
                 </div>
               </section>
 
               <section>
-                <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-gray-900">
-                  <Upload className="h-4 w-4 text-blue-600" /> {students.uploadUploadTitle}
+                <h2 className="mb-3 flex items-center gap-2 text-card-title text-ink-900">
+                  <Upload className="h-4 w-4 text-brand-600" /> {students.uploadUploadTitle}
                 </h2>
                 <div
                   onDragOver={(e) => { e.preventDefault(); }}
                   onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) pickFile(f); }}
-                  className={`cursor-pointer rounded-2xl border-2 border-dashed p-8 text-center transition-colors sm:p-12 ${
-                    bulkFile ? 'border-blue-400 bg-blue-50' : 'border-gray-300 bg-gray-50 hover:border-blue-400 hover:bg-blue-50/40'
+                  className={`cursor-pointer rounded-card border-2 border-dashed p-8 text-center transition-colors duration-[var(--dur-micro)] sm:p-12 ${
+                    bulkFile ? 'border-brand-400 bg-brand-50' : 'border-line-300 bg-surface-muted hover:border-brand-400 hover:bg-brand-50'
                   }`}
                   onClick={() => (document.getElementById('bulk-file-input') as HTMLInputElement | null)?.click()}
                 >
-                  <div className={`mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full ${bulkFile ? 'bg-blue-600' : 'bg-white ring-1 ring-gray-200'}`}>
-                    {bulkFile ? <CheckCircle2 className="h-7 w-7 text-white" /> : <Upload className="h-7 w-7 text-gray-400" />}
+                  <div className={`mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full ${bulkFile ? 'bg-brand-500' : 'bg-surface ring-1 ring-line-200'}`}>
+                    {bulkFile ? <CheckCircle2 className="h-7 w-7 text-white" /> : <Upload className="h-7 w-7 text-ink-400" />}
                   </div>
-                  <p className="text-base font-semibold text-gray-800">
+                  <p className="text-body font-semibold text-ink-900">
                     {bulkFile ? 'File ready for upload' : students.uploadDropzone}
                   </p>
-                  <p className="mt-1 text-xs text-gray-500">{students.uploadSizeLimit}</p>
+                  <p className="mt-1 text-helper text-ink-500">{students.uploadSizeLimit}</p>
                   {bulkFile ? (
-                    <div className="mt-5 inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-xl border border-blue-200 bg-white px-4 py-3 text-sm shadow-sm">
-                      <span className="font-semibold text-gray-900">{bulkFile.name}</span>
-                      <span className="text-gray-300">·</span>
-                      <span className="text-gray-600">{(bulkFile.size / 1024).toFixed(1)} KB</span>
+                    <div className="mt-5 inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-control border border-line-200 bg-surface px-4 py-3 text-body-sm shadow-card">
+                      <span className="font-semibold text-ink-900">{bulkFile.name}</span>
+                      <span className="text-ink-400">·</span>
+                      <span className="text-ink-600">{(bulkFile.size / 1024).toFixed(1)} KB</span>
                       <button
                         type="button"
                         onClick={(e) => { e.preventDefault(); e.stopPropagation(); setBulkFile(null); }}
-                        className="ml-1 text-xs font-semibold text-red-600 hover:text-red-700"
+                        className="ml-1 text-helper font-medium text-danger hover:text-danger"
                       >
                         Remove
                       </button>
                     </div>
                   ) : (
-                    <div className="mt-5 inline-flex items-center rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-blue-700">
+                    <div className="mt-5 inline-flex items-center rounded-control bg-brand-500 px-5 py-2.5 text-body-sm font-medium text-white shadow-sm">
                       Choose file
                     </div>
                   )}
@@ -1753,49 +2011,49 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
 
           {bulkStep === 2 && bulkStage && (
             <div className="space-y-6">
-              <div className="rounded-2xl border border-blue-200 bg-blue-50 p-5">
-                <p className="mb-3 flex flex-wrap items-center gap-2 text-base font-bold text-blue-900">
+              <div className="rounded-card border border-info-line bg-info-soft p-5">
+                <p className="mb-3 flex flex-wrap items-center gap-2 text-card-title text-ink-900">
                   {students.uploadSummary}
-                  <span className="rounded-md border border-blue-200 bg-white px-2 py-0.5 font-mono text-xs text-blue-700">
+                  <span className="rounded-control border border-info-line bg-surface px-2 py-0.5 font-mono text-helper text-info">
                     {bulkStage.uploadId}
                   </span>
                 </p>
                 <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                  <div className="rounded-xl border border-blue-100 bg-white px-3 py-3 text-center"><dt className="mb-1 text-xs uppercase tracking-wide text-gray-500">{students.uploadTotalRows}</dt><dd className="text-xl font-bold text-gray-900">{bulkStage.totalRows ?? 0}</dd></div>
-                  <div className="rounded-xl border border-green-100 bg-white px-3 py-3 text-center"><dt className="mb-1 text-xs uppercase tracking-wide text-gray-500">{students.uploadValidRows}</dt><dd className="text-xl font-bold text-green-700">{bulkStage.validCount ?? 0}</dd></div>
-                  <div className="rounded-xl border border-red-100 bg-white px-3 py-3 text-center"><dt className="mb-1 text-xs uppercase tracking-wide text-gray-500">{students.uploadProblemRows}</dt><dd className="text-xl font-bold text-red-700">{bulkStage.problemCount ?? 0}</dd></div>
-                  <div className="rounded-xl border border-blue-100 bg-white px-3 py-3"><dt className="mb-1 text-xs uppercase tracking-wide text-gray-500">{students.uploadMissingHeader}</dt><dd className="text-sm font-semibold text-gray-900">{(bulkStage.missingColumns ?? []).join(', ') || '—'}</dd></div>
-                  <div className="rounded-xl border border-blue-100 bg-white px-3 py-3"><dt className="mb-1 text-xs uppercase tracking-wide text-gray-500">{students.uploadWithinFileDupes}</dt><dd className="text-sm font-semibold text-gray-900">{bulkStage.withinFileDuplicateCount ?? 0}</dd></div>
-                  <div className="rounded-xl border border-blue-100 bg-white px-3 py-3"><dt className="mb-1 text-xs uppercase tracking-wide text-gray-500">{students.uploadDbDupes}</dt><dd className="text-sm font-semibold text-gray-900">{bulkStage.dbDuplicateCount ?? 0}</dd></div>
+                  <div className="rounded-control border border-line-200 bg-surface px-3 py-3 text-center"><dt className="mb-1 text-badge uppercase tracking-wide text-ink-500">{students.uploadTotalRows}</dt><dd className="text-page-title text-ink-900">{bulkStage.totalRows ?? 0}</dd></div>
+                  <div className="rounded-control border border-success-line bg-surface px-3 py-3 text-center"><dt className="mb-1 text-badge uppercase tracking-wide text-ink-500">{students.uploadValidRows}</dt><dd className="text-page-title text-success">{bulkStage.validCount ?? 0}</dd></div>
+                  <div className="rounded-control border border-danger-line bg-surface px-3 py-3 text-center"><dt className="mb-1 text-badge uppercase tracking-wide text-ink-500">{students.uploadProblemRows}</dt><dd className="text-page-title text-danger">{bulkStage.problemCount ?? 0}</dd></div>
+                  <div className="rounded-control border border-line-200 bg-surface px-3 py-3"><dt className="mb-1 text-badge uppercase tracking-wide text-ink-500">{students.uploadMissingHeader}</dt><dd className="text-body-sm font-semibold text-ink-900">{(bulkStage.missingColumns ?? []).join(', ') || '—'}</dd></div>
+                  <div className="rounded-control border border-line-200 bg-surface px-3 py-3"><dt className="mb-1 text-badge uppercase tracking-wide text-ink-500">{students.uploadWithinFileDupes}</dt><dd className="text-body-sm font-semibold text-ink-900">{bulkStage.withinFileDuplicateCount ?? 0}</dd></div>
+                  <div className="rounded-control border border-line-200 bg-surface px-3 py-3"><dt className="mb-1 text-badge uppercase tracking-wide text-ink-500">{students.uploadDbDupes}</dt><dd className="text-body-sm font-semibold text-ink-900">{bulkStage.dbDuplicateCount ?? 0}</dd></div>
                 </dl>
                 {(bulkStage.problemCount ?? 0) > 0 && (
                   <div className="mt-4">
-                    <button onClick={downloadErrorsCsv} className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 shadow-sm hover:bg-red-50">
-                      <Download className="h-4 w-4" /> {students.uploadErrorsCsv}
-                    </button>
+                    <Button variant="secondary" onClick={downloadErrorsCsv} leadingIcon={<Download className="h-4 w-4" />}>
+                      {students.uploadErrorsCsv}
+                    </Button>
                   </div>
                 )}
               </div>
 
               {bulkValidSample.length > 0 && (
                 <div>
-                  <p className="mb-2 flex items-center gap-2 text-sm font-bold text-gray-900"><CheckCircle2 className="h-4 w-4 text-green-600" /> {students.uploadValidSample}</p>
-                  <div className="max-h-72 overflow-auto rounded-2xl border border-gray-200 shadow-sm">
-                    <table className="min-w-full divide-y divide-gray-200 text-xs">
-                      <thead className="sticky top-0 z-10 bg-gray-50">
+                  <p className="mb-2 flex items-center gap-2 text-card-title text-ink-900"><CheckCircle2 className="h-4 w-4 text-success" /> {students.uploadValidSample}</p>
+                  <div className="max-h-72 overflow-auto rounded-card border border-line-200 shadow-card">
+                    <table className="min-w-full divide-y divide-line-200 text-table">
+                      <thead className="sticky top-0 z-10 bg-surface-muted">
                         <tr>
-                          <th className="whitespace-nowrap bg-gray-50 px-4 py-2.5 text-left text-gray-700">row</th>
+                          <th className="whitespace-nowrap bg-surface-muted px-4 py-2.5 text-left text-ink-600">row</th>
                           {bulkValidColumns.map((c) => (
-                            <th key={c} className="whitespace-nowrap bg-gray-50 px-4 py-2.5 text-left text-gray-700">{c}</th>
+                            <th key={c} className="whitespace-nowrap bg-surface-muted px-4 py-2.5 text-left text-ink-600">{c}</th>
                           ))}
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-gray-100">
+                      <tbody className="divide-y divide-line-100">
                         {bulkValidSample.map((r, i) => (
-                          <tr key={i} className="hover:bg-gray-50">
-                            <td className="whitespace-nowrap px-4 py-2 font-mono text-gray-800">{r.row}</td>
+                          <tr key={i} className="transition-colors duration-[var(--dur-micro)] hover:bg-surface-muted">
+                            <td className="whitespace-nowrap px-4 py-2 font-mono text-ink-700">{r.row}</td>
                             {bulkValidColumns.map((c) => (
-                              <td key={c} className="whitespace-nowrap px-4 py-2 text-gray-800">{String(r.record?.[c] ?? '')}</td>
+                              <td key={c} className="whitespace-nowrap px-4 py-2 text-ink-700">{String(r.record?.[c] ?? '')}</td>
                             ))}
                           </tr>
                         ))}
@@ -1807,30 +2065,30 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
 
               {bulkStage.preview?.problemSample?.length > 0 && (
                 <div>
-                  <p className="mb-2 flex items-center gap-2 text-sm font-bold text-red-700"><AlertTriangle className="h-4 w-4" /> {students.uploadProblemSample}</p>
-                  <div className="max-h-72 overflow-auto rounded-2xl border border-red-100 bg-red-50/20 shadow-sm">
-                    <table className="min-w-full divide-y divide-red-100 text-xs">
-                      <thead className="sticky top-0 z-10 bg-red-50">
+                  <p className="mb-2 flex items-center gap-2 text-card-title text-danger"><AlertTriangle className="h-4 w-4" /> {students.uploadProblemSample}</p>
+                  <div className="max-h-72 overflow-auto rounded-card border border-danger-line bg-danger-soft shadow-card">
+                    <table className="min-w-full divide-y divide-danger-line text-table">
+                      <thead className="sticky top-0 z-10 bg-danger-soft">
                         <tr>
-                          <th className="whitespace-nowrap bg-red-50 px-4 py-2.5 text-left text-gray-700">row</th>
-                          <th className="whitespace-nowrap bg-red-50 px-4 py-2.5 text-left text-gray-700">errors</th>
-                          <th className="whitespace-nowrap bg-red-50 px-4 py-2.5 text-left text-gray-700">record</th>
+                          <th className="whitespace-nowrap bg-danger-soft px-4 py-2.5 text-left text-ink-600">row</th>
+                          <th className="whitespace-nowrap bg-danger-soft px-4 py-2.5 text-left text-ink-600">errors</th>
+                          <th className="whitespace-nowrap bg-danger-soft px-4 py-2.5 text-left text-ink-600">record</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-red-50">
+                      <tbody className="divide-y divide-danger-soft">
                         {(bulkStage.preview.problemSample as any[]).map((pr: any, i: number) => (
-                          <tr key={i} className="bg-red-50/40 hover:bg-red-50/60">
-                            <td className="whitespace-nowrap px-4 py-2 font-mono text-xs">{pr.row}</td>
-                            <td className="whitespace-nowrap px-4 py-2 text-red-700">
+                          <tr key={i} className="bg-danger-soft transition-colors duration-[var(--dur-micro)] hover:bg-danger-line/30">
+                            <td className="whitespace-nowrap px-4 py-2 font-mono text-helper">{pr.row}</td>
+                            <td className="whitespace-nowrap px-4 py-2 text-danger">
                               {(pr.errors ?? []).map((e: any, k: number) => (
-                                <span key={k} className="my-0.5 mr-2 inline-block rounded-md border border-red-200 bg-white px-2 py-0.5 text-xs">
-                                  <span className="font-bold">{e.code}</span>{e.message ? `: ${e.message}` : ''}
+                                <span key={k} className="my-0.5 mr-2 inline-block rounded-control border border-danger-line bg-surface px-2 py-0.5 text-helper">
+                                  <span className="font-semibold">{e.code}</span>{e.message ? `: ${e.message}` : ''}
                                 </span>
                               ))}
                             </td>
-                            <td className="whitespace-nowrap px-4 py-2 text-gray-800">
+                            <td className="whitespace-nowrap px-4 py-2 text-ink-700">
                               {Object.entries(pr.record ?? {}).map(([kk, vv]) => (
-                                <span key={kk} className="my-0.5 mr-2 inline-block rounded-md border border-gray-200 bg-white px-2 py-0.5 text-xs"><span className="text-gray-500">{kk}=</span>{String(vv ?? '')}</span>
+                                <span key={kk} className="my-0.5 mr-2 inline-block rounded-control border border-line-200 bg-surface px-2 py-0.5 text-helper"><span className="text-ink-500">{kk}=</span>{String(vv ?? '')}</span>
                               ))}
                             </td>
                           </tr>
@@ -1846,9 +2104,9 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
           {bulkStep === 3 && !bulkRun && (
             <div className="space-y-5">
               <div>
-                <p className="mb-1 flex items-center gap-2 text-base font-bold text-gray-900"><RefreshCw className="h-4 w-4 text-blue-600" /> {students.uploadStrategyTitle}</p>
-                <p className="mb-3 text-sm text-gray-600">{students.uploadStrategyDesc}</p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <p className="mb-1 flex items-center gap-2 text-card-title text-ink-900"><RefreshCw className="h-4 w-4 text-brand-600" /> {students.uploadStrategyTitle}</p>
+                <p className="mb-3 text-body-sm text-ink-600">{students.uploadStrategyDesc}</p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   {(['SKIP', 'UPDATE', 'CANCEL'] as const).map((s) => {
                     const labelMap = { SKIP: students.uploadStrategySkip, UPDATE: students.uploadStrategyUpdate, CANCEL: students.uploadStrategyCancel };
                     const descMap = {
@@ -1856,27 +2114,28 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
                       UPDATE: 'Update existing records with newer data from this sheet.',
                       CANCEL: 'Abort entirely — do nothing — if any duplicates exist.',
                     };
-                    const color = { SKIP: 'blue', UPDATE: 'amber', CANCEL: 'red' }[s];
+                    const selected = bulkStrategy === s;
+                    const selectedCls = s === 'UPDATE'
+                      ? 'border-warning-line bg-warning-soft ring-2 ring-warning-line'
+                      : s === 'CANCEL'
+                      ? 'border-danger-line bg-danger-soft ring-2 ring-danger-line'
+                      : 'border-info-line bg-info-soft ring-2 ring-info-line';
                     return (
-                      <label key={s} className={`flex items-start gap-3 p-4 border-2 rounded-2xl cursor-pointer transition-all ${
-                        bulkStrategy === s
-                          ? color === 'blue' ? 'bg-blue-50 border-blue-400 ring-2 ring-blue-100 shadow-md'
-                            : color === 'amber' ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-100 shadow-md'
-                            : 'bg-red-50 border-red-400 ring-2 ring-red-100 shadow-md'
-                          : 'bg-white border-gray-200 hover:bg-gray-50'
+                      <label key={s} className={`flex cursor-pointer items-start gap-3 rounded-card border-2 p-4 transition-colors duration-[var(--dur-micro)] ${
+                        selected ? selectedCls : 'border-line-200 bg-surface hover:bg-surface-muted'
                       }`}>
-                        <input type="radio" className="mt-1" checked={bulkStrategy === s} onChange={() => setBulkStrategy(s)} />
+                        <input type="radio" className="mt-1" checked={selected} onChange={() => setBulkStrategy(s)} />
                         <div>
-                            <div className="text-sm font-bold text-gray-900">{labelMap[s]}</div>
-                            <div className="text-xs text-gray-500 mt-1">{descMap[s] ?? ''}</div>
-                          </div>
+                          <div className="text-body font-semibold text-ink-900">{labelMap[s]}</div>
+                          <div className="mt-1 text-helper text-ink-500">{descMap[s] ?? ''}</div>
+                        </div>
                       </label>
                     );
                   })}
                 </div>
               </div>
               {bulkStrategy !== 'CANCEL' && (
-                <label className="flex items-start gap-3 p-4 border border-gray-200 rounded-2xl bg-white cursor-pointer hover:bg-gray-50">
+                <label className="flex cursor-pointer items-start gap-3 rounded-card border border-line-200 bg-surface p-4 hover:bg-surface-muted">
                   <input
                     type="checkbox"
                     className="mt-0.5"
@@ -1884,12 +2143,12 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
                     onChange={(e) => setBulkSendEmails(e.target.checked)}
                   />
                   <div>
-                    <div className="text-sm font-semibold text-gray-900">{students.uploadSendEmails}</div>
-                    <div className="text-xs text-gray-500 mt-1">{students.uploadSendEmailsHint}</div>
+                    <div className="text-body font-semibold text-ink-900">{students.uploadSendEmails}</div>
+                    <div className="mt-1 text-helper text-ink-500">{students.uploadSendEmailsHint}</div>
                   </div>
                 </label>
               )}
-              <div className="bg-gray-50 border border-gray-200 rounded-2xl p-4 text-sm text-gray-700 shadow-inner">
+              <div className="rounded-card border border-line-200 bg-surface-muted p-4 text-body-sm text-ink-700">
                 {students.uploadConfirmDesc(bulkStage?.validCount ?? 0, bulkStage?.problemCount ?? 0, bulkStrategy)}
               </div>
             </div>
@@ -1898,61 +2157,61 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
           {bulkStep === 3 && bulkRun && (
             <div className="space-y-5">
               {bulkRun.status === 'FAILED' ? (
-                <div className="rounded-2xl border-2 border-red-200 bg-red-50 p-5">
-                  <p className="mb-2 flex items-center gap-2 text-base font-bold text-red-900"><AlertTriangle className="h-5 w-5" /> {students.uploadRunFailed}</p>
-                  {bulkRunError && <p className="text-sm text-red-800">{bulkRunError}</p>}
+                <div className="rounded-card border border-danger-line bg-danger-soft p-5">
+                  <p className="mb-2 flex items-center gap-2 text-section text-danger"><AlertTriangle className="h-5 w-5" /> {students.uploadRunFailed}</p>
+                  {bulkRunError && <p className="text-body-sm text-danger">{bulkRunError}</p>}
                 </div>
               ) : bulkRun.status === 'COMPLETED' ? (
-                <div className="rounded-2xl border-2 border-green-200 bg-green-50 p-5">
-                  <p className="mb-3 flex items-center gap-2 text-base font-bold text-green-900"><CheckCircle2 className="h-5 w-5" /> {students.uploadDone}</p>
-                  <p className="text-sm text-green-800 font-medium">
+                <div className="rounded-card border border-success-line bg-success-soft p-5">
+                  <p className="mb-3 flex items-center gap-2 text-section text-success"><CheckCircle2 className="h-5 w-5" /> {students.uploadDone}</p>
+                  <p className="text-body-sm font-medium text-ink-700">
                     {students.uploadDoneMessage(bulkRun.successCount, bulkRun.skippedCount, bulkRun.failCount)}
                   </p>
                 </div>
               ) : (
-                <div className="rounded-2xl border-2 border-blue-200 bg-blue-50 p-5">
-                  <p className="mb-1 flex items-center gap-2 text-base font-bold text-blue-900"><Loader2 className="h-5 w-5 animate-spin" /> {students.uploadQueued}</p>
-                  <p className="text-sm text-blue-800">{students.uploadQueuedHint}</p>
+                <div className="rounded-card border border-info-line bg-info-soft p-5">
+                  <p className="mb-1 flex items-center gap-2 text-section text-info"><Loader2 className="h-5 w-5 animate-spin" /> {students.uploadQueued}</p>
+                  <p className="text-body-sm text-ink-700">{students.uploadQueuedHint}</p>
                 </div>
               )}
 
               <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-sm font-semibold text-gray-800">{students.uploadProgress}</span>
-                  <span className="text-sm font-bold text-gray-900">{bulkRun.percent}%</span>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="text-body-sm font-semibold text-ink-700">{students.uploadProgress}</span>
+                  <span className="text-body-sm font-semibold text-ink-900">{bulkRun.percent}%</span>
                 </div>
-                <div className="w-full h-3 bg-gray-200 rounded-full overflow-hidden" role="progressbar" aria-valuenow={bulkRun.percent} aria-valuemin={0} aria-valuemax={100}>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-line-200" role="progressbar" aria-valuenow={bulkRun.percent} aria-valuemin={0} aria-valuemax={100}>
                   <div
-                    className={`h-3 rounded-full transition-all duration-500 ${bulkRun.status === 'FAILED' ? 'bg-red-500' : bulkRun.status === 'COMPLETED' ? 'bg-green-600' : 'bg-blue-600'}`}
+                    className={`h-2.5 rounded-full transition-[width] duration-[var(--dur-page)] ease-standard ${bulkRun.status === 'FAILED' ? 'bg-danger' : bulkRun.status === 'COMPLETED' ? 'bg-success' : 'bg-brand-500'}`}
                     style={{ width: `${bulkRun.percent}%` }}
                   />
                 </div>
                 {bulkRun.status === 'PENDING' || bulkRun.status === 'PROCESSING' ? (
-                  <p className="text-xs text-gray-500 mt-1.5">{students.uploadRunning}</p>
+                  <p className="mt-1.5 text-helper text-ink-500">{students.uploadRunning}</p>
                 ) : null}
               </div>
 
-              <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <div className="bg-white rounded-xl px-4 py-4 border border-gray-100 text-center shadow-sm"><dt className="text-xs text-gray-500 uppercase tracking-wide mb-1">{students.uploadTotalRows}</dt><dd className="text-2xl font-bold text-gray-900">{bulkRun.totalRows}</dd></div>
-                <div className="bg-white rounded-xl px-4 py-4 border border-green-100 text-center shadow-sm"><dt className="text-xs text-gray-500 uppercase tracking-wide mb-1">{students.uploadSuccessCount}</dt><dd className="text-2xl font-bold text-green-700">{bulkRun.successCount}</dd></div>
-                <div className="bg-white rounded-xl px-4 py-4 border border-red-100 text-center shadow-sm"><dt className="text-xs text-gray-500 uppercase tracking-wide mb-1">{students.uploadFailCount}</dt><dd className="text-2xl font-bold text-red-700">{bulkRun.failCount}</dd></div>
-                <div className="bg-white rounded-xl px-4 py-4 border border-gray-100 text-center shadow-sm"><dt className="text-xs text-gray-500 uppercase tracking-wide mb-1">{students.uploadSkippedCount}</dt><dd className="text-2xl font-bold text-gray-700">{bulkRun.skippedCount}</dd></div>
+              <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                <div className="rounded-card border border-line-200 bg-surface px-4 py-4 text-center shadow-card"><dt className="mb-1 text-badge uppercase tracking-wide text-ink-500">{students.uploadTotalRows}</dt><dd className="text-page-title text-ink-900">{bulkRun.totalRows}</dd></div>
+                <div className="rounded-card border border-success-line bg-surface px-4 py-4 text-center shadow-card"><dt className="mb-1 text-badge uppercase tracking-wide text-ink-500">{students.uploadSuccessCount}</dt><dd className="text-page-title text-success">{bulkRun.successCount}</dd></div>
+                <div className="rounded-card border border-danger-line bg-surface px-4 py-4 text-center shadow-card"><dt className="mb-1 text-badge uppercase tracking-wide text-ink-500">{students.uploadFailCount}</dt><dd className="text-page-title text-danger">{bulkRun.failCount}</dd></div>
+                <div className="rounded-card border border-line-200 bg-surface px-4 py-4 text-center shadow-card"><dt className="mb-1 text-badge uppercase tracking-wide text-ink-500">{students.uploadSkippedCount}</dt><dd className="text-page-title text-ink-700">{bulkRun.skippedCount}</dd></div>
               </dl>
 
               {bulkRun.status === 'COMPLETED' && bulkRun.successCount > 0 && (
-                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                  <button
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                  <Button
                     onClick={() => void downloadCredentialsCsv(bulkRun.uuid)}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold shadow-sm"
+                    leadingIcon={<Download className="w-4 h-4" />}
                   >
-                    <Download className="w-4 h-4" /> {students.uploadDownloadCredentials}
-                  </button>
-                  <span className="text-xs text-gray-500">{students.uploadDownloadCredentialsHint}</span>
+                    {students.uploadDownloadCredentials}
+                  </Button>
+                  <span className="text-helper text-ink-500">{students.uploadDownloadCredentialsHint}</span>
                 </div>
               )}
 
               {bulkRunError && bulkRun.status !== 'FAILED' && (
-                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-sm text-amber-800">{bulkRunError}</div>
+                <div className="rounded-control border border-warning-line bg-warning-soft p-3 text-body-sm text-warning">{bulkRunError}</div>
               )}
             </div>
           )}
@@ -1960,54 +2219,54 @@ const StudentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
 
           {/* Action bar */}
           <div className="flex w-full flex-col-reverse gap-4 md:flex-row md:items-center md:justify-between">
-            <p className="text-sm text-gray-500">
+            <p className="text-body-sm text-ink-500">
               Step {bulkStep} of 3 — {[students.uploadStep1, students.uploadStep2, students.uploadStep3][bulkStep - 1]}
             </p>
             <div className="flex items-center gap-3">
-              <button
+              <Button
+                variant="secondary"
                 onClick={() => {
                   if (bulkStep === 1) { closeBulk(); }
                   else if (bulkStep === 2) { resetBulk(); }
                   else { closeBulk(); loadStudents(); }
                 }}
-                className="rounded-lg border border-gray-200 px-4 py-2 font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-800"
               >
                 {bulkStep === 1 || bulkStep === 3 ? 'Close' : 'Start over'}
-              </button>
+              </Button>
               {bulkStep === 1 && (
-                <button
+                <Button
                   onClick={submitBulkFile}
-                  disabled={!bulkFile || bulkUploading}
-                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-2.5 font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
+                  disabled={!bulkFile}
+                  loading={bulkUploading}
+                  trailingIcon={<ChevronRight className="h-4 w-4" />}
                 >
-                  {bulkUploading ? students.uploadSubmitting : 'Upload and preview'}
-                  {!bulkUploading && <ChevronRight className="h-4 w-4" />}
-                </button>
+                  Upload and preview
+                </Button>
               )}
               {bulkStep === 2 && (
-                <button
+                <Button
                   onClick={() => setBulkStep(3)}
-                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-2.5 font-bold text-white shadow-sm hover:bg-blue-700"
+                  trailingIcon={<ChevronRight className="h-4 w-4" />}
                 >
-                  Continue <ChevronRight className="h-4 w-4" />
-                </button>
+                  Continue
+                </Button>
               )}
               {bulkStep === 3 && !bulkRun && (
-                <button
+                <Button
                   onClick={confirmBulk}
-                  disabled={bulkConfirming}
-                  className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-6 py-2.5 font-bold text-white shadow-sm hover:bg-green-700 disabled:opacity-50"
+                  loading={bulkConfirming}
+                  leadingIcon={<CheckCircle2 className="h-4 w-4" />}
                 >
-                  {bulkConfirming ? students.uploadSubmitting : <><CheckCircle2 className="h-4 w-4" /> {students.uploadSubmit}</>}
-                </button>
+                  {students.uploadSubmit}
+                </Button>
               )}
               {bulkStep === 3 && bulkRun && (
-                <button
+                <Button
                   onClick={() => { closeBulk(); loadStudents(); }}
-                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-6 py-2.5 font-bold text-white shadow-sm hover:bg-blue-700"
+                  trailingIcon={<ChevronRight className="h-4 w-4" />}
                 >
-                  Done <ChevronRight className="h-4 w-4" />
-                </button>
+                  Done
+                </Button>
               )}
             </div>
           </div>

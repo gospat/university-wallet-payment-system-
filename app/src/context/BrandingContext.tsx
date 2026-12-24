@@ -111,7 +111,6 @@ export const BrandingProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   useEffect(() => {
     void reload();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const value = useMemo<CtxState>(() => ({ brand, loading, error, reload }), [brand, loading, error, reload]);

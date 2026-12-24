@@ -1,16 +1,46 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { CreditCard, Download, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
 import PortalShell from '../../components/PortalShell';
 import Modal from '../../components/Modal';
-import Alert from '../../components/Alert';
+import TxnDetailsDrawer from '../../components/TxnDetailsDrawer';
 import api, { navCounters, NavCounters } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import { getAccessToken } from '../../utils/tokenStore';
+import { statusLabels } from '../../i18n/en';
 import {
   cancelTransaction as cancelTransactionApi,
   CANCEL_TRANSACTION_REASONS,
   type CancelTransactionReasonKey,
 } from '../../services/adminFees';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  CardTitle,
+  Drawer,
+  DropdownMenu,
+  EmptyState,
+  ErrorState,
+  Field as FormField,
+  Input,
+  PageHeader,
+  Select,
+  StatusBadge,
+  Table,
+  TableSkeleton,
+  TableWrap,
+  TBody,
+  TD,
+  Textarea,
+  TH,
+  THead,
+  TR,
+  useToast,
+} from '../../components/ui';
 
 const fmtNGN = (n: number | string | null | undefined) => {
   const num = Number(n ?? 0);
@@ -28,43 +58,20 @@ const fmtDate = (d: string | Date | null | undefined) => {
 const STATUS_OPTIONS = ['PENDING', 'SUCCESS', 'FAILED', 'REVERSED'] as const;
 const GATEWAY_OPTIONS = ['PAYSTACK', 'ALATPAY'] as const;
 
-const StatusPill: React.FC<{ status: string }> = ({ status }) => {
-  const map: Record<string, string> = {
-    PENDING: 'bg-amber-50 text-amber-700 border-amber-200',
-    SUCCESS: 'bg-green-50 text-green-700 border-green-200',
-    FAILED: 'bg-red-50 text-red-700 border-red-200',
-    REVERSED: 'bg-gray-100 text-gray-700 border-gray-300',
-    CANCELLED: 'bg-gray-50 text-gray-600 border-gray-200',
-  };
-  const cls = map[status] ?? 'bg-gray-100 text-gray-700 border-gray-200';
-  return (
-    <span className={`inline-flex items-center px-2 py-1 rounded-md text-xs font-medium border ${cls}`}>
-      {status}
-    </span>
-  );
+const StatusPill: React.FC<{ status: string }> = ({ status }) => (
+  <StatusBadge status={status} label={(statusLabels as Record<string, string>)[status] ?? status} />
+);
+
+const gatewayLabel = (g?: string | null): string => {
+  const key = g || 'UNKNOWN';
+  return key === 'PAYSTACK' ? 'Paystack' : key === 'ALATPAY' ? 'ALATPay' : key;
 };
 
 const GatewayPill: React.FC<{ gateway?: string | null }> = ({ gateway }) => {
   const g = gateway || 'UNKNOWN';
-  const map: Record<string, string> = {
-    PAYSTACK: 'bg-blue-50 text-blue-700 border-blue-200',
-    ALATPAY: 'bg-purple-50 text-purple-700 border-purple-200',
-  };
-  const cls = map[g] ?? 'bg-gray-100 text-gray-700 border-gray-200';
-  return (
-    <span className={`inline-flex items-center px-2 py-1 rounded-md text-xs font-medium border ${cls}`}>
-      {g === 'PAYSTACK' ? 'Paystack' : g === 'ALATPAY' ? 'ALATPay' : g}
-    </span>
-  );
+  const tone = g === 'PAYSTACK' ? ('brand' as const) : g === 'ALATPAY' ? ('info' as const) : ('neutral' as const);
+  return <Badge tone={tone}>{gatewayLabel(g)}</Badge>;
 };
-
-const inputCls = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500';
-const Field: React.FC<{ label: string; children: React.ReactNode; className?: string }> = ({ label, children, className }) => (
-  <div className={`space-y-1 ${className ?? ''}`}>
-    <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wide">{label}</label>
-    {children}
-  </div>
-);
 
 type PaymentRow = {
   id: number;
@@ -144,9 +151,9 @@ type VerifyResult = {
 };
 
 const DetailRow: React.FC<{ label: string; value?: React.ReactNode }> = ({ label, value }) => (
-  <div className="flex flex-col sm:flex-row sm:items-start gap-1 sm:gap-3 py-1.5 border-b border-gray-100 last:border-0">
-    <span className="text-xs font-semibold text-gray-500 uppercase tracking-wide w-44 shrink-0">{label}</span>
-    <span className="text-sm text-gray-900 break-all font-mono">{value ?? '—'}</span>
+  <div className="flex flex-col gap-1 border-b border-line-100 py-1.5 last:border-0 sm:flex-row sm:items-start sm:gap-3">
+    <span className="w-44 shrink-0 text-label uppercase tracking-wide text-ink-500">{label}</span>
+    <span className="break-all font-mono text-body-sm text-ink-900">{value ?? '—'}</span>
   </div>
 );
 
@@ -223,13 +230,13 @@ const VerifyPaymentWorkspace: React.FC<{ baseEndpoint: string }> = ({ baseEndpoi
     return 'pending';
   })();
 
-  const resultStyle: Record<string, string> = {
-    success: 'border-green-200 bg-green-50 text-green-800',
-    already: 'border-blue-200 bg-blue-50 text-blue-800',
-    pending: 'border-amber-200 bg-amber-50 text-amber-800',
-    unable: 'border-orange-200 bg-orange-50 text-orange-800',
-    unavailable: 'border-red-200 bg-red-50 text-red-800',
-    failed: 'border-red-200 bg-red-50 text-red-800',
+  const resultTone: Record<string, 'success' | 'info' | 'warning' | 'danger'> = {
+    success: 'success',
+    already: 'info',
+    pending: 'warning',
+    unable: 'warning',
+    unavailable: 'danger',
+    failed: 'danger',
   };
 
   const canVerify = txDetail && (
@@ -242,160 +249,162 @@ const VerifyPaymentWorkspace: React.FC<{ baseEndpoint: string }> = ({ baseEndpoi
 
   return (
     <div className="w-full space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-900">Verify Payment</h1>
-        <p className="text-sm text-gray-500 mt-1">
-          Verification is authoritative and idempotent.
-        </p>
-      </div>
+      <PageHeader
+        title="Verify Payment"
+        description="Verification is authoritative and idempotent."
+      />
 
-      <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Field label="Lookup by">
-            <select className={inputCls} value={lookupField} onChange={(e) => setLookupField(e.target.value as any)}>
-              <option value="reference">Bells Payment Reference</option>
-              <option value="transactionId">Transaction ID</option>
-              <option value="paystackRef">Paystack Reference</option>
-              <option value="alatpayFinalTxId">ALATPay Final Transaction UUID</option>
-            </select>
-          </Field>
-          <Field label="Value" className="sm:col-span-2">
-            <input
-              type="text"
-              className={inputCls}
-              placeholder={lookupField === 'reference' ? 'PAY-20261010-WKCLUP' : lookupField === 'transactionId' ? '12345' : lookupField === 'paystackRef' ? 'Paystack reference' : 'ALATPay final UUID v4'}
-              value={lookupValue}
-              onChange={(e) => setLookupValue(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') doLookup(); }}
-            />
-          </Field>
-        </div>
-        <div className="flex gap-3">
-          <button
-            onClick={doLookup}
-            disabled={loading}
-            className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 disabled:opacity-50"
-          >
-            {loading ? 'Looking up...' : 'Look Up Transaction'}
-          </button>
-        </div>
-        {errorMsg && (
-          <div className="rounded-lg border border-red-200 bg-red-50 text-red-800 px-4 py-3 text-sm">{errorMsg}</div>
-        )}
-      </div>
+      <Card>
+        <CardBody className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <FormField label="Lookup by" htmlFor="verify-lookup-field">
+              <Select id="verify-lookup-field" value={lookupField} onChange={(e) => setLookupField(e.target.value as any)}>
+                <option value="reference">Bells Payment Reference</option>
+                <option value="transactionId">Transaction ID</option>
+                <option value="paystackRef">Paystack Reference</option>
+                <option value="alatpayFinalTxId">ALATPay Final Transaction UUID</option>
+              </Select>
+            </FormField>
+            <FormField label="Value" htmlFor="verify-lookup-value" className="sm:col-span-2">
+              <Input
+                id="verify-lookup-value"
+                type="text"
+                placeholder={lookupField === 'reference' ? 'PAY-20261010-WKCLUP' : lookupField === 'transactionId' ? '12345' : lookupField === 'paystackRef' ? 'Paystack reference' : 'ALATPay final UUID v4'}
+                value={lookupValue}
+                onChange={(e) => setLookupValue(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') doLookup(); }}
+              />
+            </FormField>
+          </div>
+          <div className="flex gap-3">
+            <Button onClick={doLookup} loading={loading}>
+              {loading ? 'Looking up…' : 'Look Up Transaction'}
+            </Button>
+          </div>
+          {errorMsg && <Alert tone="danger">{errorMsg}</Alert>}
+        </CardBody>
+      </Card>
 
       {txDetail && (
         <>
-          <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-1">
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="text-lg font-semibold text-gray-900">Transaction Details</h2>
+          <Card>
+            <CardHeader>
+              <CardTitle>Transaction Details</CardTitle>
               <div className="flex items-center gap-2">
                 <StatusPill status={txDetail.status} />
                 <GatewayPill gateway={txDetail.gateway} />
               </div>
-            </div>
-            <DetailRow label="Transaction ID" value={String(txDetail.id)} />
-            <DetailRow label="Bells Payment Reference" value={txDetail.reference} />
-            <DetailRow label="Student Name" value={txDetail.user ? `${txDetail.user.firstName} ${txDetail.user.lastName}` : '—'} />
-            <DetailRow label="Matric Number" value={txDetail.user?.matricNumber} />
-            <DetailRow label="Invoice Number" value={txDetail.invoice?.invoiceNumber} />
-            <DetailRow label="Fee" value={txDetail.invoice?.fee?.name} />
-            <DetailRow label="Gateway" value={txDetail.gateway} />
-            <DetailRow label="Transaction Status" value={txDetail.status} />
-            <DetailRow label="Expected Amount" value={fmtNGN(txDetail.expectedAmount)} />
-            <DetailRow label="Amount Received" value={fmtNGN(txDetail.amount)} />
-            <DetailRow label="Created" value={fmtDate(txDetail.createdAt)} />
-            <DetailRow label="Updated" value={fmtDate(txDetail.updatedAt)} />
-          </div>
+            </CardHeader>
+            <CardBody className="space-y-0">
+              <DetailRow label="Transaction ID" value={String(txDetail.id)} />
+              <DetailRow label="Bells Payment Reference" value={txDetail.reference} />
+              <DetailRow label="Student Name" value={txDetail.user ? `${txDetail.user.firstName} ${txDetail.user.lastName}` : '—'} />
+              <DetailRow label="Matric Number" value={txDetail.user?.matricNumber} />
+              <DetailRow label="Invoice Number" value={txDetail.invoice?.invoiceNumber} />
+              <DetailRow label="Fee" value={txDetail.invoice?.fee?.name} />
+              <DetailRow label="Gateway" value={txDetail.gateway} />
+              <DetailRow label="Transaction Status" value={txDetail.status} />
+              <DetailRow label="Expected Amount" value={fmtNGN(txDetail.expectedAmount)} />
+              <DetailRow label="Amount Received" value={fmtNGN(txDetail.amount)} />
+              <DetailRow label="Created" value={fmtDate(txDetail.createdAt)} />
+              <DetailRow label="Updated" value={fmtDate(txDetail.updatedAt)} />
+            </CardBody>
+          </Card>
 
-          <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-1">
-            <h2 className="text-lg font-semibold text-gray-900 mb-2">Provider Identifiers</h2>
-            {txDetail.gateway === 'PAYSTACK' && (
-              <DetailRow label="Paystack Reference" value={txDetail.paystackReference} />
-            )}
-            {txDetail.gateway === 'ALATPAY' && (
-              <>
-                <DetailRow label="ALATPay Order Reference" value={txDetail.alatpayOrderReference} />
-                <DetailRow label="ALATPay Init Reference" value={txDetail.alatpayInitPaymentReference} />
-                <DetailRow
-                  label="ALATPay Final Transaction UUID"
-                  value={
-                    txDetail.alatpayFinalTransactionId ? (
-                      <span className={alatpayFinalTxIdValid ? 'text-green-700' : 'text-red-700'}>
-                        {txDetail.alatpayFinalTransactionId}
-                        {' '}
-                        <span className="text-xs">({alatpayFinalTxIdValid ? 'valid UUID v4' : 'NOT a valid UUID — cannot verify'})</span>
-                      </span>
-                    ) : (
-                      <span className="text-orange-700">Not captured</span>
-                    )
+          <Card>
+            <CardHeader><CardTitle>Provider Identifiers</CardTitle></CardHeader>
+            <CardBody className="space-y-0">
+              {txDetail.gateway === 'PAYSTACK' && (
+                <DetailRow label="Paystack Reference" value={txDetail.paystackReference} />
+              )}
+              {txDetail.gateway === 'ALATPAY' && (
+                <>
+                  <DetailRow label="ALATPay Order Reference" value={txDetail.alatpayOrderReference} />
+                  <DetailRow label="ALATPay Init Reference" value={txDetail.alatpayInitPaymentReference} />
+                  <DetailRow
+                    label="ALATPay Final Transaction UUID"
+                    value={
+                      txDetail.alatpayFinalTransactionId ? (
+                        <span className={alatpayFinalTxIdValid ? 'text-success' : 'text-danger'}>
+                          {txDetail.alatpayFinalTransactionId}
+                          {' '}
+                          <span className="text-caption">({alatpayFinalTxIdValid ? 'valid UUID v4' : 'NOT a valid UUID — cannot verify'})</span>
+                        </span>
+                      ) : (
+                        <span className="text-warning">Not captured</span>
+                      )
+                    }
+                  />
+                </>
+              )}
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader><CardTitle>Financial Evidence</CardTitle></CardHeader>
+            <CardBody className="space-y-0">
+              <DetailRow
+                label="Receipt"
+                value={txDetail.receipts && txDetail.receipts.length > 0 ? (
+                  <span className="text-success">{txDetail.receipts[0].receiptNumber} (voided: {String(txDetail.receipts[0].isVoided)})</span>
+                ) : <span className="text-ink-400">None</span>}
+              />
+              <DetailRow
+                label="General Ledger"
+                value={glDetail ? (
+                  <span className="text-success">{glDetail.entryType} — {fmtNGN(glDetail.amount)}</span>
+                ) : <span className="text-ink-400">No posting</span>}
+              />
+              <DetailRow label="Underpaid Reason" value={txDetail.underpaidReason} />
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardBody className="space-y-4">
+              <CardTitle>Provider Verification</CardTitle>
+              {txDetail.gateway === 'ALATPAY' && !alatpayFinalTxIdValid && (
+                <Alert tone="warning">
+                  Provider verification unavailable because the final ALATPay transaction identifier was not captured.
+                  The payment remains unresolved. Check webhook/reconciliation evidence or use the authorized
+                  cancellation/reconciliation workflow.
+                </Alert>
+              )}
+              <div className="flex gap-3">
+                <Button onClick={doVerify} disabled={!canVerify || verifyLoading} loading={verifyLoading}>
+                  {verifyLoading ? 'Checking provider…' : 'Check Provider Status'}
+                </Button>
+              </div>
+
+              {verifyResult && (
+                <Alert
+                  tone={resultTone[resultKind ?? 'pending']}
+                  title={
+                    <>
+                      {resultKind === 'success' && 'SUCCESS — Payment confirmed by provider.'}
+                      {resultKind === 'already' && 'Already verified and financially posted.'}
+                      {resultKind === 'pending' && 'PENDING — Provider has not confirmed a final payment result.'}
+                      {resultKind === 'unable' && 'UNABLE TO VERIFY — Final provider transaction ID is unavailable. No financial status was changed.'}
+                      {resultKind === 'unavailable' && 'PROVIDER UNAVAILABLE — Provider verification could not be completed. No financial status was changed.'}
+                      {resultKind === 'failed' && 'FAILED — Authoritative terminal provider failure.'}
+                    </>
                   }
-                />
-              </>
-            )}
-          </div>
-
-          <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-1">
-            <h2 className="text-lg font-semibold text-gray-900 mb-2">Financial Evidence</h2>
-            <DetailRow
-              label="Receipt"
-              value={txDetail.receipts && txDetail.receipts.length > 0 ? (
-                <span className="text-green-700">{txDetail.receipts[0].receiptNumber} (voided: {String(txDetail.receipts[0].isVoided)})</span>
-              ) : <span className="text-gray-400">None</span>}
-            />
-            <DetailRow
-              label="General Ledger"
-              value={glDetail ? (
-                <span className="text-green-700">{glDetail.entryType} — {fmtNGN(glDetail.amount)}</span>
-              ) : <span className="text-gray-400">No posting</span>}
-            />
-            <DetailRow label="Underpaid Reason" value={txDetail.underpaidReason} />
-          </div>
-
-          <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4">
-            <h2 className="text-lg font-semibold text-gray-900">Provider Verification</h2>
-            {txDetail.gateway === 'ALATPAY' && !alatpayFinalTxIdValid && (
-              <div className="rounded-lg border border-orange-200 bg-orange-50 text-orange-800 px-4 py-3 text-sm">
-                Provider verification unavailable because the final ALATPay transaction identifier was not captured.
-                The payment remains unresolved. Check webhook/reconciliation evidence or use the authorized
-                cancellation/reconciliation workflow.
-              </div>
-            )}
-            <div className="flex gap-3">
-              <button
-                onClick={doVerify}
-                disabled={!canVerify || verifyLoading}
-                className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-medium hover:bg-emerald-700 disabled:opacity-50"
-              >
-                {verifyLoading ? 'Checking provider...' : 'Check Provider Status'}
-              </button>
-            </div>
-
-            {verifyResult && (
-              <div className={`rounded-lg border px-4 py-4 ${resultStyle[resultKind ?? 'pending']}`}>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="font-semibold text-base">
-                    {resultKind === 'success' && 'SUCCESS — Payment confirmed by provider.'}
-                    {resultKind === 'already' && 'Already verified and financially posted.'}
-                    {resultKind === 'pending' && 'PENDING — Provider has not confirmed a final payment result.'}
-                    {resultKind === 'unable' && 'UNABLE TO VERIFY — Final provider transaction ID is unavailable. No financial status was changed.'}
-                    {resultKind === 'unavailable' && 'PROVIDER UNAVAILABLE — Provider verification could not be completed. No financial status was changed.'}
-                    {resultKind === 'failed' && 'FAILED — Authoritative terminal provider failure.'}
-                  </span>
-                </div>
-                {verifyResult.message && <p className="text-sm opacity-90 mb-3">{verifyResult.message}</p>}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
-                  <DetailRow label="Provider" value={verifyResult.provider} />
-                  <DetailRow label="Provider Status" value={verifyResult.providerStatus} />
-                  <DetailRow label="Bells Status" value={verifyResult.bellsStatus} />
-                  <DetailRow label="Amount Expected" value={fmtNGN(verifyResult.amountExpected)} />
-                  <DetailRow label="Amount Confirmed" value={fmtNGN(verifyResult.amountConfirmed)} />
-                  <DetailRow label="Provider Transaction ID" value={verifyResult.providerTransactionId} />
-                  <DetailRow label="Verification Time" value={fmtDate(verifyResult.verifiedAt)} />
-                </div>
-              </div>
-            )}
-          </div>
+                >
+                  <div className="space-y-3">
+                    {verifyResult.message && <p>{verifyResult.message}</p>}
+                    <div className="grid grid-cols-1 gap-x-6 gap-y-1 sm:grid-cols-2">
+                      <DetailRow label="Provider" value={verifyResult.provider} />
+                      <DetailRow label="Provider Status" value={verifyResult.providerStatus} />
+                      <DetailRow label="Bells Status" value={verifyResult.bellsStatus} />
+                      <DetailRow label="Amount Expected" value={fmtNGN(verifyResult.amountExpected)} />
+                      <DetailRow label="Amount Confirmed" value={fmtNGN(verifyResult.amountConfirmed)} />
+                      <DetailRow label="Provider Transaction ID" value={verifyResult.providerTransactionId} />
+                      <DetailRow label="Verification Time" value={fmtDate(verifyResult.verifiedAt)} />
+                    </div>
+                  </div>
+                </Alert>
+              )}
+            </CardBody>
+          </Card>
         </>
       )}
     </div>
@@ -404,11 +413,14 @@ const VerifyPaymentWorkspace: React.FC<{ baseEndpoint: string }> = ({ baseEndpoi
 
 const PaymentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userText: string; onLogout: () => void; goBack: () => void; dashboardTo: string }> = ({ role, brand, userText, onLogout, goBack, dashboardTo }) => {
   const { user } = useAuth();
+  const toast = useToast();
   const [searchParams] = useSearchParams();
   const viewMode = searchParams.get('view') ?? 'list';
   const isVerifyView = viewMode === 'verify';
   void goBack;
   void dashboardTo;
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [detailTx, setDetailTx] = useState<PaymentRow | null>(null);
   const [navCounts, setNavCounts] = useState<NavCounters>({});
   const baseEndpoint = role === 'ADMIN' ? '/admin/payments' : '/bursary/payments';
   const activePath = `/${role.toLowerCase()}/payments${searchParams.toString() ? `?${searchParams.toString()}` : ''}`;
@@ -489,6 +501,7 @@ const PaymentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
     }
     setCancelLoading(true); setCancelError('');
     try {
+      const ref = cancelTarget.reference;
       await cancelTransactionApi(
         Number(cancelTarget.id),
         {
@@ -501,6 +514,10 @@ const PaymentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
       );
       closeCancelDialog();
       await loadData();
+      toast.success(
+        'Payment attempt cancelled',
+        ref ? `Reference ${ref} was marked CANCELLED for audit.` : 'The payment attempt was marked CANCELLED for audit.'
+      );
     } catch (err: any) {
       const msg = err?.response?.data?.message || err?.message || String(err) || 'Cancellation failed.';
       setCancelError(msg.slice(0, 600));
@@ -567,178 +584,351 @@ const PaymentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
       .catch((err) => { if (isUserCancelError(err)) return; setErrorMsg(err.message || 'Download failed'); });
   };
 
+  // ---- list-view presentation helpers (presentation only; no logic change) --
+  const SORT_PRESETS = [
+    { id: 'createdAt-desc', label: 'Newest first', sort: 'createdAt', order: 'desc' },
+    { id: 'createdAt-asc', label: 'Oldest first', sort: 'createdAt', order: 'asc' },
+    { id: 'amount-desc', label: 'Amount (high to low)', sort: 'amount', order: 'desc' },
+    { id: 'amount-asc', label: 'Amount (low to high)', sort: 'amount', order: 'asc' },
+    { id: 'status-asc', label: 'Status (A to Z)', sort: 'status', order: 'asc' },
+    { id: 'status-desc', label: 'Status (Z to A)', sort: 'status', order: 'desc' },
+  ];
+
+  const activeFilterChips = useMemo(() => {
+    const chips: { key: string; label: string; value: string }[] = [];
+    if (query.status) {
+      chips.push({ key: 'status', label: 'Status', value: (statusLabels as Record<string, string>)[query.status] ?? query.status });
+    }
+    if (query.gateway) chips.push({ key: 'gateway', label: 'Gateway', value: gatewayLabel(query.gateway) });
+    if (query.dateFrom) chips.push({ key: 'dateFrom', label: 'From', value: query.dateFrom });
+    if (query.dateTo) chips.push({ key: 'dateTo', label: 'To', value: query.dateTo });
+    return chips;
+  }, [query.status, query.gateway, query.dateFrom, query.dateTo]);
+
+  const activeFilterCount = activeFilterChips.length;
+  const hasActiveSearchOrFilters = !!query.q.trim() || activeFilterCount > 0;
+
+  const removeFilter = (key: string) => setQuery({ ...query, [key]: '', page: '1' });
+  const clearFilters = () => setQuery({ ...query, q: '', status: '', gateway: '', dateFrom: '', dateTo: '', page: '1' });
+  const resetAll = () => setQuery({ ...defaultQuery });
+
+  // Advanced filter controls, rendered identically in the desktop filter bar and
+  // the mobile/tablet filter drawer so the two never drift apart.
+  const advancedFilterFields = (
+    <>
+      <FormField label="Status">
+        <Select value={query.status} onChange={(e) => setQuery({ ...query, status: e.target.value, page: '1' })}>
+          <option value="">All</option>
+          {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{(statusLabels as Record<string, string>)[s] ?? s}</option>)}
+        </Select>
+      </FormField>
+      <FormField label="Gateway">
+        <Select value={query.gateway} onChange={(e) => setQuery({ ...query, gateway: e.target.value, page: '1' })}>
+          <option value="">All</option>
+          {GATEWAY_OPTIONS.map((s) => <option key={s} value={s}>{gatewayLabel(s)}</option>)}
+        </Select>
+      </FormField>
+      <FormField label="Date From" htmlFor="pay-filter-date-from">
+        <Input id="pay-filter-date-from" type="date" value={query.dateFrom} onChange={(e) => setQuery({ ...query, dateFrom: e.target.value, page: '1' })} />
+      </FormField>
+      <FormField label="Date To" htmlFor="pay-filter-date-to">
+        <Input id="pay-filter-date-to" type="date" value={query.dateTo} onChange={(e) => setQuery({ ...query, dateTo: e.target.value, page: '1' })} />
+      </FormField>
+      <FormField label="Sort By">
+        <Select value={query.sort} onChange={(e) => setQuery({ ...query, sort: e.target.value })}>
+          <option value="createdAt">Created At</option>
+          <option value="amount">Amount</option>
+          <option value="status">Status</option>
+        </Select>
+      </FormField>
+      <FormField label="Order">
+        <Select value={query.order} onChange={(e) => setQuery({ ...query, order: e.target.value })}>
+          <option value="desc">Descending</option>
+          <option value="asc">Ascending</option>
+        </Select>
+      </FormField>
+      <FormField label="Page Size">
+        <Select value={query.pageSize} onChange={(e) => setQuery({ ...query, pageSize: e.target.value, page: '1' })}>
+          {[10, 25, 50, 100].map((n) => <option key={n} value={String(n)}>{n}</option>)}
+        </Select>
+      </FormField>
+    </>
+  );
+
+  const renderRowActions = (t: PaymentRow) => {
+    const receipt = t.receipts?.[0];
+    const c = canCancelTransaction(t);
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          className="rounded-control px-2 py-1 text-body-sm font-medium text-brand-600 transition-colors duration-[var(--dur-micro)] hover:bg-brand-50"
+          onClick={() => setDetailTx(t)}
+        >
+          View
+        </button>
+        {receipt && (
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded-control px-2 py-1 text-body-sm font-medium text-brand-600 transition-colors duration-[var(--dur-micro)] hover:bg-brand-50"
+            onClick={() => downloadReceipt(receipt.id)}
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" /> Download PDF
+          </button>
+        )}
+        <button
+          type="button"
+          className="rounded-control px-2 py-1 text-body-sm font-medium text-danger transition-colors duration-[var(--dur-micro)] hover:bg-danger-soft disabled:cursor-not-allowed disabled:text-ink-400 disabled:hover:bg-transparent"
+          disabled={!c.ok}
+          title={c.ok ? 'Cancel this payment attempt (manual / audited, no financial posting)' : (c.why ?? '')}
+          onClick={() => openCancelDialog(t)}
+        >
+          Cancel
+        </button>
+      </div>
+    );
+  };
+
   return (
     <PortalShell brand={brand} userText={userText} role={role} onLogout={onLogout} activePath={activePath} navCounters={navCounts} userPermissions={user?.permissions as string[] | undefined} showGlobalSearch userEmail={user?.email}>
       {isVerifyView ? (
         <VerifyPaymentWorkspace baseEndpoint={baseEndpoint} />
       ) : (
       <div className="w-full space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">All Payments</h1>
-        </div>
+        <PageHeader
+          title="All Payments"
+          description="Search, review and cancel payment attempts across the institution."
+          actions={
+            <Button
+              variant="secondary"
+              leadingIcon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
+              loading={loading}
+              onClick={() => loadData()}
+            >
+              Refresh
+            </Button>
+          }
+        />
 
-        {errorMsg && (
-          <div className="rounded-lg border border-red-200 bg-red-50 text-red-800 px-4 py-3 text-sm flex items-center justify-between">
-            <span>{errorMsg}</span>
-            <button className="underline text-red-700" onClick={() => setErrorMsg('')}>Dismiss</button>
-          </div>
+        {errorMsg && data && (
+          <Alert
+            tone="danger"
+            action={<Button variant="ghost" size="sm" onClick={() => setErrorMsg('')}>Dismiss</Button>}
+          >
+            {errorMsg}
+          </Alert>
         )}
 
-        <div className="bg-white border border-gray-200 rounded-2xl p-5 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-4">
-            <Field label="Search" className="xl:col-span-2">
-              <div className="relative">
-                <input
-                  type="text"
-                  className={`${inputCls} pl-9`}
-                  placeholder="Search reference, student name, invoice, fee..."
-                  value={query.q}
-                  onChange={(e) => setQuery({ ...query, q: e.target.value, page: '1' })}
-                />
-                <svg className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z" /></svg>
-              </div>
-            </Field>
-            <Field label="Status">
-              <select className={inputCls} value={query.status} onChange={(e) => setQuery({ ...query, status: e.target.value, page: '1' })}>
-                <option value="">All</option>
-                {STATUS_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
-            </Field>
-            <Field label="Gateway">
-              <select className={inputCls} value={query.gateway} onChange={(e) => setQuery({ ...query, gateway: e.target.value, page: '1' })}>
-                <option value="">All</option>
-                {GATEWAY_OPTIONS.map((s) => <option key={s} value={s}>{s === 'PAYSTACK' ? 'Paystack' : 'ALATPay'}</option>)}
-              </select>
-            </Field>
-            <Field label="Date From">
-              <input type="date" className={inputCls} value={query.dateFrom} onChange={(e) => setQuery({ ...query, dateFrom: e.target.value, page: '1' })} />
-            </Field>
-            <Field label="Date To">
-              <input type="date" className={inputCls} value={query.dateTo} onChange={(e) => setQuery({ ...query, dateTo: e.target.value, page: '1' })} />
-            </Field>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 pt-2 border-t border-gray-100">
-            <Field label="Sort By">
-              <select className={inputCls} value={query.sort} onChange={(e) => setQuery({ ...query, sort: e.target.value })}>
-                <option value="createdAt">Created At</option>
-                <option value="amount">Amount</option>
-                <option value="status">Status</option>
-              </select>
-            </Field>
-            <Field label="Order">
-              <select className={inputCls} value={query.order} onChange={(e) => setQuery({ ...query, order: e.target.value })}>
-                <option value="desc">Descending</option>
-                <option value="asc">Ascending</option>
-              </select>
-            </Field>
-            <Field label="Page Size">
-              <select className={inputCls} value={query.pageSize} onChange={(e) => setQuery({ ...query, pageSize: e.target.value, page: '1' })}>
-                {[10, 25, 50, 100].map((n) => <option key={n} value={String(n)}>{n}</option>)}
-              </select>
-            </Field>
-            <Field label="Quick Actions" className="justify-self-end self-end">
-              <div className="flex gap-2">
-                <button className="px-3 py-2 border border-gray-300 rounded-lg bg-white text-gray-700 text-sm font-medium hover:bg-gray-50"
-                  onClick={() => { setQuery(defaultQuery); }}>
-                  Reset
-                </button>
-                <button className="px-3 py-2 border border-blue-500 rounded-lg bg-blue-50 text-blue-700 text-sm font-medium hover:bg-blue-100"
-                  onClick={() => loadData()}>
-                  Refresh
-                </button>
-              </div>
-            </Field>
-          </div>
-        </div>
+        {/* Directory toolbar — mobile-first: search → compact filter/sort → results. */}
+        <Card>
+          <CardBody className="space-y-3">
+            <FormField label="Search">
+              <Input
+                type="search"
+                leadingIcon={<Search className="h-4 w-4" aria-hidden="true" />}
+                placeholder="Search reference, student name, invoice, fee..."
+                value={query.q}
+                onChange={(e) => setQuery({ ...query, q: e.target.value, page: '1' })}
+              />
+            </FormField>
 
-        <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200 text-sm">
-              <thead className="bg-gray-50">
-                <tr>
-                  {[
-                    'ID / Reference', 'Student', 'Invoice / Fee', 'Amount', 'Status', 'Gateway',
-                    'Channel', 'Receipt', 'Created', 'Actions',
-                  ].map((h) => (
-                    <th key={h} className="px-4 py-3 text-left font-semibold text-gray-700 whitespace-nowrap">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100 bg-white">
-                {loading && !loadedOnceRef.current ? (
-                  <tr><td colSpan={10} className="px-4 py-12 text-center text-gray-500">Loading…</td></tr>
-                ) : rows.length === 0 ? (
-                  <tr><td colSpan={10} className="px-4 py-12 text-center text-gray-500">No payments found.</td></tr>
-                ) : rows.map((t) => {
-                  const receipt = t.receipts?.[0];
-                  return (
-                    <tr key={t.id} className="hover:bg-gray-50/60">
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <div className="font-mono text-xs text-gray-900">#{t.id}</div>
-                        <div className="font-mono text-xs text-gray-500 break-all max-w-[180px]" title={t.reference}>{t.reference}</div>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <div className="font-medium text-gray-900">{t.user ? `${t.user.firstName} ${t.user.lastName}` : '—'}</div>
-                        <div className="text-xs text-gray-500">{t.user?.matricNumber || `#${t.user?.id ?? '—'}`}</div>
-                        <div className="text-xs text-gray-400 break-all max-w-[200px]">{t.user?.email}</div>
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <div className="font-mono text-xs text-gray-900">{t.invoice?.invoiceNumber || '—'}</div>
-                        <div className="text-xs text-gray-500">{t.invoice?.fee?.name || '—'}</div>
-                        {t.invoice?.fee?.feeCode && <div className="text-xs text-gray-400">{t.invoice.fee.feeCode}</div>}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap font-semibold text-gray-900">{fmtNGN(t.amount)}</td>
-                      <td className="px-4 py-3 whitespace-nowrap"><StatusPill status={t.status} /></td>
-                      <td className="px-4 py-3 whitespace-nowrap"><GatewayPill gateway={t.gateway} /></td>
-                      <td className="px-4 py-3 whitespace-nowrap text-xs text-gray-700">{t.paystackChannel || t.type || '—'}</td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        {receipt ? (
-                          <div>
-                            <div className="font-mono text-xs text-gray-900">{receipt.receiptNumber}</div>
-                            {receipt.isVoided && <div className="text-xs text-red-600 font-medium">Voided</div>}
-                          </div>
-                        ) : <span className="text-xs text-gray-400">—</span>}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-xs text-gray-600">{fmtDate(t.createdAt)}</td>
-                      <td className="px-4 py-3 whitespace-nowrap">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {receipt && (
-                            <button className="text-blue-600 hover:text-blue-800 text-sm font-medium"
-                              onClick={() => downloadReceipt(receipt.id)}>
-                              Download PDF
-                            </button>
-                          )}
-                          {(() => {
-                            const c = canCancelTransaction(t);
-                            return (
-                              <button
-                                className="text-red-600 hover:text-red-800 text-sm font-medium disabled:text-gray-300 disabled:cursor-not-allowed"
-                                disabled={!c.ok}
-                                title={c.ok ? 'Cancel this payment attempt (manual / audited, no financial posting)' : (c.why ?? '')}
-                                onClick={() => openCancelDialog(t)}
-                              >
-                                Cancel
-                              </button>
-                            );
-                          })()}
+            {/* Compact controls — mobile / tablet only. */}
+            <div className="flex items-center gap-2 lg:hidden">
+              <Button
+                variant="secondary"
+                leadingIcon={<SlidersHorizontal className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => setFiltersOpen(true)}
+              >
+                Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+              </Button>
+              <Select
+                aria-label="Sort"
+                className="min-w-0 flex-1"
+                value={`${query.sort}-${query.order}`}
+                onChange={(e) => {
+                  const preset = SORT_PRESETS.find((p) => p.id === e.target.value);
+                  if (preset) setQuery({ ...query, sort: preset.sort, order: preset.order });
+                }}
+              >
+                {SORT_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>{p.label}</option>
+                ))}
+              </Select>
+            </div>
+
+            {/* Advanced filters — desktop only (semantics unchanged). */}
+            <div className="hidden grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid lg:grid-cols-4">
+              {advancedFilterFields}
+            </div>
+
+            {/* Removable active-filter chips. */}
+            {activeFilterCount > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                {activeFilterChips.map((c) => (
+                  <span
+                    key={c.key}
+                    className="inline-flex max-w-full items-center gap-1 rounded-badge border border-line-200 bg-surface-muted py-1 pl-2.5 pr-1 text-caption text-ink-700"
+                  >
+                    <span className="font-medium text-ink-500">{c.label}:</span>
+                    <span className="truncate">{c.value}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove filter: ${c.label}`}
+                      className="rounded-full p-0.5 text-ink-400 transition-colors duration-[var(--dur-micro)] hover:bg-line-100 hover:text-ink-700"
+                      onClick={() => removeFilter(c.key)}
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
+                <button
+                  type="button"
+                  className="rounded-control px-2 py-1 text-caption font-medium text-brand-600 transition-colors duration-[var(--dur-micro)] hover:bg-brand-50"
+                  onClick={clearFilters}
+                >
+                  Clear all
+                </button>
+              </div>
+            )}
+          </CardBody>
+        </Card>
+
+        {/* Results — cards at mobile, column-reduced table at ≥md. */}
+        {loading && !loadedOnceRef.current ? (
+          <TableWrap>
+            <TableSkeleton rows={7} cols={6} />
+          </TableWrap>
+        ) : errorMsg && !data ? (
+          <TableWrap>
+            <ErrorState
+              title="Could not load payments"
+              description={errorMsg}
+              action={<Button variant="secondary" onClick={() => loadData()}>Retry</Button>}
+            />
+          </TableWrap>
+        ) : rows.length === 0 ? (
+          <TableWrap>
+            <EmptyState
+              icon={<CreditCard className="h-6 w-6" aria-hidden="true" />}
+              title={hasActiveSearchOrFilters ? 'No matching payments' : 'No payments found'}
+              description={
+                hasActiveSearchOrFilters
+                  ? 'Try adjusting your search or filters.'
+                  : 'Payments will appear here once payment attempts are recorded.'
+              }
+              action={hasActiveSearchOrFilters ? <Button variant="secondary" onClick={clearFilters}>Clear filters</Button> : undefined}
+            />
+          </TableWrap>
+        ) : (
+          <>
+            {/* Mobile result cards */}
+            <div className="space-y-3 md:hidden">
+              {rows.map((t) => {
+                const receipt = t.receipts?.[0];
+                const c = canCancelTransaction(t);
+                return (
+                  <Card key={t.id}>
+                    <CardBody className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="truncate font-medium text-ink-900">{t.user ? `${t.user.firstName} ${t.user.lastName}` : '—'}</div>
+                        <div className="mt-0.5 break-all font-mono text-body-sm text-ink-500">#{t.id} · {t.reference}</div>
+                        <div className="mt-1 text-caption text-ink-500">
+                          {t.invoice?.invoiceNumber || '—'}{t.invoice?.fee?.name ? ` · ${t.invoice.fee.name}` : ''}
                         </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        <div className="mt-1 text-body font-semibold tabular-nums text-ink-900">{fmtNGN(t.amount)}</div>
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          <StatusPill status={t.status} />
+                          <GatewayPill gateway={t.gateway} />
+                        </div>
+                        <div className="mt-1 text-caption text-ink-400">{fmtDate(t.createdAt)}</div>
+                      </div>
+                      <DropdownMenu
+                        trigger={<span aria-hidden="true" className="text-base leading-none">⋯</span>}
+                        triggerLabel="Row actions"
+                        items={[
+                          { id: 'view', label: 'View details', onClick: () => setDetailTx(t) },
+                          ...(receipt ? [{ id: 'download', label: 'Download receipt PDF', onClick: () => downloadReceipt(receipt.id) }] : []),
+                          { id: 'cancel', label: 'Cancel attempt', danger: true, disabled: !c.ok, onClick: () => openCancelDialog(t) },
+                        ]}
+                      />
+                    </CardBody>
+                  </Card>
+                );
+              })}
+            </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 px-6 py-4 border-t border-gray-100 bg-gray-50/50 text-sm text-gray-600">
-            <div>
-              {data ? `${data.pageSize * (data.page - 1) + (rows.length ? 1 : 0)}–${data.pageSize * (data.page - 1) + rows.length} of ${data.total}` : loadedOnceRef.current ? '0 results' : ''}
+            {/* Tablet / desktop table — low-priority columns reveal at lg. */}
+            <div className="hidden md:block">
+              <TableWrap>
+                <Table>
+                  <THead>
+                    <tr>
+                      {[
+                        { label: 'ID / Reference' },
+                        { label: 'Student' },
+                        { label: 'Invoice / Fee' },
+                        { label: 'Amount' },
+                        { label: 'Status' },
+                        { label: 'Gateway' },
+                        { label: 'Channel', className: 'hidden lg:table-cell' },
+                        { label: 'Receipt', className: 'hidden lg:table-cell' },
+                        { label: 'Created', className: 'hidden lg:table-cell' },
+                        { label: 'Actions' },
+                      ].map((h) => <TH key={h.label} className={h.className}>{h.label}</TH>)}
+                    </tr>
+                  </THead>
+                  <TBody>
+                    {rows.map((t) => {
+                      const receipt = t.receipts?.[0];
+                      return (
+                        <TR key={t.id}>
+                          <TD className="whitespace-nowrap">
+                            <div className="font-mono text-caption text-ink-900">#{t.id}</div>
+                            <div className="max-w-[180px] break-all font-mono text-caption text-ink-500" title={t.reference}>{t.reference}</div>
+                          </TD>
+                          <TD className="whitespace-nowrap">
+                            <div className="font-medium text-ink-900">{t.user ? `${t.user.firstName} ${t.user.lastName}` : '—'}</div>
+                            <div className="text-caption text-ink-500">{t.user?.matricNumber || `#${t.user?.id ?? '—'}`}</div>
+                            <div className="max-w-[200px] break-all text-caption text-ink-400">{t.user?.email}</div>
+                          </TD>
+                          <TD className="whitespace-nowrap">
+                            <div className="font-mono text-caption text-ink-900">{t.invoice?.invoiceNumber || '—'}</div>
+                            <div className="text-caption text-ink-500">{t.invoice?.fee?.name || '—'}</div>
+                            {t.invoice?.fee?.feeCode && <div className="text-caption text-ink-400">{t.invoice.fee.feeCode}</div>}
+                          </TD>
+                          <TD className="whitespace-nowrap font-semibold tabular-nums text-ink-900">{fmtNGN(t.amount)}</TD>
+                          <TD className="whitespace-nowrap"><StatusPill status={t.status} /></TD>
+                          <TD className="whitespace-nowrap"><GatewayPill gateway={t.gateway} /></TD>
+                          <TD className="hidden whitespace-nowrap text-caption text-ink-700 lg:table-cell">{t.paystackChannel || t.type || '—'}</TD>
+                          <TD className="hidden whitespace-nowrap lg:table-cell">
+                            {receipt ? (
+                              <div>
+                                <div className="font-mono text-caption text-ink-900">{receipt.receiptNumber}</div>
+                                {receipt.isVoided && <div className="text-caption font-medium text-danger">Voided</div>}
+                              </div>
+                            ) : <span className="text-caption text-ink-400">—</span>}
+                          </TD>
+                          <TD className="hidden whitespace-nowrap text-caption text-ink-500 lg:table-cell">{fmtDate(t.createdAt)}</TD>
+                          <TD className="whitespace-nowrap">{renderRowActions(t)}</TD>
+                        </TR>
+                      );
+                    })}
+                  </TBody>
+                </Table>
+              </TableWrap>
             </div>
-            <div className="flex items-center gap-2">
-              <button onClick={() => setPage(currentPage - 1)} disabled={currentPage <= 1 || !data} className="px-3 py-1.5 border border-gray-300 bg-white rounded-lg font-medium disabled:opacity-50">Prev</button>
-              <span className="font-medium text-gray-900 min-w-[4rem] text-center">Page {currentPage} of {totalPages}</span>
-              <button onClick={() => setPage(currentPage + 1)} disabled={currentPage >= totalPages || !data} className="px-3 py-1.5 border border-gray-300 bg-white rounded-lg font-medium disabled:opacity-50">Next</button>
-            </div>
+          </>
+        )}
+
+        {/* Pagination */}
+        <div className="flex flex-col gap-4 px-1 py-1 text-body-sm text-ink-500 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            {data ? `${data.pageSize * (data.page - 1) + (rows.length ? 1 : 0)}–${data.pageSize * (data.page - 1) + rows.length} of ${data.total}` : loadedOnceRef.current ? '0 results' : ''}
+          </div>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="secondary" onClick={() => setPage(currentPage - 1)} disabled={currentPage <= 1 || !data}>Prev</Button>
+            <span className="min-w-[4rem] text-center font-medium text-ink-900">Page {currentPage} of {totalPages}</span>
+            <Button size="sm" variant="secondary" onClick={() => setPage(currentPage + 1)} disabled={currentPage >= totalPages || !data}>Next</Button>
           </div>
         </div>
       </div>
@@ -749,123 +939,111 @@ const PaymentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
         size="lg"
         onClose={() => { if (!cancelLoading) closeCancelDialog(); }}
         footer={
-          <div className="w-full flex justify-end gap-2">
-            <button
-              type="button"
-              disabled={cancelLoading}
-              onClick={closeCancelDialog}
-              className="px-4 py-2 rounded-lg text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 disabled:opacity-50"
-            >
+          <div className="flex w-full justify-end gap-2">
+            <Button variant="secondary" disabled={cancelLoading} onClick={closeCancelDialog}>
               Cancel (close)
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="destructive"
+              loading={cancelLoading}
               disabled={cancelLoading || !cancelTarget || !cancelReason || (cancelReason === 'OTHER' && cancelWritten.trim().length < 1)}
               onClick={doCancelTransaction}
-              className="px-4 py-2 rounded-lg text-sm font-semibold text-white shadow-sm bg-gradient-to-br from-red-600 to-rose-600 hover:from-red-700 hover:to-rose-700 focus:outline-none focus:ring-2 focus:ring-red-500/30 disabled:opacity-50"
             >
               {cancelLoading ? 'Cancelling…' : 'Confirm Cancel Attempt'}
-            </button>
+            </Button>
           </div>
         }
       >
         <div className="space-y-5 text-sm">
-          <Alert variant="info">
+          <Alert tone="info">
             Cancellation marks an unpaid attempt as CANCELLED for audit purposes. It does <strong>not</strong> modify the invoice
             balance, generate a receipt, post any General Ledger entry, or trigger settlements. Server-side safety checks are
             the final arbiter.
           </Alert>
-          <Alert variant="danger">
-            <div className="text-xs leading-relaxed">
-              <div className="font-semibold mb-1">Never auto-cancel.</div>
+          <Alert tone="danger">
+            <div className="leading-relaxed">
+              <div className="mb-1 font-semibold">Never auto-cancel.</div>
               Never cancel merely because a popup closed, time elapsed, a callback is missing, or you see no final UUID.
               Always verify independently: receipts already issued, settlements posted, General Ledger financial entries,
               webhook evidence, and any provider dashboard reference before cancelling.
             </div>
           </Alert>
           {cancelTarget && (
-            <dl className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-3 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-xs">
+            <dl className="grid grid-cols-1 gap-x-4 gap-y-3 rounded-control border border-line-200 bg-surface-muted px-4 py-3 text-caption md:grid-cols-2">
               <div>
-                <dt className="text-[11px] uppercase tracking-wide font-semibold text-gray-500">Student</dt>
-                <dd className="font-medium text-gray-900 mt-0.5">{cancelTarget.user ? `${cancelTarget.user.firstName} ${cancelTarget.user.lastName}` : '—'}</dd>
+                <dt className="text-label uppercase tracking-wide text-ink-500">Student</dt>
+                <dd className="mt-0.5 font-medium text-ink-900">{cancelTarget.user ? `${cancelTarget.user.firstName} ${cancelTarget.user.lastName}` : '—'}</dd>
               </div>
               <div>
-                <dt className="text-[11px] uppercase tracking-wide font-semibold text-gray-500">Invoice</dt>
-                <dd className="font-medium text-gray-900 mt-0.5">{cancelTarget.invoice?.invoiceNumber || '—'}</dd>
+                <dt className="text-label uppercase tracking-wide text-ink-500">Invoice</dt>
+                <dd className="mt-0.5 font-medium text-ink-900">{cancelTarget.invoice?.invoiceNumber || '—'}</dd>
               </div>
               <div>
-                <dt className="text-[11px] uppercase tracking-wide font-semibold text-gray-500">Current Status</dt>
+                <dt className="text-label uppercase tracking-wide text-ink-500">Current Status</dt>
                 <dd className="mt-0.5"><StatusPill status={cancelTarget.status ?? 'UNKNOWN'} /></dd>
               </div>
               <div>
-                <dt className="text-[11px] uppercase tracking-wide font-semibold text-gray-500">Amount / Expected</dt>
-                <dd className="font-medium text-gray-900 mt-0.5 tabular-nums">{fmtNGN(cancelTarget.amount ?? 0)} / {fmtNGN(cancelTarget.expectedAmount ?? 0)}</dd>
+                <dt className="text-label uppercase tracking-wide text-ink-500">Amount / Expected</dt>
+                <dd className="mt-0.5 font-medium tabular-nums text-ink-900">{fmtNGN(cancelTarget.amount ?? 0)} / {fmtNGN(cancelTarget.expectedAmount ?? 0)}</dd>
               </div>
             </dl>
           )}
-          <div className="space-y-1.5">
-            <label htmlFor="cancel-reason" className="block text-xs font-semibold text-gray-700 uppercase tracking-wide">
-              Cancellation reason <span className="text-red-600">*</span>
-            </label>
-            <select
+          <FormField label="Cancellation reason" htmlFor="cancel-reason" required>
+            <Select
               id="cancel-reason"
               value={cancelReason}
               onChange={(e) => setCancelReason((e.target.value as CancelTransactionReasonKey) || '')}
-              className={inputCls}
             >
               <option value="">— Select reason —</option>
               {CANCEL_TRANSACTION_REASONS.map((r) => (
                 <option key={r.key} value={r.key}>{r.label}</option>
               ))}
-            </select>
-          </div>
-          <div className="space-y-1.5">
-            <label htmlFor="cancel-evidence" className="block text-xs font-semibold text-gray-700 uppercase tracking-wide">
-              Evidence reference
-            </label>
-            <input
+            </Select>
+          </FormField>
+          <FormField
+            label="Evidence reference"
+            htmlFor="cancel-evidence"
+            helper="If provider success refs or SUCCESS-like status are present, EVIDENCE & WRITTEN EXPLANATION (≥20 chars) are REQUIRED server-side."
+          >
+            <Input
               id="cancel-evidence"
               type="text"
               placeholder="provider ticket# / recon ID / email subject / internal ref"
               value={cancelEvidence}
               onChange={(e) => setCancelEvidence(e.target.value ?? '')}
               maxLength={500}
-              className={inputCls}
             />
-            <div className="text-[11px] text-gray-500 leading-relaxed">
-              If provider success refs or SUCCESS-like status are present, EVIDENCE &amp; WRITTEN EXPLANATION (&ge;20 chars) are REQUIRED server-side.
-            </div>
-          </div>
-          <div className="space-y-1.5">
-            <label htmlFor="cancel-written" className="block text-xs font-semibold text-gray-700 uppercase tracking-wide">
-              Written explanation {cancelReason === 'OTHER' && <span className="text-red-600">*</span>}
-            </label>
-            <textarea
+          </FormField>
+          <FormField
+            label={<>Written explanation {cancelReason === 'OTHER' && <span className="text-danger">*</span>}</>}
+            htmlFor="cancel-written"
+          >
+            <Textarea
               id="cancel-written"
               rows={4}
               maxLength={2000}
               value={cancelWritten}
               onChange={(e) => setCancelWritten(e.target.value ?? '')}
               placeholder="Documented evidence, checks performed, or supporting rationale…"
-              className={inputCls + ' resize-y min-h-[100px]'}
+              className="min-h-[100px] resize-y"
             />
-          </div>
+          </FormField>
           {role === 'ADMIN' && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 space-y-2">
-              <label htmlFor="cancel-override" className="flex items-start gap-2 cursor-pointer">
+            <div className="space-y-2 rounded-control border border-warning-line bg-warning-soft px-4 py-3">
+              <label htmlFor="cancel-override" className="flex cursor-pointer items-start gap-2">
                 <input
                   id="cancel-override"
                   type="checkbox"
                   checked={cancelOverride}
                   onChange={(e) => setCancelOverride(!!e.target.checked)}
                   disabled={cancelLoading}
-                  className="mt-0.5 h-4 w-4 rounded border-gray-300 text-amber-600 focus:ring-amber-500"
+                  className="mt-0.5 h-4 w-4 rounded border-line-300 accent-warning focus:ring-2 focus:ring-warning/40"
                 />
-                <span className="text-xs font-semibold text-amber-900">
+                <span className="text-label font-semibold text-warning">
                   Manual Support Override (MANUAL_SUPPORT_OVERRIDE)
                 </span>
               </label>
-              <p className="text-[11px] text-amber-800 leading-relaxed pl-6">
+              <p className="pl-6 text-helper leading-relaxed text-ink-700">
                 Exceptional reconciliation only. Requires ADMIN role, VOID_TRANSACTIONS permission, a valid support
                 reference (e.g. <code className="font-mono">SUPPORT-12345</code>, <code className="font-mono">AB-TKT-1234</code>,
                 <code className="font-mono">REC-ABC123</code>), and a written explanation. Never use for popup-close,
@@ -874,12 +1052,40 @@ const PaymentsPage: React.FC<{ role: 'ADMIN' | 'BURSARY'; brand: string; userTex
             </div>
           )}
           {cancelError && (
-            <Alert variant="danger">
-              <div className="text-xs whitespace-pre-wrap leading-relaxed">{cancelError}</div>
+            <Alert tone="danger">
+              <div className="whitespace-pre-wrap leading-relaxed">{cancelError}</div>
             </Alert>
           )}
         </div>
       </Modal>
+
+      {/* Advanced filters — mobile / tablet drawer (same field set as desktop). */}
+      <Drawer
+        isOpen={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        title="Filters"
+        description="Narrow the payment list. Results update when you apply."
+        side="right"
+        size="md"
+        footer={
+          <>
+            <Button variant="ghost" onClick={resetAll}>Reset all</Button>
+            <Button onClick={() => setFiltersOpen(false)}>Apply</Button>
+          </>
+        }
+      >
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {advancedFilterFields}
+        </div>
+      </Drawer>
+
+      {/* Transaction details — reuses the shared drawer primitive. */}
+      <TxnDetailsDrawer
+        isOpen={detailTx !== null}
+        onClose={() => setDetailTx(null)}
+        transaction={detailTx}
+        onStatusChanged={() => { void loadData(); }}
+      />
     </PortalShell>
   );
 };

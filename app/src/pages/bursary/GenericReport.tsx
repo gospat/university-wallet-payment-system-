@@ -10,10 +10,33 @@ import { useAuth } from '../../context/AuthContext';
 import { navCounters, NavCounters } from '../../services/api';
 import { i18n } from '../../i18n/en';
 import {
-  ArrowLeft, ChevronRight, FileSpreadsheet, FileText,
-  Loader2, AlertTriangle, ChevronLeft, ChevronDown, Filter, X,
-  ArrowUpDown, ArrowUp, ArrowDown, CheckCircle2,
+  ChevronRight, FileSpreadsheet, FileText,
+  ChevronLeft, Filter, X,
+  ArrowUpDown, ArrowUp, ArrowDown,
 } from 'lucide-react';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  CardTitle,
+  EmptyState,
+  ErrorState,
+  PageHeader,
+  Stat,
+  Table,
+  TableSkeleton,
+  TableWrap,
+  Tabs,
+  TBody,
+  TD,
+  TH,
+  THead,
+  TR,
+  useToast,
+} from '../../components/ui';
 import {
   REPORT_LIBRARY,
   downloadBlob,
@@ -379,13 +402,11 @@ const REPORTS: ReportsMap = {
   },
 };
 
-type ToastKind = 'ok' | 'err' | 'info';
-interface ToastState { kind: ToastKind; text: string; }
-
 const GenericReportPage: React.FC<GenericReportPageProps> = ({ role, activePath }) => {
   const { reportKey } = useParams();
   const [sp, setSp] = useSearchParams();
   const { user, logout } = useAuth();
+  const toast = useToast();
   const navigate = useNavigate();
   const userPerms = (user?.permissions as string[] | undefined) ?? [];
   const isSuperAdmin = user?.role === 'ADMIN' && (user as any)?.isSuperAdmin === true;
@@ -394,7 +415,6 @@ const GenericReportPage: React.FC<GenericReportPageProps> = ({ role, activePath 
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
   const [exporting, setExporting] = useState<'xlsx' | 'pdf' | null>(null);
-  const [toast, setToast] = useState<ToastState | null>(null);
   const [activeTab, setActiveTab] = useState<string>('ALL');
 
   useEffect(() => { navCounters().then(setNavCounts).catch(() => {}); }, []);
@@ -459,11 +479,6 @@ const GenericReportPage: React.FC<GenericReportPageProps> = ({ role, activePath 
     ? `Bursary: ${user?.firstName ?? ''} ${user?.lastName ?? ''}`.trim()
     : i18n.portals.admin.dashboardGreeting(`${user?.firstName ?? ''} ${user?.lastName ?? ''}`.trim() || 'Admin');
 
-  const fireToast = (kind: ToastKind, text: string, ms = 4500) => {
-    setToast({ kind, text });
-    window.setTimeout(() => setToast((t) => (t && t.text === text ? null : t)), ms);
-  };
-
   const clearFacet = () => {
     const x = new URLSearchParams(sp);
     x.delete('facet');
@@ -474,7 +489,7 @@ const GenericReportPage: React.FC<GenericReportPageProps> = ({ role, activePath 
     if (!meta) return;
     const perm = format === 'xlsx' ? 'REPORTS_EXPORT_EXCEL' : 'REPORTS_EXPORT_PDF';
     if (!hasPermission(perm, userPerms, isSuperAdmin)) {
-      fireToast('err', `Missing permission ${perm}`);
+      toast.error('Export unavailable', `Missing permission ${perm}`);
       return;
     }
     try {
@@ -483,13 +498,13 @@ const GenericReportPage: React.FC<GenericReportPageProps> = ({ role, activePath 
       if (result && typeof result === 'object' && 'queued' in (result as any)) {
         const r: any = result;
         const jobId = r.jobId ? ` JobId: ${r.jobId}` : '';
-        fireToast('ok', `Queued! You will receive an email when ready.${jobId}`, 6500);
+        toast.success('Export queued', `You will receive an email when ready.${jobId}`);
       } else if (result instanceof Blob) {
         downloadBlob(result, `${reportKey}_${Date.now()}.${format === 'xlsx' ? 'xlsx' : 'pdf'}`);
-        fireToast('info', `Downloaded ${format.toUpperCase()} report.`);
+        toast.info('Export complete', `Downloaded ${format.toUpperCase()} report.`);
       }
     } catch (e: any) {
-      fireToast('err', 'Export failed: ' + String(e?.message ?? e).slice(0, 150));
+      toast.error('Export failed', String(e?.message ?? e).slice(0, 150));
     } finally {
       setExporting(null);
     }
@@ -527,241 +542,274 @@ const GenericReportPage: React.FC<GenericReportPageProps> = ({ role, activePath 
 
   const SortIcon: React.FC<{ col: string }> = ({ col }) => {
     if (!allowedSorts.includes(col)) return null;
-    if (sortKey !== col) return <ArrowUpDown className="h-3 w-3 inline ml-1 opacity-40" />;
+    if (sortKey !== col) return <ArrowUpDown className="ml-1 inline h-3 w-3 opacity-40" aria-hidden="true" />;
     return sortOrder === 'asc'
-      ? <ArrowUp className="h-3 w-3 inline ml-1 text-amber-700" />
-      : <ArrowDown className="h-3 w-3 inline ml-1 text-amber-700" />;
+      ? <ArrowUp className="ml-1 inline h-3 w-3 text-brand-600" aria-hidden="true" />
+      : <ArrowDown className="ml-1 inline h-3 w-3 text-brand-600" aria-hidden="true" />;
+  };
+
+  const cellValue = (row: any, c: any): { display: any; href: string | undefined } => {
+    const raw = row?.[c.key];
+    let display: any = raw ?? '';
+    if (c.isMoney) display = fmtNGN(raw);
+    else if (c.isNum && typeof raw === 'number' && !Number.isInteger(raw)) display = Number(raw).toFixed(2);
+    else if (raw instanceof Date) display = raw.toISOString().slice(0, 10);
+    return { display, href: c.href?.(row) };
   };
 
   const content = (
-    <div className="px-6 py-6 md:px-8 lg:px-10">
-      {toast && (
-        <div className={`fixed top-5 right-5 z-[100] inline-flex items-center gap-2 rounded-xl border px-4 py-3 text-sm shadow-lg max-w-md ${
-          toast.kind === 'ok' ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-          : toast.kind === 'err' ? 'bg-red-50 text-red-800 border-red-200'
-          : 'bg-sky-50 text-sky-800 border-sky-200'
-        }`}>
-          {toast.kind === 'ok' ? <CheckCircle2 className="h-4 w-4 shrink-0" /> : <AlertTriangle className="h-4 w-4 shrink-0" />}
-          <span className="font-medium">{toast.text}</span>
-          <button type="button" onClick={() => setToast(null)} className="ml-1 opacity-60 hover:opacity-100"><X className="h-3.5 w-3.5" /></button>
-        </div>
-      )}
-
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <button type="button" onClick={() => navigate('/bursary/reports/centre')} className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-gray-800 mb-2">
-            <ArrowLeft className="h-3 w-3" /> Back to Reports Centre
-          </button>
-          <div className="text-xs text-amber-700 font-semibold tracking-widest mb-1">{libMeta?.group?.toUpperCase() ?? 'REPORT'}</div>
-          <h1 className="text-2xl font-extrabold text-gray-900">{meta?.title ?? `Report: ${reportKey ?? ''}`}</h1>
-          <p className="text-sm text-gray-500 mt-1">{libMeta?.subtitle ?? ''}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => runExport('xlsx')}
-            disabled={!!exporting || !canXlsx}
-            title={canXlsx ? 'Download Excel' : 'Missing REPORTS_EXPORT_EXCEL permission'}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {exporting === 'xlsx' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
-            Download Excel
-          </button>
-          <button
-            type="button"
-            onClick={() => runExport('pdf')}
-            disabled={!!exporting || !canPdf}
-            title={canPdf ? 'Download PDF' : 'Missing REPORTS_EXPORT_PDF permission'}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold bg-rose-700 hover:bg-rose-800 text-white disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {exporting === 'pdf' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
-            Download PDF
-          </button>
-        </div>
-      </div>
+    <div className="w-full space-y-6">
+      <PageHeader
+        breadcrumb={[
+          { label: 'Reports Centre', to: '/bursary/reports/centre' },
+          { label: libMeta?.group ?? 'Report' },
+        ]}
+        title={meta?.title ?? `Report: ${reportKey ?? ''}`}
+        description={libMeta?.subtitle ?? undefined}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              onClick={() => runExport('xlsx')}
+              disabled={!!exporting || !canXlsx}
+              loading={exporting === 'xlsx'}
+              leadingIcon={<FileSpreadsheet className="h-4 w-4" aria-hidden="true" />}
+              title={canXlsx ? 'Download Excel' : 'Missing REPORTS_EXPORT_EXCEL permission'}
+            >
+              Download Excel
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => runExport('pdf')}
+              disabled={!!exporting || !canPdf}
+              loading={exporting === 'pdf'}
+              leadingIcon={<FileText className="h-4 w-4" aria-hidden="true" />}
+              title={canPdf ? 'Download PDF' : 'Missing REPORTS_EXPORT_PDF permission'}
+            >
+              Download PDF
+            </Button>
+          </div>
+        }
+      />
 
       {facetLabel && (
-        <div className="mb-5 rounded-2xl border border-sky-200 bg-gradient-to-r from-sky-50 to-white p-4 flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex items-center gap-3 text-sm">
-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-sky-100 text-sky-700 shrink-0">
-              <Filter className="h-4 w-4" />
-            </span>
-            <div>
-              <div className="text-[10px] uppercase tracking-widest text-sky-600 font-bold">Facet Filter Applied</div>
-              <div className="font-semibold text-sky-900">Filter applied: {facetLabel}</div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={clearFacet}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300 bg-white px-3 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-100"
-          >
-            <X className="h-3.5 w-3.5" /> Clear
-          </button>
-        </div>
+        <Alert
+          tone="info"
+          title="Facet filter applied"
+          action={
+            <Button
+              variant="ghost"
+              size="sm"
+              leadingIcon={<X className="h-4 w-4" aria-hidden="true" />}
+              onClick={clearFacet}
+            >
+              Clear
+            </Button>
+          }
+        >
+          Filter applied: {facetLabel}
+        </Alert>
       )}
 
       {meta?.tabs && meta.tabs.length > 0 && (
-        <div className="mb-5 flex flex-wrap items-center gap-2">
-          {meta.tabs.map((t: any) => {
-            const active = activeTab === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setActiveTab(t.key)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-all ${
-                  active ? 'bg-amber-600 text-white border-amber-600 shadow-sm' : 'bg-white text-gray-700 border-gray-300 hover:border-amber-400'
-                }`}
-              >
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
+        <Tabs
+          variant="pill"
+          value={activeTab}
+          onChange={setActiveTab}
+          items={meta.tabs.map((t: any) => ({ id: t.key, label: t.label }))}
+        />
       )}
 
-      <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-4 mb-5 text-xs flex flex-wrap items-center gap-2">
-        <Filter className="h-4 w-4 text-gray-500 shrink-0 mr-2" />
-        <span className="text-gray-500 font-semibold tracking-wide">ACTIVE FILTERS:</span>
-        {Object.entries(filters).length === 0 && !facet && <span className="text-gray-400">None (all records)</span>}
-        {facet && (
-          <span className="inline-flex items-center gap-1 px-2 py-1 bg-sky-100 text-sky-800 rounded-full font-mono">
-            facet=<span className="max-w-[200px] truncate">{facet}</span>
-          </span>
-        )}
-        {Object.entries(filters).map(([k, v]) => (
-          <span key={k} className="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 rounded-full font-mono">
-            {k}=<span className="text-gray-800 max-w-[240px] truncate">{Array.isArray(v) ? `[${v.join(',')}]` : String(v)}</span>
-          </span>
-        ))}
-      </div>
+      <Card>
+        <CardBody className="flex flex-wrap items-center gap-2 text-body-sm">
+          <Filter className="mr-1 h-4 w-4 shrink-0 text-ink-400" aria-hidden="true" />
+          <span className="font-semibold tracking-wide text-ink-500">Active filters:</span>
+          {Object.entries(filters).length === 0 && !facet && <span className="text-ink-400">None (all records)</span>}
+          {facet && (
+            <span className="inline-flex items-center gap-1 rounded-badge bg-info-soft px-2 py-0.5 font-mono text-caption text-info">
+              facet=<span className="max-w-[200px] truncate">{facet}</span>
+            </span>
+          )}
+          {Object.entries(filters).map(([k, v]) => (
+            <span key={k} className="inline-flex items-center gap-1 rounded-badge bg-line-100 px-2 py-0.5 font-mono text-caption text-ink-700">
+              {k}=<span className="max-w-[240px] truncate text-ink-900">{Array.isArray(v) ? `[${v.join(',')}]` : String(v)}</span>
+            </span>
+          ))}
+        </CardBody>
+      </Card>
 
       {permMissing ? (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-800">
-          <AlertTriangle className="h-5 w-5 mb-2" />
-          You do not have the required permission: <code className="bg-white px-1.5 py-0.5 rounded">{libMeta?.viewPermission}</code>.
-        </div>
+        <Alert tone="warning" title="Permission required">
+          You do not have the required permission:{' '}
+          <code className="rounded bg-surface px-1.5 py-0.5">{libMeta?.viewPermission}</code>.
+        </Alert>
       ) : !meta ? (
-        <div className="rounded-2xl border border-gray-200 bg-white p-8 text-sm text-gray-600">
-          Unknown report key: <code>{reportKey ?? ''}</code>. <a href="/bursary/reports/centre" className="text-amber-700 underline">Return to Reports Centre</a>
-        </div>
+        <TableWrap>
+          <ErrorState
+            title="Unknown report key"
+            description={<>The report key <code className="font-mono">{reportKey ?? ''}</code> was not recognised.</>}
+            action={<Button variant="secondary" onClick={() => navigate('/bursary/reports/centre')}>Return to Reports Centre</Button>}
+          />
+        </TableWrap>
       ) : (
         <>
           {summary && Object.keys(summary).length > 0 && (
-            <div className="bg-white border border-gray-200 rounded-2xl shadow-sm mb-5 p-5">
-              <div className="text-xs font-bold tracking-wider text-gray-500 mb-3">SUMMARY</div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                {Object.entries(summary).slice(0, 24).map(([k, v]) => {
-                  const isMoney = /(amount|fee|charge|balance|collected|refund|net|gross|settlement|variance|billed|paid|outstanding)/i.test(k);
-                  return (
-                    <div key={k} className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-3 overflow-hidden">
-                      <div className="text-[10px] uppercase tracking-wider font-semibold text-gray-500 truncate" title={k}>{k}</div>
-                      <div className={`text-sm font-bold mt-1 ${isMoney ? 'text-gray-900 font-mono' : 'text-gray-800'}`}>
-                        {isMoney ? fmtNGN(v) : (typeof v === 'number' ? Number.isInteger(v) ? v : Number(v).toFixed(2) : String(v ?? '—'))}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <Card>
+              <CardHeader>
+                <CardTitle>Summary</CardTitle>
+              </CardHeader>
+              <CardBody>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
+                  {Object.entries(summary).slice(0, 24).map(([k, v]) => {
+                    const isMoney = /(amount|fee|charge|balance|collected|refund|net|gross|settlement|variance|billed|paid|outstanding)/i.test(k);
+                    const display = isMoney
+                      ? fmtNGN(v)
+                      : (typeof v === 'number' ? (Number.isInteger(v) ? v : Number(v).toFixed(2)) : String(v ?? '—'));
+                    return <Stat key={k} label={k} value={display} />;
+                  })}
+                </div>
+              </CardBody>
+            </Card>
           )}
 
-          <div className="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100">
-              <div className="text-sm font-semibold text-gray-800 flex items-center gap-2">
-                <span className="text-gray-400 mr-1">Detailed</span>
-                <span className="inline-flex items-center rounded-full bg-gray-100 text-gray-700 px-2 py-0.5 text-xs font-mono">
-                  {Array.isArray(rows) ? rows.length.toLocaleString() : 0} rows
-                </span>
-                {loading && <span className="inline-flex items-center gap-1 text-xs text-gray-500"><Loader2 className="h-3 w-3 animate-spin" />Loading…</span>}
+          <div className="flex flex-wrap items-center gap-2 text-body-sm">
+            <span className="text-ink-500">Detailed</span>
+            <Badge tone="neutral">{Array.isArray(rows) ? rows.length.toLocaleString() : 0} rows</Badge>
+            {loading && <span className="text-caption text-ink-500">Loading…</span>}
+          </div>
+
+          {err ? (
+            <TableWrap>
+              <ErrorState title="Could not load report" description={err} />
+            </TableWrap>
+          ) : loading && (!Array.isArray(rows) || rows.length === 0) ? (
+            <TableWrap>
+              <TableSkeleton rows={6} cols={Math.min(meta.columns.length, 6)} />
+            </TableWrap>
+          ) : !Array.isArray(rows) || rows.length === 0 ? (
+            <TableWrap>
+              <EmptyState
+                icon={<Filter className="h-6 w-6" aria-hidden="true" />}
+                title="No rows match the current filters"
+                description="Adjust the report filters or clear the facet to see results."
+              />
+            </TableWrap>
+          ) : (
+            <>
+              {/* Mobile card list */}
+              <div className="divide-y divide-line-100 overflow-hidden rounded-card border border-line-200 bg-surface shadow-card md:hidden">
+                {rows.slice(0, 500).map((row: any, i: number) => (
+                  <div key={i} className="p-4">
+                    {meta.columns.map((c: any, ci: number) => {
+                      const { display, href } = cellValue(row, c);
+                      const node = href ? (
+                        <a href={href} className="inline-flex items-center gap-0.5 text-brand-600 hover:underline">
+                          {display} <ChevronRight className="h-3 w-3 opacity-60" aria-hidden="true" />
+                        </a>
+                      ) : (
+                        <span className={c.isMonospace ? 'font-mono' : undefined}>{display}</span>
+                      );
+                      if (ci === 0) {
+                        return <div key={c.key} className="mb-1.5 text-body font-medium text-ink-900">{node}</div>;
+                      }
+                      return (
+                        <div key={c.key} className="flex items-start justify-between gap-3 border-b border-line-100 py-1.5 last:border-0">
+                          <span className="shrink-0 text-label uppercase tracking-wide text-ink-500">{c.header}</span>
+                          <span className="text-right tabular-nums text-body-sm text-ink-700">{node}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+                {rows.length > 500 && (
+                  <div className="p-4 text-center text-caption text-ink-500">
+                    Only first 500 rows shown inline. Export Excel/PDF for the full dataset of {rows.length.toLocaleString()} rows.
+                  </div>
+                )}
               </div>
-            </div>
-            {err ? (
-              <div className="p-5 text-sm text-red-700 font-mono">{err}</div>
-            ) : !Array.isArray(rows) || rows.length === 0 ? (
-              <div className="p-10 text-center text-gray-500 text-sm">
-                <ChevronDown className="h-8 w-8 text-gray-300 mx-auto mb-2" />
-                No rows match the current filters.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-xs">
-                  <thead className="bg-gray-50">
-                    <tr>
-                      {meta.columns.map((c: any) => {
-                        const canSort = allowedSorts.includes(c.key);
-                        return (
-                          <th
-                            key={c.key}
-                            onClick={() => cycleSort(c.key)}
-                            className={`px-3 py-2 font-semibold text-gray-700 text-left border-b border-gray-200 whitespace-nowrap ${canSort ? 'cursor-pointer hover:bg-gray-100 select-none' : ''}`}
-                            title={canSort ? `Click to sort by ${c.header}` : c.header}
-                          >
-                            {c.header}
-                            <SortIcon col={c.key} />
-                          </th>
-                        );
-                      })}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.slice(0, 500).map((row: any, i: number) => (
-                      <tr key={i} className="border-b border-gray-50 hover:bg-amber-50/40">
+
+              {/* Desktop table */}
+              <div className="hidden md:block">
+                <TableWrap>
+                  <Table>
+                    <THead>
+                      <tr>
                         {meta.columns.map((c: any) => {
-                          const raw = row?.[c.key];
-                          let display: any = raw ?? '';
-                          if (c.isMoney) display = fmtNGN(raw);
-                          else if (c.isNum && typeof raw === 'number' && !Number.isInteger(raw)) display = Number(raw).toFixed(2);
-                          else if (raw instanceof Date) display = raw.toISOString().slice(0, 10);
-                          const href = c.href?.(row);
+                          const canSort = allowedSorts.includes(c.key);
                           return (
-                            <td key={c.key} className={`px-3 py-1.5 border-b border-gray-50 whitespace-nowrap ${c.isMonospace ? 'font-mono' : ''} ${c.isMoney || c.isNum ? 'text-right tabular-nums' : ''}`}>
-                              {href ? (
-                                <a href={href} className="text-amber-700 hover:underline inline-flex items-center gap-0.5">
-                                  {display} <ChevronRight className="h-3 w-3 opacity-60" />
-                                </a>
-                              ) : display}
-                            </td>
+                            <TH
+                              key={c.key}
+                              onClick={() => cycleSort(c.key)}
+                              className={canSort ? 'cursor-pointer select-none hover:bg-line-100' : undefined}
+                              title={canSort ? `Click to sort by ${c.header}` : c.header}
+                            >
+                              {c.header}
+                              <SortIcon col={c.key} />
+                            </TH>
                           );
                         })}
                       </tr>
-                    ))}
-                    {rows.length > 500 && (
-                      <tr><td colSpan={meta.columns.length} className="px-3 py-2 text-center text-gray-500">
-                        Only first 500 rows shown inline. Export Excel/PDF for the full dataset of {rows.length.toLocaleString()} rows.
-                      </td></tr>
-                    )}
-                  </tbody>
-                </table>
+                    </THead>
+                    <TBody>
+                      {rows.slice(0, 500).map((row: any, i: number) => (
+                        <TR key={i}>
+                          {meta.columns.map((c: any) => {
+                            const { display, href } = cellValue(row, c);
+                            const cls = `${c.isMonospace ? 'font-mono ' : ''}${c.isMoney || c.isNum ? 'text-right tabular-nums' : ''}`.trim();
+                            return (
+                              <TD key={c.key} className={cls || undefined}>
+                                {href ? (
+                                  <a href={href} className="inline-flex items-center gap-0.5 text-brand-600 hover:underline">
+                                    {display} <ChevronRight className="h-3 w-3 opacity-60" aria-hidden="true" />
+                                  </a>
+                                ) : display}
+                              </TD>
+                            );
+                          })}
+                        </TR>
+                      ))}
+                      {rows.length > 500 && (
+                        <TR>
+                          <TD colSpan={meta.columns.length} className="text-center text-ink-500">
+                            Only first 500 rows shown inline. Export Excel/PDF for the full dataset of {rows.length.toLocaleString()} rows.
+                          </TD>
+                        </TR>
+                      )}
+                    </TBody>
+                  </Table>
+                </TableWrap>
               </div>
-            )}
-            {pagination.page && pagination.pageSize && (total || data?.page) && (
-              <div className="flex items-center justify-between px-5 py-3 border-t border-gray-100 text-xs text-gray-600 font-medium">
-                <span>
-                  Page {pagination.page} • {pagination.pageSize} / page
-                  {total != null ? ` • ${Number(total).toLocaleString()} total` : ''}
-                </span>
-                <div className="flex items-center gap-1">
-                  <button
-                    className="px-2 py-1 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-40"
-                    disabled={pagination.page <= 1}
-                    onClick={() => goPage(-1)}
-                  >
-                    <ChevronLeft className="h-3 w-3" />
-                  </button>
-                  <span className="px-2 font-mono tabular-nums">{pagination.page}</span>
-                  <button
-                    className="px-2 py-1 rounded border border-gray-200 hover:bg-gray-50 disabled:opacity-40"
-                    disabled={total != null ? pagination.page * pagination.pageSize >= Number(total) : !data?.hasMore}
-                    onClick={() => goPage(+1)}
-                  >
-                    <ChevronRight className="h-3 w-3" />
-                  </button>
-                </div>
+            </>
+          )}
+
+          {pagination.page && pagination.pageSize && (total || data?.page) && (
+            <div className="flex flex-col gap-3 text-body-sm text-ink-500 sm:flex-row sm:items-center sm:justify-between">
+              <span>
+                Page {pagination.page} • {pagination.pageSize} / page
+                {total != null ? ` • ${Number(total).toLocaleString()} total` : ''}
+              </span>
+              <div className="flex items-center gap-1">
+                <Button
+                  variant="secondary"
+                  size="icon"
+                  aria-label="Previous page"
+                  disabled={pagination.page <= 1}
+                  onClick={() => goPage(-1)}
+                >
+                  <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                </Button>
+                <span className="px-2 font-mono tabular-nums">{pagination.page}</span>
+                <Button
+                  variant="secondary"
+                  size="icon"
+                  aria-label="Next page"
+                  disabled={total != null ? pagination.page * pagination.pageSize >= Number(total) : !data?.hasMore}
+                  onClick={() => goPage(+1)}
+                >
+                  <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                </Button>
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </>
       )}
     </div>

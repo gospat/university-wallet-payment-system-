@@ -1,0 +1,244 @@
+/* =============================================================================
+ * Bells University Payment Platform — Design Tokens (Phase 1 foundation)
+ * -----------------------------------------------------------------------------
+ * Single source of truth for the platform design language.
+ *
+ * Layer 1  @theme   → Tailwind v4 design tokens that generate utilities
+ *                     (bg-brand-500, text-ink-700, rounded-card, shadow-card…)
+ * Layer 2  :root    → runtime CSS variables for values Tailwind does not map
+ *                     (layout dimensions, motion durations, z-index scale)
+ *
+ * Student / Admin / Bursary all consume these tokens; role differentiation is
+ * restrained (see :root role-accent below).
+ * ============================================================================ */
+
+@theme {
+  /* ---- Brand — institutional blue (single canonical brand family) ---------- */
+  --color-brand-50: #f0f7fe;
+  --color-brand-100: #dcebfb;
+  --color-brand-200: #b9dbf7;
+  --color-brand-300: #8ac2f0;
+  --color-brand-400: #52a2e6;
+  --color-brand-500: #0e74cc;
+  --color-brand-600: #0b60ab;
+  --color-brand-700: #0b4e8a;
+  --color-brand-800: #0d426f;
+  --color-brand-900: #0f395e;
+  --color-brand: #0e74cc;
+  --color-brand-hover: #0b60ab;
+
+  /* ---- Institution navy (Administrative portal surfaces) ------------------- */
+  --color-navy-600: #234373;
+  --color-navy-700: #1b3357;
+  --color-navy-800: #14263f;
+  --color-navy-900: #0f1e33;
+
+  /* ---- Financial gold (Bursary accent — restrained) ------------------------ */
+  --color-gold-50: #fbf7ec;
+  --color-gold-100: #f5ecd2;
+  --color-gold-400: #d4a63a;
+  --color-gold-500: #b8860b;
+  --color-gold-600: #9a6f09;
+
+  /* ---- Ink / text ---------------------------------------------------------- */
+  --color-ink-900: #0f172a;
+  --color-ink-700: #334155;
+  --color-ink-600: #475569;
+  --color-ink-500: #64748b;
+  --color-ink-400: #94a3b8;
+
+  /* ---- Surfaces & lines ---------------------------------------------------- */
+  --color-page: #f6f8fb;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f8fafc;
+  --color-line-100: #eef2f7;
+  --color-line-200: #e2e8f0;
+  --color-line-300: #cbd5e1;
+
+  /* ---- Semantic state ------------------------------------------------------ */
+  --color-success: #15803d;
+  --color-success-soft: #f0fdf4;
+  --color-success-line: #bbf7d0;
+  --color-warning: #b45309;
+  --color-warning-soft: #fffbeb;
+  --color-warning-line: #fde68a;
+  --color-danger: #b91c1c;
+  --color-danger-soft: #fef2f2;
+  --color-danger-line: #fecaca;
+  --color-info: #0b60ab;
+  --color-info-soft: #eff6ff;
+  --color-info-line: #bfdbfe;
+
+  /* ---- Typography ---------------------------------------------------------- */
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI',
+    Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --text-display: 1.875rem; /* 30px */
+  --text-display--line-height: 2.25rem;
+  --text-display--font-weight: 700;
+  --text-page-title: 1.375rem; /* 22px */
+  --text-page-title--line-height: 1.75rem;
+  --text-page-title--font-weight: 600;
+  --text-section: 1rem; /* 16px */
+  --text-section--line-height: 1.5rem;
+  --text-section--font-weight: 600;
+  --text-card-title: 0.9375rem; /* 15px */
+  --text-card-title--line-height: 1.375rem;
+  --text-card-title--font-weight: 600;
+  --text-body: 0.875rem; /* 14px */
+  --text-body--line-height: 1.25rem;
+  --text-body-sm: 0.8125rem; /* 13px */
+  --text-body-sm--line-height: 1.125rem;
+  --text-label: 0.8125rem; /* 13px */
+  --text-label--line-height: 1.125rem;
+  --text-label--font-weight: 500;
+  --text-helper: 0.75rem; /* 12px */
+  --text-helper--line-height: 1rem;
+  --text-table: 0.84375rem; /* 13.5px */
+  --text-table--line-height: 1.25rem;
+  --text-badge: 0.6875rem; /* 11px */
+  --text-badge--line-height: 1rem;
+  --text-badge--font-weight: 600;
+  --text-caption: 0.75rem; /* 12px */
+  --text-caption--line-height: 1rem;
+
+  /* ---- Radius -------------------------------------------------------------- */
+  --radius-control: 0.5rem; /* 8px  — inputs, buttons */
+  --radius-card: 0.75rem; /* 12px — cards, panels */
+  --radius-panel: 1rem; /* 16px — modals, large panels */
+  --radius-badge: 9999px;
+
+  /* ---- Elevation ----------------------------------------------------------- */
+  --shadow-header: 0 1px 2px 0 rgb(16 24 40 / 0.04);
+  --shadow-card: 0 1px 2px 0 rgb(16 24 40 / 0.06), 0 1px 3px 0 rgb(16 24 40 / 0.04);
+  --shadow-dropdown: 0 8px 24px -6px rgb(16 24 40 / 0.14), 0 2px 6px -2px rgb(16 24 40 / 0.08);
+  --shadow-drawer: -12px 0 40px -12px rgb(16 24 40 / 0.22);
+  --shadow-modal: 0 24px 48px -12px rgb(16 24 40 / 0.28);
+  --shadow-toast: 0 12px 32px -8px rgb(16 24 40 / 0.22);
+
+  /* ---- Easing -------------------------------------------------------------- */
+  --ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-emphasized: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* ---- Breakpoints (Tailwind defaults retained; documented) ---------------- */
+  --breakpoint-sm: 40rem; /* 640 */
+  --breakpoint-md: 48rem; /* 768  — tablet */
+  --breakpoint-lg: 64rem; /* 1024 */
+  --breakpoint-xl: 80rem; /* 1280 */
+  --breakpoint-2xl: 96rem; /* 1536 */
+}
+
+/* =============================================================================
+ * Runtime variables — dimensions, motion durations, z-index.
+ * ============================================================================ */
+:root {
+  /* Backwards-compatible brand vars referenced by existing components. */
+  --brand-primary: var(--color-brand-500);
+  --brand-primary-hover: var(--color-brand-600);
+  --brand-primary-contrast: #ffffff;
+  --focus-ring: 0 0 0 3px rgb(14 116 204 / 0.25);
+
+  /* Role accents — restrained differentiation. */
+  --role-accent: var(--color-brand-500); /* Student / default */
+  --role-accent-soft: var(--color-brand-50);
+
+  /* Layout dimensions. */
+  --sidebar-w: 272px; /* 264–280 target */
+  --sidebar-w-collapsed: 76px; /* 72–80 target */
+  --header-h: 60px;
+  --container-max: 1440px;
+  --container-pad: 24px;
+  --container-pad-sm: 16px;
+
+  /* Motion durations (ms) — see MOTION-INTERACTION-AUDIT remediation plan. */
+  --dur-micro: 130ms;
+  --dur-dropdown: 160ms;
+  --dur-modal: 200ms;
+  --dur-drawer: 240ms;
+  --dur-sidebar: 240ms;
+  --dur-page: 180ms;
+  --dur-toast: 220ms;
+
+  /* Z-index scale (consolidated — replaces ad-hoc z-40/z-50/z-[90]/z-[9999]). */
+  --z-sidebar: 30;
+  --z-header: 20;
+  --z-scrim: 40;
+  --z-drawer: 50;
+  --z-modal: 60;
+  --z-toast: 70;
+  --z-overlay-gate: 80;
+}
+
+/* =============================================================================
+ * Base layer
+ * ============================================================================ */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--color-page);
+  color: var(--color-ink-900);
+  font-size: var(--text-body);
+  line-height: 1.25rem;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--color-brand-500);
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-control);
+}
+
+/* =============================================================================
+ * Motion primitives — one set of transition utilities for every overlay.
+ * (.ds-* classes; durations driven by the --dur-* tokens.)
+ * ============================================================================ */
+@keyframes ds-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes ds-scale-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes ds-slide-in-right {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+@keyframes ds-slide-in-left {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+@keyframes ds-slide-down {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes ds-toast-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.ds-fade-in { animation: ds-fade-in var(--dur-modal) var(--ease-standard) both; }
+.ds-scale-in { animation: ds-scale-in var(--dur-modal) var(--ease-emphasized) both; }
+.ds-slide-in-right { animation: ds-slide-in-right var(--dur-drawer) var(--ease-emphasized) both; }
+.ds-slide-in-left { animation: ds-slide-in-left var(--dur-sidebar) var(--ease-emphasized) both; }
+.ds-slide-down { animation: ds-slide-down var(--dur-dropdown) var(--ease-standard) both; }
+.ds-toast-in { animation: ds-toast-in var(--dur-toast) var(--ease-emphasized) both; }
+
+/* Consistent, non-jarring reduced-motion behaviour. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

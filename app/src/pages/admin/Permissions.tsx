@@ -1,11 +1,23 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Shield, Search, ChevronDown, ChevronRight } from 'lucide-react';
+import { Search, ChevronDown, ChevronRight, Shield } from 'lucide-react';
 import PortalShell from '../../components/PortalShell';
 import Modal from '../../components/Modal';
 import { useAuth } from '../../context/AuthContext';
 import { permissionsApi, PermissionOut } from '../../services/adminApi';
 import { navCounters, NavCounters } from '../../services/api';
 import { i18n } from '../../i18n/en';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardBody,
+  EmptyState,
+  Field,
+  Input,
+  PageHeader,
+  Spinner,
+} from '../../components/ui';
 
 type AlertState = {
   isOpen: boolean;
@@ -45,11 +57,6 @@ const groupByCategory = (perms: PermissionOut[]): Map<string, PermissionOut[]> =
     map.get(cat)!.push(p);
   });
   return map;
-};
-
-const ROLE_BADGE: Record<string, string> = {
-  ADMIN: 'bg-indigo-100 text-indigo-800 border-indigo-200',
-  BURSARY: 'bg-emerald-100 text-emerald-800 border-emerald-200',
 };
 
 const PermissionsPage: React.FC = () => {
@@ -114,145 +121,143 @@ const PermissionsPage: React.FC = () => {
 
   const content = (
     <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Permissions</h1>
-        </div>
-      </div>
+      <PageHeader
+        title="Permissions"
+        description="The complete catalogue of system permissions, grouped by category."
+      />
 
-      <div className="bg-white border border-gray-200 rounded-2xl p-4">
-        <div className="flex items-center gap-3 max-w-md">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
-            <input
-              className="w-full h-9 pl-9 pr-4 rounded-lg border border-gray-200 text-sm"
+      <Card>
+        <CardBody>
+          <Field label="Search" htmlFor="permissions-search" className="max-w-md">
+            <Input
+              id="permissions-search"
+              type="search"
+              leadingIcon={<Search className="h-4 w-4" aria-hidden="true" />}
               placeholder="Search permissions…"
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
-          </div>
-        </div>
-      </div>
+          </Field>
+        </CardBody>
+      </Card>
 
-      {loading && permissions.length === 0 && (
-        <div className="bg-white border border-gray-200 rounded-2xl p-12 text-center text-gray-500">Loading…</div>
-      )}
-
-      {!loading && permissions.length === 0 && (
-        <div className="bg-white border border-gray-200 rounded-2xl p-12 text-center text-gray-500">No permissions found.</div>
-      )}
-
-      {!loading && filteredPermissions.length === 0 && q.trim() && (
-        <div className="bg-white border border-gray-200 rounded-2xl p-12 text-center text-gray-500">No permissions match "{q}".</div>
-      )}
-
-      <div className="space-y-3">
-        {categories.map((cat) => {
-          const catPerms = grouped.get(cat) ?? [];
-          if (catPerms.length === 0 && !q.trim()) return null;
-          const isExpanded = expandedCats.has(cat);
-          return (
-            <div key={cat} className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
-              <button
-                type="button"
-                onClick={() => toggleCat(cat)}
-                className="w-full flex items-center justify-between px-5 py-4 hover:bg-gray-50/70 transition-colors"
-                aria-expanded={isExpanded}
-              >
-                <div className="flex items-center gap-3">
-                  {isExpanded ? (
-                    <ChevronDown className="h-5 w-5 text-gray-500 shrink-0" />
-                  ) : (
-                    <ChevronRight className="h-5 w-5 text-gray-500 shrink-0" />
-                  )}
-                  <Shield className="h-5 w-5 shrink-0 text-gray-600" />
-                  <div className="text-left">
-                    <div className="text-lg font-bold text-gray-900">{cat}</div>
-                  </div>
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700 border border-gray-200">
-                    {catPerms.length}
+      {loading && permissions.length === 0 ? (
+        <Card>
+          <CardBody className="flex items-center justify-center py-12">
+            <Spinner />
+          </CardBody>
+        </Card>
+      ) : !loading && permissions.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={<Shield className="h-6 w-6" aria-hidden="true" />}
+            title="No permissions found"
+            description="No permissions are available in the catalogue."
+          />
+        </Card>
+      ) : !loading && filteredPermissions.length === 0 && q.trim() ? (
+        <Card>
+          <EmptyState
+            icon={<Search className="h-6 w-6" aria-hidden="true" />}
+            title={`No permissions match "${q}"`}
+            description="Try a different name, key, or description."
+          />
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {categories.map((cat) => {
+            const catPerms = grouped.get(cat) ?? [];
+            if (catPerms.length === 0 && !q.trim()) return null;
+            const isExpanded = expandedCats.has(cat);
+            return (
+              <Card key={cat}>
+                <button
+                  type="button"
+                  onClick={() => toggleCat(cat)}
+                  aria-expanded={isExpanded}
+                  className="flex w-full items-center justify-between gap-3 px-5 py-4 text-left transition-colors duration-[var(--dur-micro)] hover:bg-surface-muted"
+                >
+                  <span className="flex items-center gap-3">
+                    {isExpanded ? (
+                      <ChevronDown className="h-5 w-5 shrink-0 text-ink-500" aria-hidden="true" />
+                    ) : (
+                      <ChevronRight className="h-5 w-5 shrink-0 text-ink-500" aria-hidden="true" />
+                    )}
+                    <Shield className="h-5 w-5 shrink-0 text-ink-500" aria-hidden="true" />
+                    <span className="text-card-title text-ink-900">{cat}</span>
+                    <Badge tone="neutral">{catPerms.length}</Badge>
                   </span>
-                </div>
-              </button>
+                </button>
 
-              {isExpanded && (
-                <div className="px-5 pb-5 pt-1 space-y-3">
-                  {catPerms.length === 0 ? (
-                    <div className="text-sm text-gray-500 py-6 text-center">No permissions in this category match your search.</div>
-                  ) : (
-                    catPerms.map((perm) => (
-                      <div
-                        key={perm.key}
-                        className="border border-gray-100 rounded-xl p-4 bg-gray-50/30 hover:bg-gray-50 transition-colors"
-                      >
-                        <div className="flex flex-col gap-3">
-                          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <h4 className="text-base font-bold text-gray-900">{perm.name}</h4>
-                                {perm.adminOnly ? (
-                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700 border border-gray-300">
-                                    Admin only
-                                  </span>
-                                ) : (
-                                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                    Assignable to Bursary
-                                  </span>
-                                )}
-                              </div>
-                              <div className="mt-1">
-                                <code className="font-mono bg-gray-100 inline-block px-2 py-0.5 text-xs text-gray-700 rounded border border-gray-200">
-                                  {perm.key}
-                                </code>
-                              </div>
-                              {perm.description && (
-                                <p className="text-sm text-gray-600 mt-2 leading-relaxed">{perm.description}</p>
-                              )}
-                            </div>
+                {isExpanded && (
+                  <div className="space-y-3 border-t border-line-100 px-5 pb-5 pt-4">
+                    {catPerms.length === 0 ? (
+                      <p className="py-6 text-center text-body-sm text-ink-500">
+                        No permissions in this category match your search.
+                      </p>
+                    ) : (
+                      catPerms.map((perm) => (
+                        <div
+                          key={perm.key}
+                          className="rounded-card border border-line-100 bg-surface-muted p-4 transition-colors duration-[var(--dur-micro)] hover:bg-line-100"
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h4 className="text-body font-semibold text-ink-900">{perm.name}</h4>
+                            {perm.adminOnly ? (
+                              <Badge tone="neutral">Admin only</Badge>
+                            ) : (
+                              <Badge tone="success">Assignable to Bursary</Badge>
+                            )}
                           </div>
-
-                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-gray-100">
-                            <span className="text-xs font-medium text-gray-500">Roles assigned:</span>
+                          <code className="mt-1.5 inline-block rounded-control bg-line-100 px-2 py-0.5 font-mono text-caption text-ink-700">
+                            {perm.key}
+                          </code>
+                          {perm.description && (
+                            <p className="mt-2 text-body-sm leading-relaxed text-ink-600">{perm.description}</p>
+                          )}
+                          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line-100 pt-3">
+                            <span className="text-caption font-medium text-ink-500">Roles assigned:</span>
                             {perm.roles_assigned.length === 0 ? (
-                              <span className="text-xs text-gray-400 italic">None</span>
+                              <span className="text-caption italic text-ink-400">None</span>
                             ) : (
                               perm.roles_assigned.map((roleName) => (
-                                <span
+                                <Badge
                                   key={roleName}
-                                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${
-                                    ROLE_BADGE[roleName] ?? 'bg-gray-100 text-gray-800 border-gray-200'
-                                  }`}
+                                  tone={
+                                    roleName === 'ADMIN'
+                                      ? 'brand'
+                                      : roleName === 'BURSARY'
+                                      ? 'success'
+                                      : 'neutral'
+                                  }
                                 >
                                   {roleName}
-                                </span>
+                                </Badge>
                               ))
                             )}
                           </div>
                         </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </Card>
+            );
+          })}
+        </div>
+      )}
 
       <Modal
         isOpen={alert.isOpen}
         onClose={() => setAlert({ ...alert, isOpen: false })}
         title={alert.title}
         footer={
-          <button
-            onClick={() => setAlert({ ...alert, isOpen: false })}
-            className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-bold text-sm"
-          >
-            OK
-          </button>
+          <Button onClick={() => setAlert({ ...alert, isOpen: false })}>OK</Button>
         }
       >
-        <p className="text-gray-700 whitespace-pre-wrap break-words select-text text-sm">{alert.message}</p>
+        <Alert tone={alert.type === 'success' ? 'success' : alert.type === 'error' ? 'danger' : 'info'}>
+          <span className="whitespace-pre-wrap break-words">{alert.message}</span>
+        </Alert>
       </Modal>
     </div>
   );

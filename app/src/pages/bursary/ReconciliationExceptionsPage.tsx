@@ -4,8 +4,8 @@ import { useAuth } from '../../context/AuthContext';
 import { navCounters, NavCounters } from '../../services/api';
 import { i18n } from '../../i18n/en';
 import {
-  AlertTriangle, AlertOctagon, ShieldAlert, FileSpreadsheet, FileText,
-  Loader2, ArrowLeft, ChevronDown, ChevronRight, ExternalLink, Calendar, Filter,
+  AlertTriangle, ShieldAlert, FileSpreadsheet, FileText,
+  ChevronDown, ChevronRight, ExternalLink, Filter,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -15,6 +15,32 @@ import {
   applyDatePreset,
   type ReportsBaseFilters,
 } from '../../services/reportsApi';
+import { cn } from '../../lib/cn';
+import {
+  PageHeader,
+  Card,
+  CardBody,
+  Stat,
+  Badge,
+  Button,
+  Tabs,
+  Table,
+  TableWrap,
+  THead,
+  TBody,
+  TR,
+  TH,
+  TD,
+  TableSkeleton,
+  EmptyState,
+  ErrorState,
+  Alert,
+  Drawer,
+  Field,
+  Input,
+  Select,
+  useToast,
+} from '../../components/ui';
 import TxnDetailsDrawer from '../../components/TxnDetailsDrawer';
 
 type Role = 'BURSARY' | 'ADMIN';
@@ -69,6 +95,7 @@ const EXCEPTION_KINDS: Array<{
 const ExceptionsPage: React.FC<ExceptionsPageProps> = ({ role, activePath }) => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const toast = useToast();
   const userPerms = (user?.permissions as string[] | undefined) ?? [];
   const isSuperAdmin = user?.role === 'ADMIN' && (user as any)?.isSuperAdmin === true;
   const [navCounts, setNavCounts] = useState<NavCounters>({});
@@ -93,6 +120,7 @@ const ExceptionsPage: React.FC<ExceptionsPageProps> = ({ role, activePath }) => 
   const [expandedKinds, setExpandedKinds] = useState<Set<string>>(new Set());
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTx, setDrawerTx] = useState<any>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   useEffect(() => { navCounters().then(setNavCounts).catch(() => {}); }, []);
 
@@ -117,7 +145,10 @@ const ExceptionsPage: React.FC<ExceptionsPageProps> = ({ role, activePath }) => 
       const d = await getReconciliationExceptions(params);
       setData(d ?? null);
     } catch (e: any) {
-      setErr(String(e?.message ?? e).slice(0, 250));
+      // §48 — never surface raw provider/SQL/stack detail to the browser; log
+      // the technical cause and show the operator a safe, actionable message.
+      console.error('[reconciliation-exceptions] load failed', e);
+      setErr('We could not load reconciliation exceptions. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -145,6 +176,53 @@ const ExceptionsPage: React.FC<ExceptionsPageProps> = ({ role, activePath }) => 
     });
   };
 
+  // Every existing exception class (plus the aggregate) as a category tab.
+  const kindTabs = useMemo(() => {
+    const cats = data?.categories ?? [];
+    return [
+      { id: 'ALL', label: `All Exception Classes (${EXCEPTION_KINDS.length})` },
+      ...EXCEPTION_KINDS.map((spec) => {
+        const cat = cats.find((c: any) => c.kind === spec.kind);
+        const count = cat?.count;
+        return {
+          id: spec.kind,
+          label: cat?.label ?? spec.defaultLabel,
+          count: count != null ? Number(count) : undefined,
+        };
+      }),
+    ];
+  }, [data]);
+
+  // Active-filter chips mirror the applied state (same values, same semantics).
+  const activeFilters = useMemo(() => {
+    const chips: Array<{ key: string; label: string; value: string }> = [];
+    if (kindFilter !== 'ALL') {
+      const label = EXCEPTION_KINDS.find((e) => e.kind === kindFilter)?.defaultLabel ?? kindFilter;
+      chips.push({ key: 'kind', label: 'Class', value: label });
+    }
+    if (preset !== 'THIS_MONTH') {
+      const label = PRESETS.find((p) => p.key === preset)?.label ?? preset;
+      chips.push({ key: 'preset', label: 'Range', value: label });
+    }
+    if (preset === 'CUSTOM' && customFrom) chips.push({ key: 'from', label: 'From', value: customFrom });
+    if (preset === 'CUSTOM' && customTo) chips.push({ key: 'to', label: 'To', value: customTo });
+    return chips;
+  }, [kindFilter, preset, customFrom, customTo]);
+
+  const clearFilters = () => {
+    setKindFilter('ALL');
+    setPreset('THIS_MONTH');
+    setCustomFrom('');
+    setCustomTo('');
+  };
+
+  const clearFilter = (key: string) => {
+    if (key === 'kind') setKindFilter('ALL');
+    else if (key === 'preset') setPreset('THIS_MONTH');
+    else if (key === 'from') setCustomFrom('');
+    else if (key === 'to') setCustomTo('');
+  };
+
   const deepLinkFacet = (kind: string) => {
     const spec = EXCEPTION_KINDS.find((e) => e.kind === kind);
     const facet = spec?.facet ?? `BY_${kind}`;
@@ -170,291 +248,389 @@ const ExceptionsPage: React.FC<ExceptionsPageProps> = ({ role, activePath }) => 
       const result = await exportReconciliationExceptions(body, fmt);
       if (result instanceof Blob) {
         downloadBlob(result, `RECONCILIATION_EXCEPTIONS_${Date.now()}.${fmt === 'xlsx' ? 'xlsx' : 'pdf'}`);
+        toast.success('Export ready', `${fmt === 'xlsx' ? 'Excel' : 'PDF'} file downloaded.`);
       } else if (result && typeof result === 'object' && 'queued' in (result as any)) {
-        alert((result as any).message || 'Export queued — you will receive an email when ready.');
+        toast.info('Export queued', (result as any).message || 'You will receive an email when the file is ready.');
       }
     } catch (e: any) {
-      alert('Export failed: ' + String(e?.message ?? e).slice(0, 150));
+      // §48 — log the technical cause; show the operator a safe, actionable message.
+      console.error('[reconciliation-exceptions] export failed', e);
+      toast.error('Export failed', 'The export could not be generated. Please try again.');
     } finally { setExporting(null); }
   };
 
-  const content = (
-    <div className="px-6 py-6 md:px-8 lg:px-10">
-      {totalCount > 0 && (
-        <div className="mb-6 w-full rounded-xl border-2 border-red-300 bg-red-50 px-5 py-4 flex items-center justify-between gap-4 shadow-sm">
-          <div className="flex items-center gap-3 min-w-0">
-            <AlertTriangle className="h-7 w-7 shrink-0 text-red-700" />
-            <div className="min-w-0">
-              <span className="font-black text-red-800 text-lg md:text-xl tracking-tight leading-none">
-                ⚠️ Exceptions Requiring Attention: {totalCount.toLocaleString()}
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate('/bursary/reports/view/payment-register?facet=UNRECONCILED')}
-            className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold border border-red-300 bg-white text-red-800 hover:bg-red-100 transition-colors"
-          >
-            Open Payment Register <ExternalLink className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      )}
-
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <button
-            type="button"
-            onClick={() => navigate('/bursary/reports/centre')}
-            className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-gray-800 mb-2"
-          >
-            <ArrowLeft className="h-3 w-3" /> Back to Reports Centre
-          </button>
-          <div className="text-xs text-red-700 font-semibold tracking-widest mb-1">RECONCILIATION • EXCEPTIONS</div>
-          <h1 className="text-2xl font-extrabold text-gray-900">Reconciliation Exception Report</h1>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => runExport('xlsx')}
-            disabled={!!exporting || !hasPerm('REPORTS_EXPORT_EXCEL', userPerms, isSuperAdmin)}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50"
-          >
-            {exporting === 'xlsx' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
-            Excel
-          </button>
-          <button
-            type="button"
-            onClick={() => runExport('pdf')}
-            disabled={!!exporting || !hasPerm('REPORTS_EXPORT_PDF', userPerms, isSuperAdmin)}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold bg-rose-700 hover:bg-rose-800 text-white disabled:opacity-50"
-          >
-            {exporting === 'pdf' ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
-            PDF
-          </button>
-        </div>
-      </div>
-
-      {err && (
-        <div className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 font-mono">{err}</div>
-      )}
-
-      <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-4 mb-5 space-y-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 min-w-[260px]">
-            <Filter className="h-4 w-4 text-gray-500 shrink-0" />
-            <label className="text-xs font-semibold text-gray-600 tracking-wider">EXCEPTION KIND</label>
-            <select
-              value={kindFilter}
-              onChange={(e) => setKindFilter(e.target.value)}
-              className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-amber-400 focus:border-amber-400"
-            >
-              <option value="ALL">All Exception Classes ({EXCEPTION_KINDS.length})</option>
-              {EXCEPTION_KINDS.map((spec) => {
-                const cat = (data?.categories ?? []).find((c: any) => c.kind === spec.kind);
-                const count = cat?.count ?? 0;
-                const label = cat?.label ?? spec.defaultLabel;
-                return (
-                  <option key={spec.kind} value={spec.kind}>
-                    {label} {count != null ? `(${Number(count).toLocaleString()})` : ''}
-                  </option>
-                );
-              })}
-            </select>
-          </div>
-          <div className="ml-auto text-xs text-gray-500 font-mono">
-            {loading && !data ? (
-              <span className="inline-flex items-center gap-1.5">
-                <Loader2 className="h-3 w-3 animate-spin" />Loading…
-              </span>
-            ) : (
-              <>Total: <span className="font-bold text-gray-800">{totalCount.toLocaleString()}</span> rows across <span className="font-bold text-gray-800">{categories.length}</span> class{categories.length === 1 ? '' : 'es'}</>
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 border-t border-gray-100 pt-3">
-          <Calendar className="h-4 w-4 text-gray-500 shrink-0" />
-          <span className="text-xs font-semibold text-gray-600 tracking-wider mr-1">DATE RANGE</span>
+  // Shared date-range filter fields — rendered inline at ≥lg and inside the
+  // mobile Drawer (identical field set and semantics in both).
+  const filterFields = (
+    <>
+      <Field label="Date range" htmlFor="exc-preset">
+        <Select
+          id="exc-preset"
+          value={preset}
+          onChange={(e) => setPreset(e.target.value as Preset)}
+        >
           {PRESETS.map((p) => (
-            <button
-              key={p.key}
-              type="button"
-              onClick={() => setPreset(p.key)}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-all ${
-                preset === p.key
-                  ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
-                  : 'bg-white text-gray-700 border-gray-300 hover:border-amber-400'
-              }`}
-            >
-              {p.label}
-            </button>
+            <option key={p.key} value={p.key}>{p.label}</option>
           ))}
-          {preset === 'CUSTOM' && (
-            <div className="flex items-center gap-2 ml-2">
-              <input
-                type="date"
-                value={customFrom}
-                onChange={(e) => setCustomFrom(e.target.value)}
-                className="border border-gray-300 rounded-md px-2 py-1 text-xs bg-white"
-              />
-              <span className="text-gray-500 text-xs">→</span>
-              <input
-                type="date"
-                value={customTo}
-                onChange={(e) => setCustomTo(e.target.value)}
-                className="border border-gray-300 rounded-md px-2 py-1 text-xs bg-white"
-              />
-            </div>
-          )}
-        </div>
+        </Select>
+      </Field>
+      {preset === 'CUSTOM' && (
+        <>
+          <Field label="From" htmlFor="exc-from">
+            <Input
+              id="exc-from"
+              type="date"
+              value={customFrom}
+              onChange={(e) => setCustomFrom(e.target.value)}
+            />
+          </Field>
+          <Field label="To" htmlFor="exc-to">
+            <Input
+              id="exc-to"
+              type="date"
+              value={customTo}
+              onChange={(e) => setCustomTo(e.target.value)}
+            />
+          </Field>
+        </>
+      )}
+    </>
+  );
+
+  const content = (
+    <div className="space-y-6 px-6 py-6 md:px-8 lg:px-10">
+      <PageHeader
+        breadcrumb={[
+          { label: 'Reports Centre', to: '/bursary/reports/centre' },
+          { label: 'Reconciliation Exceptions' },
+        ]}
+        title="Reconciliation Exception Report"
+        description="Provider and ledger mismatches flagged by reconciliation, grouped by exception class. Drill into any class to review the affected transactions."
+        actions={
+          <>
+            <Button
+              variant="secondary"
+              loading={exporting === 'xlsx'}
+              disabled={!!exporting || !hasPerm('REPORTS_EXPORT_EXCEL', userPerms, isSuperAdmin)}
+              leadingIcon={<FileSpreadsheet className="h-4 w-4" aria-hidden="true" />}
+              onClick={() => runExport('xlsx')}
+              title={hasPerm('REPORTS_EXPORT_EXCEL', userPerms, isSuperAdmin) ? 'Download Excel' : 'Missing REPORTS_EXPORT_EXCEL permission'}
+            >
+              Excel
+            </Button>
+            <Button
+              variant="secondary"
+              loading={exporting === 'pdf'}
+              disabled={!!exporting || !hasPerm('REPORTS_EXPORT_PDF', userPerms, isSuperAdmin)}
+              leadingIcon={<FileText className="h-4 w-4" aria-hidden="true" />}
+              onClick={() => runExport('pdf')}
+              title={hasPerm('REPORTS_EXPORT_PDF', userPerms, isSuperAdmin) ? 'Download PDF' : 'Missing REPORTS_EXPORT_PDF permission'}
+            >
+              PDF
+            </Button>
+          </>
+        }
+        tabs={
+          <Tabs variant="pill" value={kindFilter} onChange={setKindFilter} items={kindTabs} />
+        }
+      />
+
+      {totalCount > 0 && (
+        <Alert tone="danger" title={`Exceptions requiring attention: ${totalCount.toLocaleString()}`}>
+          <p>
+            {loading
+              ? 'Reconciling the selected period…'
+              : `${categories.length} exception class${categories.length === 1 ? '' : 'es'} require review. Financial accuracy takes priority — inspect each class before exporting.`}
+          </p>
+          <div className="mt-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => navigate('/bursary/reports/view/payment-register?facet=UNRECONCILED')}
+            >
+              Open Payment Register
+            </Button>
+          </div>
+        </Alert>
+      )}
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Stat
+          label="Total exceptions"
+          value={loading && !data ? '—' : totalCount.toLocaleString()}
+          hint="Rows flagged across every exception class"
+          tone="danger"
+          icon={<ShieldAlert className="h-4 w-4" aria-hidden="true" />}
+        />
+        <Stat
+          label="Exception classes"
+          value={loading && !data ? '—' : categories.length.toLocaleString()}
+          hint="Distinct reconciliation checks with findings"
+          tone="warning"
+          icon={<AlertTriangle className="h-4 w-4" aria-hidden="true" />}
+        />
       </div>
 
-      <div className="space-y-3">
-        {loading && !data && (
-          <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-10 text-center">
-            <Loader2 className="h-8 w-8 animate-spin text-amber-600 mx-auto mb-3" />
-            <p className="text-sm text-gray-500">Loading reconciliation exceptions…</p>
-          </div>
-        )}
-
-        {!loading && categories.length === 0 && !err && (
-          <div className="bg-white border border-gray-200 rounded-2xl shadow-sm p-10 text-center">
-            <ShieldAlert className="h-10 w-10 text-emerald-300 mx-auto mb-3" />
-            <p className="text-lg font-semibold text-emerald-800">🎉 No exceptions match current filters</p>
-          </div>
-        )}
-
-        {categories.map((g: any, idx: number) => {
-          const spec = EXCEPTION_KINDS.find((e) => e.kind === g.kind) ?? EXCEPTION_KINDS[idx % EXCEPTION_KINDS.length];
-          const label = g.label ?? spec?.defaultLabel ?? g.kind;
-          const description = g.description ?? spec?.descriptionHint ?? '';
-          const count = Number(g.count ?? 0);
-          const rows: any[] = g.rows ?? [];
-          const isExpanded = expandedKinds.has(g.kind);
-          return (
-            <div
-              key={g.kind}
-              className={`bg-white border rounded-2xl shadow-sm overflow-hidden transition-colors ${
-                count > 0 ? 'border-red-200' : 'border-gray-200'
-              }`}
+      <Card>
+        <CardBody className="space-y-3">
+          {/* Mobile / tablet: single entry point to the date-range filters. */}
+          <div className="flex items-center gap-2 lg:hidden">
+            <Button
+              variant="secondary"
+              leadingIcon={<Filter className="h-4 w-4" aria-hidden="true" />}
+              onClick={() => setFiltersOpen(true)}
             >
+              Filters{activeFilters.length > 0 ? ` (${activeFilters.length})` : ''}
+            </Button>
+          </div>
+
+          {/* Desktop: inline filter fields (same semantics as the Drawer). */}
+          <div className="hidden gap-4 lg:grid lg:grid-cols-3">
+            {filterFields}
+          </div>
+
+          {/* Removable active-filter chips. */}
+          {activeFilters.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {activeFilters.map((c) => (
+                <span
+                  key={c.key}
+                  className="inline-flex max-w-full items-center gap-1 rounded-badge border border-line-200 bg-surface-muted py-1 pl-2.5 pr-1 text-caption text-ink-700"
+                >
+                  <span className="font-medium text-ink-500">{c.label}:</span>
+                  <span className="truncate">{c.value}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove filter: ${c.label}`}
+                    className="rounded-full p-0.5 text-ink-400 transition-colors duration-[var(--dur-micro)] hover:bg-line-100 hover:text-ink-700"
+                    onClick={() => clearFilter(c.key)}
+                  >
+                    <span aria-hidden="true">×</span>
+                  </button>
+                </span>
+              ))}
               <button
                 type="button"
-                onClick={() => toggleKind(g.kind)}
-                className="w-full text-left px-5 py-4 flex flex-wrap items-center gap-3 hover:bg-gray-50 transition-colors"
+                className="rounded-control px-2 py-1 text-caption font-medium text-brand-600 transition-colors duration-[var(--dur-micro)] hover:bg-brand-50"
+                onClick={clearFilters}
               >
-                <div className={`inline-flex items-center justify-center w-9 h-9 rounded-xl shrink-0 ${
-                  count > 0 ? 'bg-red-100 text-red-700' : 'bg-gray-100 text-gray-500'
-                }`}>
-                  <ShieldAlert className="h-5 w-5" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className={`font-bold ${count > 0 ? 'text-red-800' : 'text-gray-700'}`}>
-                      <AlertOctagon className="h-3.5 w-3.5 inline mr-1 opacity-70" />
-                      {label}
-                    </span>
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-black ${
-                      count > 0 ? 'bg-red-100 text-red-800' : 'bg-gray-200 text-gray-600'
-                    }`}>
-                      {count.toLocaleString()}
-                    </span>
-                    <span className="text-[10px] uppercase tracking-wider font-mono text-gray-400">{g.kind}</span>
-                  </div>
-                  <p className="text-xs text-gray-600 mt-0.5 truncate">{description}</p>
-                </div>
-                <a
-                  href={deepLinkFacet(g.kind)}
-                  onClick={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md text-xs font-semibold border border-gray-200 text-gray-700 bg-white hover:bg-amber-50 hover:border-amber-300 transition-colors"
-                >
-                  Drill-down <ExternalLink className="h-3 w-3" />
-                </a>
-                {isExpanded ? (
-                  <ChevronDown className="h-5 w-5 text-gray-500 shrink-0" />
-                ) : (
-                  <ChevronRight className="h-5 w-5 text-gray-500 shrink-0" />
-                )}
+                Clear all
               </button>
-
-              {isExpanded && (
-                <div className="border-t border-gray-100 bg-gray-50/50">
-                  <div className="overflow-x-auto">
-                    <table className="min-w-full text-xs">
-                      <thead className="bg-gray-100">
-                        <tr>
-                          <th className="px-3 py-2 text-left font-semibold text-gray-700 border-b">Ref / ID</th>
-                          <th className="px-3 py-2 text-left font-semibold text-gray-700 border-b">Student</th>
-                          <th className="px-3 py-2 text-left font-semibold text-gray-700 border-b">Matric</th>
-                          <th className="px-3 py-2 text-left font-semibold text-gray-700 border-b">Receipt</th>
-                          <th className="px-3 py-2 text-right font-semibold text-gray-700 border-b">Amount</th>
-                          <th className="px-3 py-2 text-left font-semibold text-gray-700 border-b">Note / Detail</th>
-                          <th className="px-3 py-2 text-left font-semibold text-gray-700 border-b">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {rows.length === 0 && (
-                          <tr>
-                            <td colSpan={7} className="p-8 text-center text-gray-500">
-                              Try expanding the date range filter.
-                            </td>
-                          </tr>
-                        )}
-                        {rows.map((r: any, i: number) => (
-                          <tr key={i} className="border-b border-gray-100 hover:bg-amber-50/40 transition-colors">
-                            <td className="px-3 py-1.5 font-mono whitespace-nowrap">
-                              {r.transactionReference ?? r.transactionId ?? r.id ?? r.reference ?? '—'}
-                            </td>
-                            <td className="px-3 py-1.5">
-                              {r.studentName ?? ([r.firstName, r.lastName].filter(Boolean).join(' ') || '—')}
-                            </td>
-                            <td className="px-3 py-1.5 font-mono">{r.matricNumber ?? '—'}</td>
-                            <td className="px-3 py-1.5 font-mono">{r.receiptNumber ?? '—'}</td>
-                            <td className="px-3 py-1.5 text-right font-mono tabular-nums">
-                              {r.amount != null ? fmtNGN(r.amount) : r.totalAmount != null ? fmtNGN(r.totalAmount) : '—'}
-                            </td>
-                            <td className="px-3 py-1.5 text-gray-600 max-w-xs truncate">
-                              {r.note ?? r.message ?? r.detail ?? r.description ?? '—'}
-                            </td>
-                            <td className="px-3 py-1.5 whitespace-nowrap">
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => openTxDrawer(r)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-gray-300 bg-white text-gray-700 hover:bg-amber-50 hover:border-amber-300 text-[11px] font-semibold"
-                                  title="Open transaction details drawer"
-                                >
-                                  Details
-                                </button>
-                                {r.studentId && (
-                                  <a
-                                    href={`/bursary/reports/student-statement?studentId=${encodeURIComponent(r.studentId)}`}
-                                    className="inline-flex items-center gap-1 px-2 py-1 rounded border border-gray-300 bg-white text-gray-700 hover:bg-blue-50 hover:border-blue-300 text-[11px] font-semibold"
-                                    title="View student statement"
-                                  >
-                                    Student <ExternalLink className="h-3 w-3" />
-                                  </a>
-                                )}
-                                <a
-                                  href={deepLinkFacet(g.kind)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-gray-300 bg-white text-gray-700 hover:bg-emerald-50 hover:border-emerald-300 text-[11px] font-semibold"
-                                  title="Drill down to payment register facet"
-                                >
-                                  Register <ExternalLink className="h-3 w-3" />
-                                </a>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
             </div>
-          );
-        })}
+          )}
+        </CardBody>
+      </Card>
+
+      {/* Refetch failure with data already on screen — `err` is sanitised (§48). */}
+      {err && data && (
+        <Alert tone="danger" title="Could not refresh reconciliation exceptions">
+          <p>{err}</p>
+          <div className="mt-2">
+            <Button variant="secondary" size="sm" onClick={() => fetchExceptions()}>Retry</Button>
+          </div>
+        </Alert>
+      )}
+
+      <div className="space-y-3">
+        {loading && !data ? (
+          <TableWrap>
+            <TableSkeleton rows={6} cols={7} />
+          </TableWrap>
+        ) : !data && err ? (
+          <TableWrap>
+            <ErrorState
+              title="Failed to load reconciliation exceptions"
+              description={err}
+              action={<Button variant="secondary" onClick={() => fetchExceptions()}>Retry</Button>}
+            />
+          </TableWrap>
+        ) : categories.length === 0 ? (
+          <TableWrap>
+            <EmptyState
+              icon={<ShieldAlert className="h-6 w-6" aria-hidden="true" />}
+              title={activeFilters.length > 0 ? 'No exceptions match the current filters' : 'No reconciliation exceptions'}
+              description={
+                activeFilters.length > 0
+                  ? 'Try widening the date range or clearing the class filter.'
+                  : 'No exceptions were detected for the selected period.'
+              }
+              action={
+                activeFilters.length > 0 ? (
+                  <Button variant="secondary" onClick={clearFilters}>Clear filters</Button>
+                ) : undefined
+              }
+            />
+          </TableWrap>
+        ) : (
+          categories.map((g: any, idx: number) => {
+            const spec = EXCEPTION_KINDS.find((e) => e.kind === g.kind) ?? EXCEPTION_KINDS[idx % EXCEPTION_KINDS.length];
+            const label = g.label ?? spec?.defaultLabel ?? g.kind;
+            const description = g.description ?? spec?.descriptionHint ?? '';
+            const count = Number(g.count ?? 0);
+            const rows: any[] = g.rows ?? [];
+            const isExpanded = expandedKinds.has(g.kind);
+            return (
+              <Card key={g.kind} className="overflow-hidden">
+                <div className="flex flex-wrap items-center gap-3 px-5 py-4">
+                  <button
+                    type="button"
+                    onClick={() => toggleKind(g.kind)}
+                    aria-expanded={isExpanded}
+                    className="group flex min-w-0 flex-1 items-center gap-3 rounded-control text-left"
+                  >
+                    <span
+                      className={cn(
+                        'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-control',
+                        count > 0 ? 'bg-danger-soft text-danger' : 'bg-line-100 text-ink-500',
+                      )}
+                    >
+                      <ShieldAlert className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-card-title text-ink-900 transition-colors group-hover:text-brand-700">{label}</span>
+                        <Badge tone={count > 0 ? 'danger' : 'neutral'}>{count.toLocaleString()}</Badge>
+                        <span className="font-mono text-caption text-ink-400">{g.kind}</span>
+                      </span>
+                      <span className="mt-0.5 block truncate text-body-sm text-ink-500">{description}</span>
+                    </span>
+                    {isExpanded
+                      ? <ChevronDown className="h-5 w-5 shrink-0 text-ink-400" aria-hidden="true" />
+                      : <ChevronRight className="h-5 w-5 shrink-0 text-ink-400" aria-hidden="true" />}
+                  </button>
+                  <a
+                    href={deepLinkFacet(g.kind)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-control border border-line-200 bg-surface px-2.5 py-1.5 text-caption font-semibold text-ink-700 transition-colors duration-[var(--dur-micro)] hover:border-brand-200 hover:bg-brand-50"
+                  >
+                    Drill-down <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                </div>
+
+                {isExpanded && (
+                  <div className="border-t border-line-100">
+                    {/* Mobile: stacked cards — never a desktop-width table (§5). */}
+                    <ul className="space-y-3 p-4 md:hidden">
+                      {rows.length === 0 && (
+                        <li className="text-body-sm text-ink-500">Try expanding the date range filter.</li>
+                      )}
+                      {rows.map((r: any, i: number) => (
+                        <li key={i} className="rounded-card border border-line-200 bg-surface p-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="truncate font-mono text-body-sm text-ink-900">
+                                {r.transactionReference ?? r.transactionId ?? r.id ?? r.reference ?? '—'}
+                              </div>
+                              <div className="mt-1 text-body-sm text-ink-700">
+                                {r.studentName ?? ([r.firstName, r.lastName].filter(Boolean).join(' ') || '—')}
+                              </div>
+                              <div className="mt-0.5 font-mono text-caption text-ink-500">{r.matricNumber ?? '—'}</div>
+                              <div className="mt-0.5 font-mono text-caption text-ink-500">Receipt: {r.receiptNumber ?? '—'}</div>
+                            </div>
+                            <div className="shrink-0 text-right font-mono text-body-sm tabular-nums text-ink-900">
+                              {r.amount != null ? fmtNGN(r.amount) : r.totalAmount != null ? fmtNGN(r.totalAmount) : '—'}
+                            </div>
+                          </div>
+                          <p className="mt-2 text-body-sm text-ink-500">{r.note ?? r.message ?? r.detail ?? r.description ?? '—'}</p>
+                          <div className="mt-3 flex flex-wrap items-center gap-2">
+                            <Button variant="secondary" size="sm" onClick={() => openTxDrawer(r)}>Details</Button>
+                            {r.studentId && (
+                              <a
+                                href={`/bursary/reports/student-statement?studentId=${encodeURIComponent(r.studentId)}`}
+                                className="inline-flex items-center gap-1 rounded-control border border-line-200 bg-surface px-2.5 py-1.5 text-caption font-semibold text-ink-700 transition-colors duration-[var(--dur-micro)] hover:border-brand-200 hover:bg-brand-50"
+                              >
+                                Student <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                              </a>
+                            )}
+                            <a
+                              href={deepLinkFacet(g.kind)}
+                              className="inline-flex items-center gap-1 rounded-control border border-line-200 bg-surface px-2.5 py-1.5 text-caption font-semibold text-ink-700 transition-colors duration-[var(--dur-micro)] hover:border-brand-200 hover:bg-brand-50"
+                            >
+                              Register <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                            </a>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+
+                    {/* ≥md: column-reduced table (low-priority columns reveal at lg/xl). */}
+                    <div className="hidden overflow-x-auto md:block">
+                      <Table>
+                        <THead>
+                          <tr>
+                            <TH>Ref / ID</TH>
+                            <TH>Student</TH>
+                            <TH>Matric</TH>
+                            <TH className="hidden lg:table-cell">Receipt</TH>
+                            <TH className="text-right">Amount</TH>
+                            <TH className="hidden xl:table-cell">Note / Detail</TH>
+                            <TH>Actions</TH>
+                          </tr>
+                        </THead>
+                        <TBody>
+                          {rows.length === 0 && (
+                            <TR>
+                              <TD colSpan={7} className="py-8 text-center text-ink-500">Try expanding the date range filter.</TD>
+                            </TR>
+                          )}
+                          {rows.map((r: any, i: number) => (
+                            <TR key={i}>
+                              <TD className="whitespace-nowrap font-mono text-body-sm">{r.transactionReference ?? r.transactionId ?? r.id ?? r.reference ?? '—'}</TD>
+                              <TD className="whitespace-nowrap">{r.studentName ?? ([r.firstName, r.lastName].filter(Boolean).join(' ') || '—')}</TD>
+                              <TD className="whitespace-nowrap font-mono text-body-sm">{r.matricNumber ?? '—'}</TD>
+                              <TD className="hidden whitespace-nowrap font-mono text-body-sm lg:table-cell">{r.receiptNumber ?? '—'}</TD>
+                              <TD className="whitespace-nowrap text-right font-mono tabular-nums">
+                                {r.amount != null ? fmtNGN(r.amount) : r.totalAmount != null ? fmtNGN(r.totalAmount) : '—'}
+                              </TD>
+                              <TD className="hidden max-w-xs truncate xl:table-cell">{r.note ?? r.message ?? r.detail ?? r.description ?? '—'}</TD>
+                              <TD className="whitespace-nowrap">
+                                <div className="flex items-center gap-1.5">
+                                  <Button variant="secondary" size="sm" onClick={() => openTxDrawer(r)}>Details</Button>
+                                  {r.studentId && (
+                                    <a
+                                      href={`/bursary/reports/student-statement?studentId=${encodeURIComponent(r.studentId)}`}
+                                      className="inline-flex items-center gap-1 rounded-control border border-line-200 bg-surface px-2.5 py-1.5 text-caption font-semibold text-ink-700 transition-colors duration-[var(--dur-micro)] hover:border-brand-200 hover:bg-brand-50"
+                                    >
+                                      Student <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                                    </a>
+                                  )}
+                                  <a
+                                    href={deepLinkFacet(g.kind)}
+                                    className="inline-flex items-center gap-1 rounded-control border border-line-200 bg-surface px-2.5 py-1.5 text-caption font-semibold text-ink-700 transition-colors duration-[var(--dur-micro)] hover:border-brand-200 hover:bg-brand-50"
+                                  >
+                                    Register <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                                  </a>
+                                </div>
+                              </TD>
+                            </TR>
+                          ))}
+                        </TBody>
+                      </Table>
+                    </div>
+                  </div>
+                )}
+              </Card>
+            );
+          })
+        )}
       </div>
+
+      {/* Mobile / tablet filter drawer — identical fields to the inline desktop bar. */}
+      <Drawer
+        isOpen={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        title="Filters"
+        description="Refine the exception report by date range."
+        side="right"
+        size="md"
+        footer={
+          <>
+            <Button variant="ghost" onClick={clearFilters}>Clear filters</Button>
+            <Button onClick={() => setFiltersOpen(false)}>Apply</Button>
+          </>
+        }
+      >
+        <div className="grid grid-cols-1 gap-4">{filterFields}</div>
+      </Drawer>
 
       <TxnDetailsDrawer
         isOpen={drawerOpen}

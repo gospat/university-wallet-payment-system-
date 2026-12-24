@@ -1,6 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Zap, CreditCard, Send, CheckCircle2, Copy, AlertTriangle } from 'lucide-react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
+import { Zap, CreditCard, Send, Copy } from 'lucide-react';
 import MatricStudentInput from './MatricStudentInput';
+import { Alert, Badge, Button, Field, Input, Select, Textarea } from '../../components/ui';
+import { cn } from '../../lib/cn';
 import type { MatricStudentResp } from '../../services/adminFees';
 import feeApi, {
   type CreateDirectStudentBillInput,
@@ -39,11 +41,11 @@ const toISODate = (s: string | null | undefined) =>
   s ? new Date(s).toISOString().slice(0, 10) : '';
 
 const SectionTitle: React.FC<{ num: 1 | 2 | 3; text: string }> = ({ num, text }) => (
-  <div className="flex items-center gap-2 mb-2">
-    <div className="h-6 w-6 rounded-full bg-blue-600 text-white text-[11px] font-bold flex items-center justify-center">
+  <div className="mb-3 flex items-center gap-2.5">
+    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-500 text-badge font-bold text-white">
       {num}
-    </div>
-    <div className="text-sm font-semibold text-gray-900">{text}</div>
+    </span>
+    <h3 className="text-body font-semibold text-ink-900">{text}</h3>
   </div>
 );
 
@@ -54,6 +56,14 @@ const DirectBillForm: React.FC<DirectBillFormProps> = ({
   onCancel,
   initialMatric = '',
 }) => {
+  const uid = useId();
+  const feeSelectId = `${uid}-fee`;
+  const adhocNameId = `${uid}-adhoc-name`;
+  const adhocCatId = `${uid}-adhoc-cat`;
+  const amountId = `${uid}-amount`;
+  const deadlineId = `${uid}-deadline`;
+  const noteId = `${uid}-note`;
+
   const [matric, setMatric] = useState(initialMatric);
   const [resolved, setResolved] = useState<MatricStudentResp | null>(null);
   const [resolveErr, setResolveErr] = useState<string | null>(null);
@@ -190,7 +200,7 @@ const DirectBillForm: React.FC<DirectBillFormProps> = ({
   };
 
   return (
-    <form onSubmit={handleSubmit} className={`space-y-5 ${compact ? '' : 'px-1'}`}>
+    <form onSubmit={handleSubmit} className={cn('space-y-5', !compact && 'px-1')}>
       <div>
         <SectionTitle num={1} text="Identify the Student" />
         <MatricStudentInput
@@ -213,59 +223,60 @@ const DirectBillForm: React.FC<DirectBillFormProps> = ({
 
       <div>
         <SectionTitle num={2} text="Choose what to bill" />
-        <div className="flex rounded-lg border border-gray-200 bg-white p-1 gap-1 mb-3">
+        <div className="mb-3 flex gap-1 rounded-control border border-line-200 bg-surface p-1">
           <button
             type="button"
             onClick={() => setMode('existing')}
-            className={`flex-1 px-3 py-2 rounded-md text-sm font-medium transition-colors flex items-center justify-center gap-1.5 ${
-              mode === 'existing'
-                ? 'bg-blue-600 text-white'
-                : 'text-gray-700 hover:bg-gray-100'
-            }`}
+            aria-pressed={mode === 'existing'}
+            className={cn(
+              'flex flex-1 items-center justify-center gap-1.5 rounded-control px-3 py-2 text-body-sm font-medium transition-colors',
+              mode === 'existing' ? 'bg-brand-500 text-white' : 'text-ink-600 hover:bg-line-100',
+            )}
           >
-            <CreditCard className="h-4 w-4" /> Bill from Catalogue
+            <CreditCard className="h-4 w-4" aria-hidden />
+            Bill from Catalogue
           </button>
           <button
             type="button"
             onClick={() => setMode('adhoc')}
-            className={`flex-1 px-3 py-2 rounded-md text-sm font-medium transition-colors flex items-center justify-center gap-1.5 ${
-              mode === 'adhoc'
-                ? 'bg-amber-600 text-white'
-                : 'text-gray-700 hover:bg-gray-100'
-            }`}
+            aria-pressed={mode === 'adhoc'}
+            className={cn(
+              'flex flex-1 items-center justify-center gap-1.5 rounded-control px-3 py-2 text-body-sm font-medium transition-colors',
+              mode === 'adhoc' ? 'bg-brand-500 text-white' : 'text-ink-600 hover:bg-line-100',
+            )}
           >
-            <Zap className="h-4 w-4" /> Ad-hoc Charge
+            <Zap className="h-4 w-4" aria-hidden />
+            Ad-hoc Charge
           </button>
         </div>
 
         {mode === 'existing' ? (
           <div className="space-y-2">
-            <label className="block text-xs text-gray-600 mb-1 font-medium">
-              Select from active bills catalogue
-            </label>
-            <select
-              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-              value={String(selectedFeeId)}
-              disabled={feesLoading}
-              onChange={(e) => {
-                setSelectedFeeId(e.target.value ? Number(e.target.value) : '');
-                if (!overrideAmount) setOverrideAmount('');
-                if (!overrideDeadline && selectedFee?.paymentDeadline) {
-                  /* keep cleared */
-                }
-              }}
-            >
-              <option value="">
-                {feesLoading ? 'Loading bills…' : '— Choose a bill from catalogue —'}
-              </option>
-              {fees.map((f) => (
-                <option key={f.id} value={f.id}>
-                  [{f.feeCode}] {f.name} · {f.academicSession} · {fmtNgn(f.amount)}
+            <Field label="Select from active bills catalogue" htmlFor={feeSelectId}>
+              <Select
+                id={feeSelectId}
+                value={String(selectedFeeId)}
+                disabled={feesLoading}
+                onChange={(e) => {
+                  setSelectedFeeId(e.target.value ? Number(e.target.value) : '');
+                  if (!overrideAmount) setOverrideAmount('');
+                  if (!overrideDeadline && selectedFee?.paymentDeadline) {
+                    /* keep cleared */
+                  }
+                }}
+              >
+                <option value="">
+                  {feesLoading ? 'Loading bills…' : '— Choose a bill from catalogue —'}
                 </option>
-              ))}
-            </select>
+                {fees.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    [{f.feeCode}] {f.name} · {f.academicSession} · {fmtNgn(f.amount)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
             {selectedFee && (
-              <div className="rounded-md border border-blue-100 bg-blue-50/60 px-3 py-2 text-xs text-blue-900 space-y-0.5">
+              <div className="space-y-0.5 rounded-control border border-brand-100 bg-brand-50 px-3 py-2 text-caption text-ink-700">
                 <div>
                   <span className="font-semibold">Scope:</span>{' '}
                   {[
@@ -279,55 +290,45 @@ const DirectBillForm: React.FC<DirectBillFormProps> = ({
                     .join(' · ') || 'Visible to every student'}
                 </div>
                 {selectedFee.description && (
-                  <div className="text-blue-800 opacity-90">{selectedFee.description}</div>
+                  <div className="text-ink-600">{selectedFee.description}</div>
                 )}
               </div>
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div className="md:col-span-2">
-              <label className="block text-xs text-gray-600 mb-1 font-medium">
-                Charge name <span className="text-red-500">*</span>
-              </label>
-              <input
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-                value={adhocName}
-                onChange={(e) => setAdhocName(e.target.value)}
-                placeholder="e.g. Late Registration Penalty — Semester 1"
-                maxLength={150}
-              />
+              <Field label="Charge name" htmlFor={adhocNameId} required>
+                <Input
+                  id={adhocNameId}
+                  value={adhocName}
+                  onChange={(e) => setAdhocName(e.target.value)}
+                  placeholder="e.g. Late Registration Penalty — Semester 1"
+                  maxLength={150}
+                />
+              </Field>
             </div>
             <div>
-              <label className="block text-xs text-gray-600 mb-1 font-medium">
-                Fee Category code
-              </label>
-              <input
-                className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm uppercase"
-                value={adhocCategory}
-                onChange={(e) => setAdhocCategory(e.target.value.toUpperCase())}
-                placeholder="OTHER (default)"
-                maxLength={20}
-                pattern="^[A-Z0-9_]{2,20}$"
-              />
-              <p className="text-[11px] text-gray-500 mt-1">
-                If this category doesn't exist, it will be created automatically.
-              </p>
+              <Field
+                label="Fee Category code"
+                htmlFor={adhocCatId}
+                helper="If this category doesn't exist, it will be created automatically."
+              >
+                <Input
+                  id={adhocCatId}
+                  className="uppercase"
+                  value={adhocCategory}
+                  onChange={(e) => setAdhocCategory(e.target.value.toUpperCase())}
+                  placeholder="OTHER (default)"
+                  maxLength={20}
+                  pattern="^[A-Z0-9_]{2,20}$"
+                />
+              </Field>
             </div>
-            <div>
-              <label className="block text-xs text-gray-600 mb-1 font-medium">
-                Assigned by
-              </label>
-              <div className="rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 flex items-center gap-2">
-                {actorRole === 'BURSARY' ? (
-                  <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                    BURSARY
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                    ADMIN
-                  </span>
-                )}
+            <div className="space-y-1.5">
+              <span className="block text-label text-ink-700">Assigned by</span>
+              <div className="flex h-10 items-center gap-2 rounded-control border border-line-200 bg-surface-muted px-3 text-caption text-ink-600">
+                <Badge tone={actorRole === 'BURSARY' ? 'warning' : 'brand'}>{actorRole}</Badge>
                 <span>Origin marked on receipt as Direct Bill.</span>
               </div>
             </div>
@@ -337,200 +338,166 @@ const DirectBillForm: React.FC<DirectBillFormProps> = ({
 
       <div>
         <SectionTitle num={3} text="Amount, due date & notes" />
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <div>
-            <label className="block text-xs text-gray-600 mb-1 font-medium">
-              Amount (NGN) <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="number"
-              min={0}
-              step="0.01"
-              className={`w-full rounded-md border px-3 py-2 text-sm ${
-                selectedFee &&
-                mode === 'existing' &&
-                overrideAmount === '' &&
-                Number(selectedFee.amount) > 0
-                  ? 'border-blue-300 bg-blue-50/40'
-                  : 'border-gray-300'
-              }`}
-              value={overrideAmount}
-              onChange={(e) => setOverrideAmount(e.target.value)}
-              placeholder={
-                mode === 'existing'
-                  ? selectedFee
-                    ? `Catalogue default: ${fmtNgn(selectedFee.amount)}`
-                    : 'Enter amount'
-                  : 'e.g. 25000.00'
+            <Field
+              label="Amount (NGN)"
+              htmlFor={amountId}
+              required
+              helper={
+                effectiveAmount ? (
+                  <>
+                    Bill amount:{' '}
+                    <span className="font-semibold tabular-nums text-ink-700">
+                      {fmtNgn(effectiveAmount)}
+                    </span>
+                  </>
+                ) : undefined
               }
-            />
-            {effectiveAmount && (
-              <p className="text-[11px] text-gray-500 mt-1">
-                Bill amount:{' '}
-                <span className="font-semibold text-gray-800 tabular-nums">
-                  {fmtNgn(effectiveAmount)}
-                </span>
-              </p>
-            )}
+            >
+              <Input
+                id={amountId}
+                type="number"
+                min={0}
+                step="0.01"
+                value={overrideAmount}
+                onChange={(e) => setOverrideAmount(e.target.value)}
+                placeholder={
+                  mode === 'existing'
+                    ? selectedFee
+                      ? `Catalogue default: ${fmtNgn(selectedFee.amount)}`
+                      : 'Enter amount'
+                    : 'e.g. 25000.00'
+                }
+              />
+            </Field>
           </div>
           <div>
-            <label className="block text-xs text-gray-600 mb-1 font-medium">
-              Payment deadline
-            </label>
-            <input
-              type="date"
-              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-              value={overrideDeadline}
-              onChange={(e) => setOverrideDeadline(e.target.value)}
-            />
-            {effectiveDeadline && (
-              <p className="text-[11px] text-gray-500 mt-1">
-                Due on:{' '}
-                <span className="font-medium text-gray-800">{fmtDate(effectiveDeadline)}</span>
-              </p>
-            )}
+            <Field
+              label="Payment deadline"
+              htmlFor={deadlineId}
+              helper={
+                effectiveDeadline ? (
+                  <>
+                    Due on:{' '}
+                    <span className="font-medium text-ink-700">{fmtDate(effectiveDeadline)}</span>
+                  </>
+                ) : undefined
+              }
+            >
+              <Input
+                id={deadlineId}
+                type="date"
+                value={overrideDeadline}
+                onChange={(e) => setOverrideDeadline(e.target.value)}
+              />
+            </Field>
           </div>
           <div className="md:col-span-2">
-            <label className="block text-xs text-gray-600 mb-1 font-medium">
-              Note or description to the student (optional)
-            </label>
-            <textarea
-              rows={2}
-              className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
-              value={noteToStudent}
-              onChange={(e) => setNoteToStudent(e.target.value)}
-              placeholder="Any specific explanation or instructions (e.g. Pay before course registration closes.)"
-              maxLength={500}
-            />
+            <Field label="Note or description to the student (optional)" htmlFor={noteId}>
+              <Textarea
+                id={noteId}
+                rows={2}
+                value={noteToStudent}
+                onChange={(e) => setNoteToStudent(e.target.value)}
+                placeholder="Any specific explanation or instructions (e.g. Pay before course registration closes.)"
+                maxLength={500}
+              />
+            </Field>
           </div>
         </div>
       </div>
 
       {submitErr && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 flex items-start gap-2">
-          <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-red-600" />
-          <div className="min-w-0 flex-1 space-y-2">
-            <div className="font-medium">{submitErr.title}</div>
-            {submitErr.details && submitErr.details.length > 0 && (
-              <ul className="space-y-1">
-                {submitErr.details.map((d, i) => (
-                  <li key={i} className="text-xs leading-relaxed pl-3 border-l-2 border-red-200/80 opacity-90">
-                    {d}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
+        <Alert tone="danger" title={submitErr.title}>
+          {submitErr.details && submitErr.details.length > 0 && (
+            <ul className="space-y-1">
+              {submitErr.details.map((d, i) => (
+                <li
+                  key={i}
+                  className="border-l-2 border-danger-line pl-3 text-helper leading-relaxed"
+                >
+                  {d}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Alert>
       )}
 
       {submitOk && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3.5 text-sm text-emerald-900 space-y-2">
-          <div className="flex items-center gap-2 font-semibold text-emerald-800">
-            <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-            {submitOk.created
+        <Alert
+          tone="success"
+          title={
+            submitOk.created
               ? 'Direct bill created & invoice generated'
-              : 'Idempotent match — bill already in place for this student'}
-            <span className="ml-auto text-[11px] uppercase tracking-wide font-semibold bg-emerald-100 px-2 py-0.5 rounded-full">
-              {submitOk.origin}
-            </span>
-          </div>
-          <dl className="grid grid-cols-2 gap-2 text-xs">
+              : 'Idempotent match — bill already in place for this student'
+          }
+          action={<Badge tone="success">{submitOk.origin}</Badge>}
+        >
+          <dl className="grid grid-cols-2 gap-2">
             <div>
-              <dt className="text-emerald-700/80">Student</dt>
-              <dd className="font-medium text-emerald-900">{submitOk.studentName}</dd>
+              <dt className="opacity-80">Student</dt>
+              <dd className="font-medium">{submitOk.studentName}</dd>
             </div>
             <div>
-              <dt className="text-emerald-700/80">Matric</dt>
-              <dd className="font-mono font-medium text-emerald-900">
-                {submitOk.matricNumber ?? '—'}
-              </dd>
+              <dt className="opacity-80">Matric</dt>
+              <dd className="font-mono font-medium">{submitOk.matricNumber ?? '—'}</dd>
             </div>
             <div>
-              <dt className="text-emerald-700/80">Fee</dt>
-              <dd className="font-medium text-emerald-900">{submitOk.feeName}</dd>
+              <dt className="opacity-80">Fee</dt>
+              <dd className="font-medium">{submitOk.feeName}</dd>
             </div>
             <div>
-              <dt className="text-emerald-700/80">Amount</dt>
+              <dt className="opacity-80">Amount</dt>
               <dd className="font-semibold tabular-nums">{fmtNgn(submitOk.amount)}</dd>
             </div>
             <div className="col-span-2">
-              <dt className="text-emerald-700/80">Invoice #</dt>
-              <dd className="font-mono font-bold flex items-center gap-2 flex-wrap">
+              <dt className="opacity-80">Invoice #</dt>
+              <dd className="flex flex-wrap items-center gap-2 font-mono font-bold">
                 <span>{submitOk.invoiceNumber}</span>
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="sm"
                   onClick={copyInv}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-emerald-300 bg-white hover:bg-emerald-100 text-emerald-800 text-[10px]"
+                  leadingIcon={<Copy className="h-3 w-3" aria-hidden />}
                 >
-                  <Copy className="h-3 w-3" />
                   {copied ? 'Copied!' : 'Copy'}
-                </button>
+                </Button>
               </dd>
             </div>
             <div>
-              <dt className="text-emerald-700/80">Assignment #</dt>
-              <dd className="font-mono text-emerald-900">#{submitOk.assignmentId}</dd>
+              <dt className="opacity-80">Assignment #</dt>
+              <dd className="font-mono">#{submitOk.assignmentId}</dd>
             </div>
             <div>
-              <dt className="text-emerald-700/80">Due</dt>
-              <dd className="font-medium text-emerald-900">{fmtDate(submitOk.deadline)}</dd>
+              <dt className="opacity-80">Due</dt>
+              <dd className="font-medium">{fmtDate(submitOk.deadline)}</dd>
             </div>
           </dl>
-          <p className="text-[11px] text-emerald-700/90 leading-snug">
+          <p className="mt-2 text-helper leading-snug opacity-90">
             This charge now appears on the student's dashboard — both in their{' '}
             <strong>Make Payment</strong> catalogue (pinned top, DIRECT BILL badge) and in their{' '}
             <strong>Payment History / Invoices</strong> list.
           </p>
-        </div>
+        </Alert>
       )}
 
-      <div className="flex items-center justify-end gap-2 pt-1">
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
         {onCancel && (
-          <button
-            type="button"
-            onClick={onCancel}
-            className="px-3 py-1.5 rounded-md border border-gray-300 text-sm text-gray-800 hover:bg-gray-50"
-          >
+          <Button type="button" variant="secondary" onClick={onCancel}>
             Cancel
-          </button>
+          </Button>
         )}
-        <button
+        <Button
           type="submit"
+          loading={submitting}
           disabled={!canSubmit}
-          className="px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 disabled:cursor-not-allowed text-white text-sm font-medium inline-flex items-center gap-1.5"
+          leadingIcon={<Send className="h-4 w-4" aria-hidden />}
         >
-          {submitting ? (
-            <>
-              <svg
-                className="animate-spin h-4 w-4"
-                xmlns="http://www.w3.org/2000/svg"
-                fill="none"
-                viewBox="0 0 24 24"
-              >
-                <circle
-                  className="opacity-25"
-                  cx="12"
-                  cy="12"
-                  r="10"
-                  stroke="currentColor"
-                  strokeWidth="4"
-                />
-                <path
-                  className="opacity-75"
-                  fill="currentColor"
-                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-                />
-              </svg>
-              Processing…
-            </>
-          ) : (
-            <>
-              <Send className="h-4 w-4" />
-              Assign Bill &amp; Notify Student
-            </>
-          )}
-        </button>
+          {submitting ? 'Processing…' : 'Assign Bill & Notify Student'}
+        </Button>
       </div>
     </form>
   );

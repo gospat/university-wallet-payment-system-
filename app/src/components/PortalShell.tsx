@@ -23,11 +23,15 @@ import {
   UserPlus,
   ListFilter,
   BarChart3,
+  Loader2,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import { i18n } from '../i18n/en';
 import { useAuth } from '../context/AuthContext';
 import { searchAdmin, AdminSearchResponse, SearchStudentRow } from '../services/searchApi';
 import { REPORTS_VIEW_PERMISSION_PREFIX } from './PrivateRoute';
+import { cn } from '../lib/cn';
 
 type Role = 'STUDENT' | 'ADMIN' | 'BURSARY';
 
@@ -73,10 +77,15 @@ interface NavGroup {
   items: NavItem[];
 }
 
-const ROLE_STYLES: Record<Role, { accent: string; bg: string; border: string; text: string }> = {
-  STUDENT: { accent: 'text-blue-600', bg: 'bg-blue-50', border: 'border-blue-600', text: 'text-blue-600' },
-  ADMIN: { accent: 'text-gray-700', bg: 'bg-gray-50', border: 'border-gray-700', text: 'text-gray-700' },
-  BURSARY: { accent: 'text-amber-600', bg: 'bg-amber-50', border: 'border-amber-600', text: 'text-amber-600' },
+/**
+ * Restrained role differentiation. The platform shares ONE design language;
+ * only the accent hue changes (Student = institutional blue, Admin = deep navy,
+ * Bursary = restrained gold). Semantics of each nav item are unchanged.
+ */
+const ROLE_ACCENT: Record<Role, { text: string; softBg: string }> = {
+  STUDENT: { text: 'text-brand-600', softBg: 'bg-brand-50' },
+  ADMIN: { text: 'text-navy-700', softBg: 'bg-line-100' },
+  BURSARY: { text: 'text-gold-600', softBg: 'bg-gold-50' },
 };
 
 const ROLE_ICON: Record<Role, React.ComponentType<{ className?: string }>> = {
@@ -90,6 +99,9 @@ const ROLE_LABEL: Record<Role, string> = {
   ADMIN: 'ADMIN',
   BURSARY: 'BURSARY',
 };
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const formatNGN = (value: string | number | null | undefined): string => {
   if (value === null || value === undefined || value === '') return '₦0';
@@ -372,42 +384,63 @@ const NavItemRow: React.FC<{
   item: NavItem;
   role: Role;
   activePath: string;
+  collapsed?: boolean;
   onItemClick?: () => void;
-}> = ({ item, role, activePath, onItemClick }) => {
-  const styles = ROLE_STYLES[role];
+}> = ({ item, role, activePath, collapsed = false, onItemClick }) => {
+  const accent = ROLE_ACCENT[role];
   const Icon = item.icon;
   const active = isActive(item.to, activePath, item.exact);
   const badgeValue = item.badge;
+  const showBadge = badgeValue !== undefined && badgeValue > 0;
 
-  const baseRowClass = [
-    'h-10 w-full flex items-center justify-between px-4 text-sm cursor-pointer',
-    item.sub ? 'pl-10' : '',
-    item.disabled ? 'pointer-events-none' : 'hover:bg-gray-50',
-    active
-      ? `border-l-2 ${styles.border} ${styles.bg} ${styles.text} font-semibold`
-      : 'border-l-2 border-transparent text-gray-700',
-  ].join(' ');
+  const rowClass = cn(
+    'group relative flex h-9 w-full items-center rounded-control text-body-sm font-medium',
+    'transition-colors duration-[var(--dur-micro)] ease-standard',
+    collapsed ? 'justify-center px-0' : 'gap-3 px-3',
+    item.disabled
+      ? 'pointer-events-none opacity-50'
+      : item.danger
+      ? 'text-danger hover:bg-danger-soft'
+      : active
+      ? cn(accent.softBg, accent.text)
+      : 'text-ink-600 hover:bg-surface-muted hover:text-ink-900',
+  );
+
+  const inner = (
+    <>
+      <Icon
+        className={cn('h-[18px] w-[18px] shrink-0', active ? accent.text : 'text-ink-400 group-hover:text-ink-600')}
+        aria-hidden="true"
+      />
+      {!collapsed && <span className="min-w-0 flex-1 truncate text-left">{item.label}</span>}
+      {!collapsed && showBadge && (
+        <span className="ml-1 inline-flex min-w-5 items-center justify-center rounded-badge bg-danger-soft px-1.5 py-0.5 text-badge text-danger ring-1 ring-inset ring-danger-line">
+          {badgeValue}
+        </span>
+      )}
+      {!collapsed && item.rightHint && (
+        <span className="ml-1 shrink-0 text-helper text-ink-400">{item.rightHint}</span>
+      )}
+      {collapsed && showBadge && (
+        <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-danger" aria-hidden="true" />
+      )}
+    </>
+  );
+
+  const title = collapsed ? item.label : undefined;
 
   if (item.onClick) {
     return (
       <button
         type="button"
+        title={title}
         onClick={() => {
           item.onClick?.();
           onItemClick?.();
         }}
-        className={`${baseRowClass} ${item.danger ? 'text-red-600 hover:bg-gray-50' : ''} border-0 bg-transparent text-left w-full`}
+        className={cn(rowClass, 'text-left')}
       >
-        <span className="flex items-center min-w-0 flex-1">
-          <Icon className="h-4 w-4 mr-3 shrink-0" />
-          <span className="truncate">{item.label}</span>
-        </span>
-        {badgeValue !== undefined && badgeValue > 0 && (
-          <span className="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 ml-2">
-            {badgeValue}
-          </span>
-        )}
-        {item.rightHint && <span className="text-xs text-gray-400 ml-2 shrink-0">{item.rightHint}</span>}
+        {inner}
       </button>
     );
   }
@@ -415,20 +448,12 @@ const NavItemRow: React.FC<{
   return (
     <Link
       to={item.to}
+      title={title}
       onClick={onItemClick}
-      className={baseRowClass}
+      className={rowClass}
       {...(active ? { 'aria-current': 'page' as const } : {})}
     >
-      <span className="flex items-center min-w-0 flex-1">
-        <Icon className="h-4 w-4 mr-3 shrink-0" />
-        <span className="truncate">{item.label}</span>
-      </span>
-      {badgeValue !== undefined && badgeValue > 0 && (
-        <span className="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 ml-2">
-          {badgeValue}
-        </span>
-      )}
-      {item.rightHint && <span className="text-xs text-gray-400 ml-2 shrink-0">{item.rightHint}</span>}
+      {inner}
     </Link>
   );
 };
@@ -472,17 +497,29 @@ const PortalShell: React.FC<PortalShellProps> = ({
   const { user } = useAuth();
   const isSuperAdmin = user?.role === 'ADMIN' && user?.isSuperAdmin === true;
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('bells.sidebar.collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchResults, setSearchResults] = useState<AdminSearchResponse | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [focusedRowIndex, setFocusedRowIndex] = useState<number>(-1);
+  // §7 — narrow viewports collapse the global search to a compact icon that
+  // expands the full field in place, so the search input never consumes the
+  // whole header width on a phone.
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
   const searchWrapRef = useRef<HTMLDivElement | null>(null);
+  const drawerPanelRef = useRef<HTMLDivElement | null>(null);
   const debounceTimerRef = useRef<number | null>(null);
 
-  const styles = ROLE_STYLES[role];
+  const accent = ROLE_ACCENT[role];
   const BrandIcon = ROLE_ICON[role];
 
   const navGroups = role === 'STUDENT'
@@ -558,18 +595,55 @@ const PortalShell: React.FC<PortalShellProps> = ({
   }, [searchResults]);
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem('bells.sidebar.collapsed', collapsed ? '1' : '0');
+    } catch {
+      /* storage unavailable — collapse state is simply not persisted */
+    }
+  }, [collapsed]);
+
+  // Mobile off-canvas nav: Escape close, resize-to-desktop close, focus trap,
+  // initial focus and background scroll lock.
+  useEffect(() => {
     if (!drawerOpen) return;
+    const panel = drawerPanelRef.current;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const focusables = (): HTMLElement[] =>
+      panel ? Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)) : [];
+    focusables()[0]?.focus();
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDrawerOpen(false);
+      if (e.key === 'Escape') {
+        setDrawerOpen(false);
+        return;
+      }
+      if (e.key !== 'Tab' || !panel) return;
+      const els = focusables();
+      if (els.length === 0) return;
+      const firstEl = els[0];
+      const lastEl = els[els.length - 1];
+      const activeEl = document.activeElement as HTMLElement | null;
+      if (e.shiftKey) {
+        if (activeEl === firstEl || !panel.contains(activeEl)) {
+          e.preventDefault();
+          lastEl.focus();
+        }
+      } else if (activeEl === lastEl || !panel.contains(activeEl)) {
+        e.preventDefault();
+        firstEl.focus();
+      }
     };
-    window.addEventListener('keydown', onKeyDown);
     const onResize = () => {
       if (window.innerWidth >= 768) setDrawerOpen(false);
     };
+    window.addEventListener('keydown', onKeyDown);
     window.addEventListener('resize', onResize);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('resize', onResize);
+      document.body.style.overflow = prevOverflow;
     };
   }, [drawerOpen]);
 
@@ -682,70 +756,102 @@ const PortalShell: React.FC<PortalShellProps> = ({
     setFocusedRowIndex(-1);
   };
 
-  const sidebarContent = (
-    <aside
-      className="h-full w-[256px] shrink-0 bg-white border-r border-gray-200 flex flex-col"
-    >
-      <div className="p-4 shrink-0">
-        <div className="flex items-center gap-2">
-          <BrandIcon className={`h-4 w-4 ${styles.accent}`} />
-          <span className="text-xl font-bold text-gray-900 truncate">{brand}</span>
-        </div>
-        <div className={`mt-1 text-xs uppercase tracking-wide ${styles.accent} font-semibold`}>
-          {ROLE_LABEL[role]}
-        </div>
+  const renderSidebar = (isCollapsed: boolean, onItemClick?: () => void) => (
+    <aside className="flex h-full w-full flex-col bg-surface">
+      <div
+        className={cn(
+          'flex h-[var(--header-h)] shrink-0 items-center border-b border-line-200',
+          isCollapsed ? 'justify-center px-0' : 'gap-3 px-4',
+        )}
+      >
+        <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-control', accent.softBg)}>
+          <BrandIcon className={cn('h-5 w-5', accent.text)} aria-hidden="true" />
+        </span>
+        {!isCollapsed && (
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-card-title text-ink-900">{brand}</div>
+            <div className={cn('truncate text-badge uppercase tracking-wider', accent.text)}>
+              {ROLE_LABEL[role]}
+            </div>
+          </div>
+        )}
       </div>
 
-      <nav className="flex-1 overflow-y-auto pb-4 pr-1 scrollbar-thin scrollbar-thumb-gray-200 scrollbar-track-transparent">
+      <nav
+        className="flex-1 space-y-0.5 overflow-y-auto px-3 py-3"
+        aria-label={`${ROLE_LABEL[role]} navigation`}
+      >
         {visibleNavGroups.length === 0 ? (
-          <div className="px-4 pt-6 pb-4">
+          <div className="pt-2">
             <div
               role="alert"
-              className="rounded-xl border border-amber-200 bg-amber-50 text-amber-900 px-4 py-3 text-sm"
+              className="rounded-card border border-warning-line bg-warning-soft px-3 py-3 text-body-sm text-warning"
             >
-              <div className="font-semibold mb-1">No menu items available</div>
-              <p className="text-xs leading-relaxed text-amber-800">
-                No menu items available for your role. Contact an administrator to request additional permissions.
-              </p>
+              <div className="font-semibold">No menu items available</div>
+              {!isCollapsed && (
+                <p className="mt-1 text-helper leading-relaxed">
+                  No menu items available for your role. Contact an administrator to request additional
+                  permissions.
+                </p>
+              )}
             </div>
           </div>
         ) : (
           visibleNavGroups.map((group, gi) => (
             <div key={gi}>
-              {group.title && (
-                <div className="px-4 pt-4 pb-2">
-                  <div className="flex items-center gap-2">
-                    {group.headingIcon && <group.headingIcon className="h-3.5 w-3.5 text-gray-400" />}
-                    <span className="text-xs font-semibold uppercase tracking-wider text-gray-500">
-                      {group.title}
-                    </span>
-                  </div>
+              {group.title && !isCollapsed && (
+                <div className="flex items-center gap-2 px-3 pb-1.5 pt-4">
+                  {group.headingIcon && <group.headingIcon className="h-3.5 w-3.5 text-ink-400" aria-hidden="true" />}
+                  <span className="text-badge uppercase tracking-wider text-ink-400">{group.title}</span>
                 </div>
               )}
-              <div>
+              {isCollapsed && gi > 0 && <div className="mx-2 my-2 border-t border-line-100" aria-hidden="true" />}
+              <div className="space-y-0.5">
                 {group.visibleItems.map((item, ii) => (
                   <NavItemRow
                     key={`${gi}-${ii}`}
                     item={item}
                     role={role}
                     activePath={activePath}
-                    onItemClick={() => setDrawerOpen(false)}
+                    collapsed={isCollapsed}
+                    onItemClick={onItemClick}
                   />
                 ))}
               </div>
             </div>
           ))
         )}
-
-        <div className="pt-4 mt-2 border-t border-gray-100">
-          <NavItemRow
-            item={logoutItem}
-            role={role}
-            activePath={activePath}
-            onItemClick={() => setDrawerOpen(false)}
-          />
-        </div>
       </nav>
+
+      <div className="shrink-0 space-y-0.5 border-t border-line-200 px-3 py-3">
+        <NavItemRow
+          item={logoutItem}
+          role={role}
+          activePath={activePath}
+          collapsed={isCollapsed}
+          onItemClick={onItemClick}
+        />
+        <button
+          type="button"
+          onClick={() => setCollapsed((v) => !v)}
+          className={cn(
+            'group hidden h-9 w-full items-center rounded-control text-body-sm font-medium text-ink-500',
+            'transition-colors duration-[var(--dur-micro)] ease-standard hover:bg-surface-muted hover:text-ink-900 md:flex',
+            isCollapsed ? 'justify-center px-0' : 'gap-3 px-3',
+          )}
+          aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          title={isCollapsed ? 'Expand sidebar' : undefined}
+        >
+          {isCollapsed ? (
+            <PanelLeftOpen className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+          ) : (
+            <>
+              <PanelLeftClose className="h-[18px] w-[18px] shrink-0 text-ink-400 group-hover:text-ink-600" aria-hidden="true" />
+              <span>Collapse</span>
+            </>
+          )}
+        </button>
+      </div>
     </aside>
   );
 
@@ -756,39 +862,59 @@ const PortalShell: React.FC<PortalShellProps> = ({
   );
 
   return (
-    <div className="min-h-screen h-screen bg-gray-50 flex overflow-hidden">
-      <div className="hidden md:flex shrink-0 sticky top-0 h-screen">
-        {sidebarContent}
+    <div className="flex h-screen overflow-hidden bg-page">
+      <div
+        className="hidden shrink-0 border-r border-line-200 md:block"
+        style={{
+          width: collapsed ? 'var(--sidebar-w-collapsed)' : 'var(--sidebar-w)',
+          transition: 'width var(--dur-sidebar) var(--ease-emphasized)',
+        }}
+      >
+        {renderSidebar(collapsed)}
       </div>
 
       {drawerOpen && (
-        <div className="fixed inset-0 z-40 md:hidden">
+        <div className="fixed inset-0 md:hidden" style={{ zIndex: 'var(--z-drawer)' }}>
           <div
-            className="absolute inset-0 bg-black/40"
+            className="ds-fade-in absolute inset-0 bg-ink-900/40"
             onClick={() => setDrawerOpen(false)}
+            aria-hidden="true"
           />
-          <div className="absolute left-0 top-0 h-full z-50">
-            {sidebarContent}
+          <div
+            ref={drawerPanelRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${ROLE_LABEL[role]} navigation`}
+            className="ds-slide-in-left absolute left-0 top-0 h-full shadow-drawer"
+            style={{ width: 'min(86vw, var(--sidebar-w))' }}
+          >
+            {renderSidebar(false, () => setDrawerOpen(false))}
           </div>
         </div>
       )}
 
-      <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
-        <header className="h-14 bg-white border-b border-gray-200 flex items-center px-4 gap-3 shrink-0 sticky top-0 z-20 shadow-sm">
+      <div className="flex h-screen min-w-0 flex-1 flex-col overflow-hidden">
+        <header
+          className="sticky top-0 flex h-[var(--header-h)] shrink-0 items-center gap-3 border-b border-line-200 bg-surface px-3 sm:px-4"
+          style={{ zIndex: 'var(--z-header)' }}
+        >
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
-            className="md:hidden p-2 -ml-2 rounded-lg hover:bg-gray-100"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-control text-ink-600 transition-colors duration-[var(--dur-micro)] hover:bg-surface-muted md:hidden"
             aria-label="Open menu"
           >
-            <Menu className="h-4 w-4 text-gray-700" />
+            <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
 
           {showGlobalSearch && (
-            <div ref={searchWrapRef} className="flex-1 max-w-xl mx-auto relative">
+            <div
+              ref={searchWrapRef}
+              className={cn('relative mx-auto w-full max-w-xl flex-1', !mobileSearchOpen && 'hidden sm:block')}
+            >
               <form onSubmit={handleSearchSubmit}>
                 <div className="relative">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
+                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" aria-hidden="true" />
                   <input
                     type="text"
                     value={searchQuery}
@@ -799,7 +925,7 @@ const PortalShell: React.FC<PortalShellProps> = ({
                       }
                     }}
                     placeholder={i18n.sidebar.searchPlaceholder}
-                    className="w-full h-9 pl-9 pr-9 rounded-lg border border-gray-200 text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-gray-300 focus:ring-1 focus:ring-gray-200"
+                    className="h-9 w-full rounded-control border border-line-200 bg-surface-muted pl-9 pr-9 text-body text-ink-900 placeholder-ink-400 transition-colors duration-[var(--dur-micro)] focus:border-brand-400 focus:bg-surface focus:outline-none"
                     aria-expanded={searchOpen}
                     aria-haspopup="listbox"
                     aria-controls="global-search-dropdown"
@@ -809,10 +935,10 @@ const PortalShell: React.FC<PortalShellProps> = ({
                     <button
                       type="button"
                       onClick={clearSearch}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 rounded hover:bg-gray-100"
+                      className="absolute right-2 top-1/2 inline-flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-control text-ink-400 hover:bg-line-100"
                       aria-label="Clear search"
                     >
-                      <X className="h-3.5 w-3.5 text-gray-400" />
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   )}
                 </div>
@@ -822,37 +948,33 @@ const PortalShell: React.FC<PortalShellProps> = ({
                 <div
                   id="global-search-dropdown"
                   role="listbox"
-                  className="absolute left-0 right-0 top-full mt-1 rounded-lg border border-gray-200 bg-white shadow-lg z-50 overflow-hidden max-h-[70vh] overflow-y-auto"
+                  className="ds-slide-down absolute left-0 right-0 top-full mt-2 max-h-[70vh] overflow-y-auto rounded-card border border-line-200 bg-surface shadow-dropdown"
+                  style={{ zIndex: 'var(--z-drawer)' }}
                 >
                   {searchLoading && (
-                    <div className="px-4 py-6 text-center">
-                      <div className="inline-flex items-center gap-2 text-sm text-gray-500">
-                        <svg className="animate-spin h-4 w-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                        </svg>
-                        Searching…
-                      </div>
+                    <div className="flex items-center justify-center gap-2 px-4 py-6 text-body-sm text-ink-500">
+                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      Searching…
                     </div>
                   )}
 
                   {!searchLoading && searchError && (
-                    <div className="px-4 py-6 text-center">
-                      <p className="text-sm text-red-600">{searchError}</p>
-                    </div>
+                    <div className="px-4 py-6 text-center text-body-sm text-danger">{searchError}</div>
                   )}
 
                   {!searchLoading && !searchError && !hasAnyResults && (
-                    <div className="px-4 py-6 text-center">
-                      <p className="text-sm text-gray-500">No results for "{searchQuery.trim()}".</p>
-                      <p className="text-xs text-gray-400 mt-1">Try a matric number, email, student name, payment reference, or receipt number.</p>
+                    <div className="px-4 py-8 text-center">
+                      <p className="text-body-sm text-ink-600">No results for "{searchQuery.trim()}".</p>
+                      <p className="mt-1 text-helper text-ink-400">
+                        Try a matric number, email, student name, payment reference, or receipt number.
+                      </p>
                     </div>
                   )}
 
                   {!searchLoading && !searchError && hasAnyResults && searchResults && (
-                    <div className="py-2">
+                    <div className="py-1.5">
                       {searchResults.students.length > 0 && (
-                        <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-500 bg-gray-50/60">
+                        <div className="bg-surface-muted px-3 py-1.5 text-badge uppercase tracking-wider text-ink-400">
                           Students
                         </div>
                       )}
@@ -864,20 +986,22 @@ const PortalShell: React.FC<PortalShellProps> = ({
                         return (
                           <div
                             key={`s-${student.id}`}
-                            className={`px-3 py-2.5 ${firstActionIdx === focusedRowIndex ? 'bg-gray-50' : ''}`}
+                            className={cn('px-3 py-2.5', firstActionIdx === focusedRowIndex && 'bg-surface-muted')}
                           >
-                            <div className="flex items-start justify-between gap-3 min-w-0">
+                            <div className="flex min-w-0 items-start justify-between gap-3">
                               <div className="min-w-0 flex-1">
-                                <div className="text-sm font-medium text-gray-900 truncate">{name}</div>
-                                <div className="text-xs text-gray-500 truncate mt-0.5">
+                                <div className="truncate text-body-sm font-medium text-ink-900">{name}</div>
+                                <div className="mt-0.5 truncate text-helper text-ink-500">
                                   {student.matricNumber && <span className="font-mono">{student.matricNumber}</span>}
-                                  {student.matricNumber && student.email && <span className="mx-1.5 text-gray-300">·</span>}
+                                  {student.matricNumber && student.email && (
+                                    <span className="mx-1.5 text-line-300">·</span>
+                                  )}
                                   {student.email && <span>{student.email}</span>}
                                 </div>
                               </div>
-                              <div className="text-right shrink-0">
-                                <div className="text-xs text-gray-400">Total Paid</div>
-                                <div className="text-sm font-semibold text-emerald-700">
+                              <div className="shrink-0 text-right">
+                                <div className="text-helper text-ink-400">Total Paid</div>
+                                <div className="text-body-sm font-semibold text-success">
                                   {formatNGN(student.totalPaid || 0)}
                                 </div>
                               </div>
@@ -898,14 +1022,15 @@ const PortalShell: React.FC<PortalShellProps> = ({
                                       setFocusedRowIndex(-1);
                                     }}
                                     onMouseEnter={() => setFocusedRowIndex(flatIdx)}
-                                    className={`inline-flex items-center gap-1.5 h-7 px-2 rounded-md text-xs font-medium border ${
+                                    className={cn(
+                                      'inline-flex h-7 items-center gap-1.5 rounded-control border px-2 text-helper font-medium transition-colors duration-[var(--dur-micro)]',
                                       isFocused
-                                        ? 'bg-blue-600 border-blue-600 text-white'
-                                        : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50 hover:border-gray-300'
-                                    }`}
+                                        ? 'border-brand-500 bg-brand-500 text-white'
+                                        : 'border-line-200 bg-surface text-ink-700 hover:border-line-300 hover:bg-surface-muted',
+                                    )}
                                     title={`${a.label} for ${name}`}
                                   >
-                                    <a.Icon className="h-3.5 w-3.5" />
+                                    <a.Icon className="h-3.5 w-3.5" aria-hidden="true" />
                                     {a.label}
                                   </Link>
                                 );
@@ -917,7 +1042,7 @@ const PortalShell: React.FC<PortalShellProps> = ({
 
                       {searchResults.payments.length > 0 && (
                         <>
-                          <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-500 bg-gray-50/60 mt-2">
+                          <div className="bg-surface-muted px-3 py-1.5 text-badge uppercase tracking-wider text-ink-400">
                             Payments
                           </div>
                           {searchResults.payments.map((p, i) => {
@@ -934,22 +1059,29 @@ const PortalShell: React.FC<PortalShellProps> = ({
                                   setFocusedRowIndex(-1);
                                 }}
                                 onMouseEnter={() => setFocusedRowIndex(flatIdx)}
-                                className={`block px-3 py-2 ${isFocused ? 'bg-gray-50' : ''}`}
+                                className={cn('block px-3 py-2', isFocused && 'bg-surface-muted')}
                               >
-                                <div className="flex items-center justify-between gap-3 min-w-0">
+                                <div className="flex min-w-0 items-center justify-between gap-3">
                                   <div className="min-w-0 flex-1">
-                                    <div className="text-sm font-mono text-gray-900 truncate">{p.reference}</div>
+                                    <div className="truncate font-mono text-body-sm text-ink-900">{p.reference}</div>
                                     {p.studentName && (
-                                      <div className="text-xs text-gray-500 truncate mt-0.5">{p.studentName}</div>
+                                      <div className="mt-0.5 truncate text-helper text-ink-500">{p.studentName}</div>
                                     )}
                                   </div>
-                                  <div className="text-right shrink-0">
-                                    <div className="text-sm font-semibold text-gray-900">{formatNGN(p.amount)}</div>
-                                    <div className={`text-xs font-medium ${
-                                      p.status === 'SUCCESS' ? 'text-emerald-600' :
-                                      p.status === 'PENDING' ? 'text-amber-600' :
-                                      p.status === 'FAILED' ? 'text-red-600' : 'text-gray-500'
-                                    }`}>
+                                  <div className="shrink-0 text-right">
+                                    <div className="text-body-sm font-semibold text-ink-900">{formatNGN(p.amount)}</div>
+                                    <div
+                                      className={cn(
+                                        'text-helper font-medium',
+                                        p.status === 'SUCCESS'
+                                          ? 'text-success'
+                                          : p.status === 'PENDING'
+                                          ? 'text-warning'
+                                          : p.status === 'FAILED'
+                                          ? 'text-danger'
+                                          : 'text-ink-500',
+                                      )}
+                                    >
                                       {p.status}
                                     </div>
                                   </div>
@@ -962,7 +1094,7 @@ const PortalShell: React.FC<PortalShellProps> = ({
 
                       {searchResults.receipts.length > 0 && (
                         <>
-                          <div className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-gray-500 bg-gray-50/60 mt-2">
+                          <div className="bg-surface-muted px-3 py-1.5 text-badge uppercase tracking-wider text-ink-400">
                             Receipts
                           </div>
                           {searchResults.receipts.map((r, i) => {
@@ -979,17 +1111,17 @@ const PortalShell: React.FC<PortalShellProps> = ({
                                   setFocusedRowIndex(-1);
                                 }}
                                 onMouseEnter={() => setFocusedRowIndex(flatIdx)}
-                                className={`block px-3 py-2 ${isFocused ? 'bg-gray-50' : ''}`}
+                                className={cn('block px-3 py-2', isFocused && 'bg-surface-muted')}
                               >
-                                <div className="flex items-center justify-between gap-3 min-w-0">
+                                <div className="flex min-w-0 items-center justify-between gap-3">
                                   <div className="min-w-0 flex-1">
-                                    <div className="text-sm font-mono text-gray-900 truncate">{r.receiptNumber}</div>
+                                    <div className="truncate font-mono text-body-sm text-ink-900">{r.receiptNumber}</div>
                                     {r.studentName && (
-                                      <div className="text-xs text-gray-500 truncate mt-0.5">{r.studentName}</div>
+                                      <div className="mt-0.5 truncate text-helper text-ink-500">{r.studentName}</div>
                                     )}
                                   </div>
-                                  <div className="text-right shrink-0">
-                                    <div className="text-sm font-semibold text-gray-900">{formatNGN(r.amount)}</div>
+                                  <div className="shrink-0 text-right text-body-sm font-semibold text-ink-900">
+                                    {formatNGN(r.amount)}
                                   </div>
                                 </div>
                               </Link>
@@ -1004,33 +1136,62 @@ const PortalShell: React.FC<PortalShellProps> = ({
             </div>
           )}
 
+          {/* §7 — portal context replaces the full-width search on narrow
+              screens while the search is collapsed, keeping header identity
+              without a field that consumes the whole width. */}
+          {showGlobalSearch && !mobileSearchOpen && (
+            <div className="flex flex-1 items-center justify-center gap-2 sm:hidden">
+              <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-control', accent.softBg)}>
+                <BrandIcon className={cn('h-4 w-4', accent.text)} aria-hidden="true" />
+              </span>
+              <span className="truncate text-body-sm font-medium text-ink-700">{brand}</span>
+            </div>
+          )}
+
           {!showGlobalSearch && <div className="flex-1" />}
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex shrink-0 items-center gap-1.5">
+            {showGlobalSearch && (
+              <button
+                type="button"
+                onClick={() => setMobileSearchOpen((v) => !v)}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-control text-ink-600 transition-colors duration-[var(--dur-micro)] hover:bg-surface-muted sm:hidden"
+                aria-label={mobileSearchOpen ? 'Close search' : 'Search'}
+                aria-expanded={mobileSearchOpen}
+              >
+                {mobileSearchOpen ? <X className="h-5 w-5" aria-hidden="true" /> : <Search className="h-5 w-5" aria-hidden="true" />}
+              </button>
+            )}
             <Link
               to={profilePath}
-              className="hidden sm:flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-gray-100 transition-colors"
+              className="hidden items-center gap-2 rounded-control px-2 py-1 transition-colors duration-[var(--dur-micro)] hover:bg-surface-muted sm:flex"
               aria-label="Open my profile"
               title="My Profile"
             >
-              <UserCircle2 className="h-4 w-4 text-gray-500" />
-              <div className="flex flex-col leading-tight">
-                <span className="text-sm text-gray-700 truncate max-w-[10rem]">{userText}</span>
-                {userEmail && <span className="text-xs text-gray-400 truncate max-w-[10rem]">{userEmail}</span>}
+              <UserCircle2 className="h-[18px] w-[18px] text-ink-400" aria-hidden="true" />
+              <div className="flex min-w-0 flex-col leading-tight">
+                <span className="max-w-[10rem] truncate text-body-sm font-medium text-ink-700">{userText}</span>
+                {userEmail && <span className="max-w-[10rem] truncate text-helper text-ink-400">{userEmail}</span>}
               </div>
             </Link>
+            <span className="hidden h-6 w-px bg-line-200 sm:block" aria-hidden="true" />
+            {/* §8 — logout is de-emphasised to an icon (labelled for a11y) so it
+                no longer competes with the page's primary actions. It remains
+                available from the navigation drawer on every viewport. */}
             <button
               type="button"
               onClick={onLogout}
-              className="text-sm text-red-600 hover:text-red-800 font-medium"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-control text-ink-500 transition-colors duration-[var(--dur-micro)] hover:bg-danger-soft hover:text-danger"
+              aria-label={i18n.sidebar.logout}
+              title={i18n.sidebar.logout}
             >
-              {i18n.sidebar.logout}
+              <LogOut className="h-[18px] w-[18px]" aria-hidden="true" />
             </button>
           </div>
         </header>
 
         <main className="flex-1 overflow-y-auto">
-          <div className="px-4 sm:px-6 lg:px-8 py-6">
+          <div className="mx-auto w-full px-4 py-5 sm:px-6 sm:py-6 lg:px-8" style={{ maxWidth: 'var(--container-max)' }}>
             {children}
           </div>
         </main>

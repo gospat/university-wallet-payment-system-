@@ -80,7 +80,7 @@ export const UniversityLogo: React.FC<UniversityLogoProps> = ({
   const content = (
     <div
       className={clsx(
-        'inline-flex items-center gap-3 select-none',
+        'inline-flex max-w-full min-w-0 items-center gap-3 select-none',
         onClick ? 'cursor-pointer' : '',
         className,
       )}
@@ -111,7 +111,7 @@ export const UniversityLogo: React.FC<UniversityLogoProps> = ({
             className={clsx(
               'font-extrabold tracking-tight truncate',
               sizePx < 40 ? 'text-sm' : sizePx < 72 ? 'text-base sm:text-lg' : 'text-lg sm:text-xl',
-              nameVariant === 'brand' ? 'text-[var(--brand-primary,#0e74cc)]' : 'text-gray-900',
+              nameVariant === 'brand' ? 'text-[var(--brand-primary,#0e74cc)]' : 'text-ink-900',
               nameClassName,
             )}
           >
@@ -119,7 +119,7 @@ export const UniversityLogo: React.FC<UniversityLogoProps> = ({
               (import.meta.env.VITE_UNIVERSITY_NAME as string | undefined) ||
               'Bells University of Technology'}
           </span>
-          <span className="text-[11px] text-gray-500 mt-0.5 truncate">
+          <span className="text-[11px] text-ink-500 mt-0.5 truncate">
             Bursary Payment Portal
           </span>
         </div>

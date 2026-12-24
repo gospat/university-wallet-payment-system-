@@ -2994,11 +2994,13 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
       };
       const hooksBefore = collectHooks(beforeEarlyReturn);
       const hooksAfter = collectHooks(afterEarlyReturn);
-      // A. Expected exact hook set before early return (closed + open render both execute these): 3 useState, 3 useEffect, 1 useMemo = 7
+      // A. Expected exact hook set before early return (closed + open render both execute these): 3 useState, 2 useEffect, 1 useMemo = 6
+      //    (Escape-to-close, focus trap and scroll lock now live in the shared Drawer primitive,
+      //     so the component-local Escape useEffect was removed.)
       expect(hooksBefore.filter((h) => h === 'useState')).toHaveLength(3);
-      expect(hooksBefore.filter((h) => h === 'useEffect')).toHaveLength(3);
+      expect(hooksBefore.filter((h) => h === 'useEffect')).toHaveLength(2);
       expect(hooksBefore.filter((h) => h === 'useMemo')).toHaveLength(1);
-      expect(hooksBefore).toHaveLength(7);
+      expect(hooksBefore).toHaveLength(6);
       // B. CRITICAL invariant: ZERO hooks AFTER the early return on the closed render path
       expect(hooksAfter).toHaveLength(0);
       // C. Explicit position-sensitive regression: `cooldownSecondsLeft = useMemo` only exists BEFORE early return in the original source file (never after)

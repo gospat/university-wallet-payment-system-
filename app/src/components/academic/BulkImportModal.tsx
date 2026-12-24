@@ -1,8 +1,10 @@
 import React, { useState, useRef, useMemo } from 'react';
-import { Download, UploadCloud, FileSpreadsheet, AlertTriangle, CheckCircle2, XCircle, Info, Loader2, StepForward } from 'lucide-react';
+import { Download, UploadCloud, FileSpreadsheet, AlertTriangle, CheckCircle2, StepForward } from 'lucide-react';
 import Modal from '../Modal';
 import { AcademicBulkKind, BulkImportResult, BulkRowError, bulkImport } from '../../services/academicApi';
 import { downloadBlob } from '../../services/api';
+import { Alert, Button } from '../ui';
+import { cn } from '../../lib/cn';
 
 const kindLabels: Record<AcademicBulkKind, { singular: string; plural: string; capital: string }> = {
   college: { singular: 'College', plural: 'Colleges', capital: 'COLLEGE' },
@@ -120,9 +122,9 @@ const BulkImportModal: React.FC<Props> = ({ kind, isOpen, onClose, onSuccess }) 
   };
 
   const stepBadgeClass = useMemo(() => {
-    if (kind === 'college') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
-    if (kind === 'department') return 'bg-amber-50 text-amber-700 border-amber-200';
-    return 'bg-indigo-50 text-indigo-700 border-indigo-200';
+    if (kind === 'college') return 'bg-success-soft text-success border-success-line';
+    if (kind === 'department') return 'bg-warning-soft text-warning border-warning-line';
+    return 'bg-brand-50 text-brand-700 border-brand-100';
   }, [kind]);
 
   return (
@@ -133,34 +135,30 @@ const BulkImportModal: React.FC<Props> = ({ kind, isOpen, onClose, onSuccess }) 
       size="xl"
       footer={
         <>
-          <button
-            onClick={handleClose}
-            disabled={submitting}
-            className="px-4 py-2 text-gray-600 hover:text-gray-800 font-medium text-sm disabled:opacity-50"
-          >
+          <Button variant="ghost" onClick={handleClose} disabled={submitting}>
             Close
-          </button>
-          <button
+          </Button>
+          <Button
             onClick={doUpload}
+            loading={submitting}
             disabled={submitting || !file}
-            className="inline-flex items-center gap-2 px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold disabled:opacity-50"
+            leadingIcon={<UploadCloud className="h-4 w-4" aria-hidden="true" />}
           >
-            {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <UploadCloud className="h-4 w-4" />}
             {submitting ? `Importing ${labels.plural}…` : `Import ${labels.plural}`}
-          </button>
+          </Button>
         </>
       }
     >
       <div className="space-y-5">
-        <div className={`border rounded-xl p-4 ${stepBadgeClass}`}>
+        <div className={`rounded-card border p-4 ${stepBadgeClass}`}>
           <div className="flex items-start gap-3">
-            <div className="flex-shrink-0 w-10 h-10 rounded-full bg-white border flex items-center justify-center font-bold text-sm">
-              <StepForward className="h-5 w-5" />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-line-200 bg-surface text-body-sm font-bold">
+              <StepForward className="h-5 w-5" aria-hidden="true" />
             </div>
             <div className="flex-1 space-y-1">
-              <div className="text-xs font-bold uppercase tracking-wider opacity-80">Hierarchy Step {instructions.step} of 3</div>
+              <div className="text-caption font-bold uppercase tracking-wider opacity-80">Hierarchy Step {instructions.step} of 3</div>
               <div className="font-semibold">{instructions.title}</div>
-              <ul className="space-y-1 text-sm mt-2 list-disc list-outside ml-5 opacity-95">
+              <ul className="ml-5 mt-2 list-disc list-outside space-y-1 text-body-sm opacity-95">
                 {instructions.bullets.map((b, i) => (
                   <li key={i}>{b}</li>
                 ))}
@@ -169,28 +167,20 @@ const BulkImportModal: React.FC<Props> = ({ kind, isOpen, onClose, onSuccess }) 
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="flex items-center gap-2 px-4 py-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-sm">
-            <CheckCircle2 className="h-5 w-5 flex-shrink-0" />
-            <div>
-              <div className="font-semibold">Supported formats</div>
-              <div className="text-emerald-700 text-xs">CSV, Excel .xlsx (max 20 MB)</div>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 px-4 py-3 bg-blue-50 border border-blue-200 rounded-xl text-blue-800 text-sm">
-            <Info className="h-5 w-5 flex-shrink-0" />
-            <div>
-              <div className="font-semibold">Parent matching</div>
-              <div className="text-blue-700 text-xs">By <b>Code</b> first (recommended), then numeric ID as fallback.</div>
-            </div>
-          </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <Alert tone="success" title="Supported formats">
+            CSV, Excel .xlsx (max 20 MB)
+          </Alert>
+          <Alert tone="info" title="Parent matching">
+            By <b>Code</b> first (recommended), then numeric ID as fallback.
+          </Alert>
         </div>
 
         <div>
-          <label className="block text-sm font-semibold text-gray-800 mb-2">
+          <div className="mb-2 text-label text-ink-700">
             Select {labels.plural} CSV / Excel File
-          </label>
-          <div className="border-2 border-dashed border-gray-300 hover:border-blue-400 rounded-2xl transition-colors bg-gray-50/50 p-6">
+          </div>
+          <div className="rounded-panel border-2 border-dashed border-line-300 bg-surface-muted/50 p-6 transition-colors hover:border-brand-500">
             <input
               ref={inputRef}
               type="file"
@@ -201,29 +191,29 @@ const BulkImportModal: React.FC<Props> = ({ kind, isOpen, onClose, onSuccess }) 
             />
             <label
               htmlFor={`bulk-upload-${kind}`}
-              className="flex flex-col items-center justify-center gap-2 cursor-pointer text-center"
+              className="flex cursor-pointer flex-col items-center justify-center gap-2 text-center"
             >
-              <div className="w-14 h-14 rounded-full bg-white shadow-sm border flex items-center justify-center">
-                <FileSpreadsheet className="h-7 w-7 text-blue-600" />
+              <div className="flex h-14 w-14 items-center justify-center rounded-full border border-line-200 bg-surface shadow-sm">
+                <FileSpreadsheet className="h-7 w-7 text-brand-600" aria-hidden="true" />
               </div>
-              <div className="font-semibold text-gray-800 text-sm">
+              <div className="text-body-sm font-semibold text-ink-700">
                 Click to select file or drag &amp; drop
               </div>
-              <div className="text-xs text-gray-500">Accepts .csv, .xlsx</div>
+              <div className="text-caption text-ink-500">Accepts .csv, .xlsx</div>
             </label>
             {file && (
-              <div className="mt-4 flex items-center justify-between px-4 py-3 bg-white border border-gray-200 rounded-xl">
-                <div className="flex items-center gap-3 min-w-0">
-                  <FileSpreadsheet className="h-5 w-5 text-green-600 flex-shrink-0" />
+              <div className="mt-4 flex items-center justify-between gap-3 rounded-control border border-line-200 bg-surface px-4 py-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <FileSpreadsheet className="h-5 w-5 shrink-0 text-success" aria-hidden="true" />
                   <div className="min-w-0">
-                    <div className="text-sm font-medium text-gray-900 truncate">{file.name}</div>
-                    <div className="text-xs text-gray-500">{(file.size / 1024).toFixed(1)} KB</div>
+                    <div className="truncate text-body-sm font-medium text-ink-900">{file.name}</div>
+                    <div className="text-caption text-ink-500">{(file.size / 1024).toFixed(1)} KB</div>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={(e) => { e.preventDefault(); setFile(null); if (inputRef.current) inputRef.current.value = ''; }}
-                  className="text-xs text-red-600 hover:text-red-700 font-semibold px-2 py-1 rounded hover:bg-red-50"
+                  className="rounded-control px-2 py-1 text-caption font-semibold text-danger transition-colors duration-[var(--dur-micro)] hover:bg-danger-soft"
                 >
                   Remove
                 </button>
@@ -231,41 +221,46 @@ const BulkImportModal: React.FC<Props> = ({ kind, isOpen, onClose, onSuccess }) 
             )}
           </div>
           {errorMsg && (
-            <div className="mt-3 flex items-start gap-2 px-3 py-2 bg-red-50 border border-red-200 rounded-lg text-sm text-red-800">
-              <XCircle className="h-5 w-5 flex-shrink-0 mt-0.5" />
-              <div className="flex-1 whitespace-pre-wrap break-words">{errorMsg}</div>
-            </div>
+            <Alert tone="danger" className="mt-3">
+              <span className="whitespace-pre-wrap break-words">{errorMsg}</span>
+            </Alert>
           )}
         </div>
 
         {result && (
-          <div className="border-t border-gray-200 pt-4 space-y-4">
+          <div className="space-y-4 border-t border-line-200 pt-4">
             <div className="grid grid-cols-3 gap-3">
-              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-center">
-                <div className="text-2xl font-bold text-emerald-700">{result.created ?? 0}</div>
-                <div className="text-xs font-semibold text-emerald-700 uppercase tracking-wide">Created</div>
+              <div className="rounded-card border border-success-line bg-success-soft p-3 text-center">
+                <div className="text-page-title font-bold text-success">{result.created ?? 0}</div>
+                <div className="text-caption font-semibold uppercase tracking-wide text-success">Created</div>
               </div>
-              <div className={`rounded-xl p-3 text-center ${
-                (result.skipped ?? 0) > 0
-                  ? 'bg-amber-50 border border-amber-200'
-                  : 'bg-gray-50 border border-gray-200'
-              }`}>
-                <div className={`text-2xl font-bold ${(result.skipped ?? 0) > 0 ? 'text-amber-700' : 'text-gray-600'}`}>
+              <div
+                className={cn(
+                  'rounded-card border p-3 text-center',
+                  (result.skipped ?? 0) > 0
+                    ? 'border-warning-line bg-warning-soft'
+                    : 'border-line-200 bg-surface-muted',
+                )}
+              >
+                <div className={cn('text-page-title font-bold', (result.skipped ?? 0) > 0 ? 'text-warning' : 'text-ink-600')}>
                   {result.skipped ?? 0}
                 </div>
-                <div className={`text-xs font-semibold uppercase tracking-wide ${(result.skipped ?? 0) > 0 ? 'text-amber-700' : 'text-gray-600'}`}>
+                <div className={cn('text-caption font-semibold uppercase tracking-wide', (result.skipped ?? 0) > 0 ? 'text-warning' : 'text-ink-600')}>
                   Skipped
                 </div>
               </div>
-              <div className={`rounded-xl p-3 text-center ${
-                (result.errors?.length ?? 0) > 0
-                  ? 'bg-red-50 border border-red-200'
-                  : 'bg-gray-50 border border-gray-200'
-              }`}>
-                <div className={`text-2xl font-bold ${(result.errors?.length ?? 0) > 0 ? 'text-red-700' : 'text-gray-600'}`}>
+              <div
+                className={cn(
+                  'rounded-card border p-3 text-center',
+                  (result.errors?.length ?? 0) > 0
+                    ? 'border-danger-line bg-danger-soft'
+                    : 'border-line-200 bg-surface-muted',
+                )}
+              >
+                <div className={cn('text-page-title font-bold', (result.errors?.length ?? 0) > 0 ? 'text-danger' : 'text-ink-600')}>
                   {result.errors?.length ?? 0}
                 </div>
-                <div className={`text-xs font-semibold uppercase tracking-wide ${(result.errors?.length ?? 0) > 0 ? 'text-red-700' : 'text-gray-600'}`}>
+                <div className={cn('text-caption font-semibold uppercase tracking-wide', (result.errors?.length ?? 0) > 0 ? 'text-danger' : 'text-ink-600')}>
                   Errors
                 </div>
               </div>
@@ -273,15 +268,15 @@ const BulkImportModal: React.FC<Props> = ({ kind, isOpen, onClose, onSuccess }) 
 
             {(result.createdItems?.length ?? 0) > 0 && (
               <div>
-                <div className="flex items-center gap-2 text-sm font-semibold text-emerald-800 mb-2">
-                  <CheckCircle2 className="h-4 w-4" /> Created {labels.plural}
+                <div className="mb-2 flex items-center gap-2 text-body-sm font-semibold text-success">
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Created {labels.plural}
                 </div>
-                <div className="max-h-28 overflow-y-auto border border-emerald-200 rounded-lg divide-y divide-emerald-100 bg-emerald-50/40">
+                <div className="max-h-28 divide-y divide-success-line overflow-y-auto rounded-control border border-success-line bg-success-soft/40">
                   {result.createdItems!.map((it) => (
-                    <div key={it.id} className="grid grid-cols-12 gap-2 px-3 py-1.5 text-xs">
-                      <div className="col-span-2 text-gray-500 font-mono">#{it.id}</div>
-                      <div className="col-span-3 font-mono font-semibold text-emerald-800">{it.code}</div>
-                      <div className="col-span-7 text-gray-800 truncate">{it.name}</div>
+                    <div key={it.id} className="grid grid-cols-12 gap-2 px-3 py-1.5 text-caption">
+                      <div className="col-span-2 font-mono text-ink-500">#{it.id}</div>
+                      <div className="col-span-3 font-mono font-semibold text-success">{it.code}</div>
+                      <div className="col-span-7 truncate text-ink-700">{it.name}</div>
                     </div>
                   ))}
                 </div>
@@ -290,32 +285,33 @@ const BulkImportModal: React.FC<Props> = ({ kind, isOpen, onClose, onSuccess }) 
 
             {(result.errors?.length ?? 0) > 0 && (
               <div>
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-red-800">
-                    <AlertTriangle className="h-4 w-4" /> Row Errors ({result.errors!.length})
+                <div className="mb-2 flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-body-sm font-semibold text-danger">
+                    <AlertTriangle className="h-4 w-4" aria-hidden="true" /> Row Errors ({result.errors!.length})
                   </div>
                   <button
+                    type="button"
                     onClick={downloadErrorsCsv}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-red-700 hover:text-red-800 px-2 py-1 rounded hover:bg-red-50"
+                    className="inline-flex items-center gap-1 rounded-control px-2 py-1 text-caption font-semibold text-danger transition-colors duration-[var(--dur-micro)] hover:bg-danger-soft"
                   >
-                    <Download className="h-3.5 w-3.5" /> Download errors.csv
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" /> Download errors.csv
                   </button>
                 </div>
-                <div className="max-h-56 overflow-y-auto border border-red-200 rounded-lg">
-                  <table className="min-w-full divide-y divide-red-200 text-xs">
-                    <thead className="bg-red-50 sticky top-0">
+                <div className="max-h-56 overflow-y-auto rounded-control border border-danger-line">
+                  <table className="min-w-full text-caption">
+                    <thead className="sticky top-0 bg-danger-soft">
                       <tr>
-                        <th className="text-left px-3 py-2 font-semibold text-red-800 w-16">Row #</th>
-                        <th className="text-left px-3 py-2 font-semibold text-red-800 w-56">Code / Name</th>
-                        <th className="text-left px-3 py-2 font-semibold text-red-800">Error Message</th>
+                        <th className="w-16 px-3 py-2 text-left font-semibold text-danger">Row #</th>
+                        <th className="w-56 px-3 py-2 text-left font-semibold text-danger">Code / Name</th>
+                        <th className="px-3 py-2 text-left font-semibold text-danger">Error Message</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-red-100 bg-white">
+                    <tbody className="divide-y divide-danger-line bg-surface">
                       {result.errors!.map((e: BulkRowError, i) => (
-                        <tr key={i} className="hover:bg-red-50/30">
-                          <td className="px-3 py-2 font-mono text-gray-700">{e.row}</td>
-                          <td className="px-3 py-2 font-medium text-gray-900 truncate max-w-[14rem]">{e.record}</td>
-                          <td className="px-3 py-2 text-red-800 whitespace-pre-wrap break-words">{e.message}</td>
+                        <tr key={i}>
+                          <td className="px-3 py-2 font-mono text-ink-600">{e.row}</td>
+                          <td className="max-w-[14rem] truncate px-3 py-2 font-medium text-ink-900">{e.record}</td>
+                          <td className="whitespace-pre-wrap break-words px-3 py-2 text-danger">{e.message}</td>
                         </tr>
                       ))}
                     </tbody>

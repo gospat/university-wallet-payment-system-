@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import api, { apiErrorMessage } from '../../services/api';
-import { ShieldCheck, Loader2, ArrowLeft, KeyRound, RefreshCw } from 'lucide-react';
+import { ShieldCheck, ArrowLeft, KeyRound, RefreshCw } from 'lucide-react';
+import { Alert, Button, Field, Input } from '../ui';
+import type { ButtonAccent } from '../ui';
 
 /**
  * SECOND-FACTOR (TOTP) CHALLENGE STEP — shared by all three login pages.
@@ -26,66 +28,22 @@ interface Props {
   onVerified: (result: { token: string; user: any; expiresInMs?: number }) => void;
   /** Return to the password form (the challenge token has been consumed/failed). */
   onBack: () => void;
-  /** Visual theme matching the hosting login page. */
+  /** Restrained portal accent matching the hosting login page. */
   variant?: MfaLoginVariant;
   /** Optional masked account hint (e.g. "a•••@bellsuniversity.edu.ng"). */
   accountHint?: string;
 }
 
 interface VariantTheme {
+  accent: ButtonAccent;
+  chip: string;
   icon: string;
-  iconRing: string;
-  heading: string;
-  subtext: string;
-  input: string;
-  label: string;
-  button: string;
-  link: string;
-  error: string;
-  idleRing: string;
 }
 
 const THEMES: Record<MfaLoginVariant, VariantTheme> = {
-  brand: {
-    icon: 'text-blue-600',
-    iconRing: 'bg-blue-100',
-    heading: 'text-gray-900',
-    subtext: 'text-gray-500',
-    input:
-      'border-gray-300 bg-white text-gray-900 focus:ring-blue-500 focus:border-blue-500',
-    label: 'text-gray-700',
-    button:
-      'bg-[var(--brand-primary,#0e74cc)] hover:bg-[var(--brand-primary-hover,#0b64b0)] text-white shadow-blue-200',
-    link: 'text-[var(--brand-primary,#0e74cc)] hover:text-blue-800',
-    error: 'bg-red-50 text-red-600 border-red-100',
-    idleRing: 'border-gray-200',
-  },
-  admin: {
-    icon: 'text-green-400',
-    iconRing: 'bg-gray-700 border border-gray-600',
-    heading: 'text-white',
-    subtext: 'text-gray-400',
-    input:
-      'border-gray-600 bg-gray-700 text-white placeholder-gray-500 focus:ring-green-500 focus:border-green-500',
-    label: 'text-gray-300',
-    button: 'bg-green-600 hover:bg-green-700 text-white shadow-green-900/20',
-    link: 'text-green-400 hover:text-green-300',
-    error: 'bg-red-900/30 text-red-400 border-red-900/50',
-    idleRing: 'border-green-500',
-  },
-  bursary: {
-    icon: 'text-amber-600',
-    iconRing: 'bg-amber-100 border border-amber-200',
-    heading: 'text-gray-900',
-    subtext: 'text-gray-500',
-    input:
-      'border-gray-300 bg-white text-gray-900 focus:ring-amber-500 focus:border-amber-500',
-    label: 'text-gray-700',
-    button: 'bg-amber-600 hover:bg-amber-700 text-white shadow-amber-200',
-    link: 'text-amber-700 hover:text-amber-900',
-    error: 'bg-red-50 text-red-600 border-red-100',
-    idleRing: 'border-amber-200',
-  },
+  brand: { accent: 'brand', chip: 'bg-brand-50', icon: 'text-brand-600' },
+  admin: { accent: 'navy', chip: 'bg-line-100', icon: 'text-navy-700' },
+  bursary: { accent: 'gold', chip: 'bg-gold-50', icon: 'text-gold-600' },
 };
 
 const MfaChallengeStep: React.FC<Props> = ({
@@ -143,39 +101,33 @@ const MfaChallengeStep: React.FC<Props> = ({
   };
 
   return (
-    <div className="text-center mb-2">
-      <div
-        className={`p-3 rounded-full w-16 h-16 flex items-center justify-center mx-auto mb-4 ${t.iconRing}`}
+    <div className="text-center">
+      <span
+        className={`mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-control ${t.chip}`}
       >
-        <ShieldCheck className={`h-8 w-8 ${t.icon}`} />
-      </div>
-      <h1 className={`text-2xl font-bold ${t.heading}`}>Two-factor verification</h1>
-      <p className={`${t.subtext} mt-2 text-sm leading-relaxed`}>
+        <ShieldCheck className={`h-6 w-6 ${t.icon}`} />
+      </span>
+      <h1 className="text-page-title text-ink-900">Two-factor verification</h1>
+      <p className="mx-auto mt-1.5 max-w-xs text-body-sm text-ink-500">
         {recoveryMode
           ? 'Enter one of the recovery codes you saved when you enabled two-factor authentication.'
           : 'Enter the 6-digit code from your authenticator app to finish signing in.'}
       </p>
       {accountHint && !recoveryMode && (
-        <p className={`${t.subtext} mt-1 text-xs`}>
-          Signing in as <span className="font-semibold">{accountHint}</span>
+        <p className="mt-1 text-caption text-ink-500">
+          Signing in as <span className="font-semibold text-ink-700">{accountHint}</span>
         </p>
       )}
 
       {error && (
-        <div
-          role="alert"
-          className={`mt-5 text-sm p-4 rounded-lg border text-left ${t.error}`}
-        >
+        <Alert tone="danger" className="mt-5 text-left">
           {error}
-        </div>
+        </Alert>
       )}
 
-      <form onSubmit={submit} className="mt-6 space-y-5 text-left">
-        <div>
-          <label className={`block text-sm font-medium mb-2 ${t.label}`}>
-            {recoveryMode ? 'Recovery code' : 'Authentication code'}
-          </label>
-          <input
+      <form onSubmit={submit} className="mt-6 space-y-4 text-left">
+        <Field label={recoveryMode ? 'Recovery code' : 'Authentication code'}>
+          <Input
             ref={inputRef}
             type="text"
             value={code}
@@ -186,33 +138,25 @@ const MfaChallengeStep: React.FC<Props> = ({
             spellCheck={false}
             maxLength={recoveryMode ? 24 : 6}
             placeholder={recoveryMode ? 'XXXXX-XXXXX' : '••••••'}
-            className={`w-full px-4 py-3 border rounded-lg outline-none transition-all text-center tracking-[0.5em] font-mono text-lg ${t.input}`}
+            className="text-center font-mono tracking-[0.35em]"
             disabled={loading}
           />
-        </div>
+        </Field>
 
-        <button
+        <Button
           type="submit"
+          accent={t.accent}
+          size="lg"
+          fullWidth
+          loading={loading}
           disabled={loading || !code.trim()}
-          className={`w-full font-bold py-3 rounded-lg transition-all transform hover:scale-[1.02] active:scale-95 disabled:opacity-70 disabled:cursor-not-allowed shadow-lg ${t.button}`}
+          leadingIcon={<KeyRound className="h-4 w-4" />}
         >
-          <span className="inline-flex items-center justify-center gap-2">
-            {loading ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Verifying…
-              </>
-            ) : (
-              <>
-                <KeyRound className="h-4 w-4" />
-                Verify &amp; continue
-              </>
-            )}
-          </span>
-        </button>
+          {loading ? 'Verifying…' : 'Verify & continue'}
+        </Button>
       </form>
 
-      <div className="mt-5 flex flex-col sm:flex-row items-center justify-center gap-3 text-sm">
+      <div className="mt-5 flex flex-col items-center justify-center gap-3 text-body-sm sm:flex-row">
         <button
           type="button"
           onClick={() => {
@@ -220,16 +164,16 @@ const MfaChallengeStep: React.FC<Props> = ({
             setCode('');
             setError('');
           }}
-          className={`inline-flex items-center gap-1.5 font-medium transition ${t.link}`}
+          className="inline-flex items-center gap-1.5 font-medium text-ink-500 transition-colors hover:text-ink-700"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           {recoveryMode ? 'Use authenticator code' : 'Use a recovery code'}
         </button>
-        <span className={`hidden sm:inline ${t.subtext}`}>·</span>
+        <span className="hidden text-line-300 sm:inline">·</span>
         <button
           type="button"
           onClick={onBack}
-          className={`inline-flex items-center gap-1.5 font-medium transition ${t.link}`}
+          className="inline-flex items-center gap-1.5 font-medium text-brand-600 transition-colors hover:text-brand-700"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to login

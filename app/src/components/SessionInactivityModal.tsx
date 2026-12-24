@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { Clock } from 'lucide-react';
 import { SessionConfig, mapRoleToLogin, type Role } from '../config/session';
 import { useAuth } from '../context/AuthContext';
+import { Alert, Button } from './ui';
 
 const CHANNEL_NAME = 'app-session-channel';
 const IDLE_EVENT_KEY = 'app-idle-broadcast';
@@ -292,76 +294,61 @@ const SessionInactivityModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center px-4 py-8 bg-black/60 backdrop-blur-sm"
+      style={{ zIndex: 'var(--z-overlay-gate)' }}
+      className="ds-fade-in fixed inset-0 flex items-center justify-center bg-ink-900/50 px-4 py-8 backdrop-blur-sm"
       role="alertdialog"
       aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={`${descId} ${countdownId}`}
     >
-      <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-gray-200 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+      <div className="ds-scale-in w-full max-w-md overflow-hidden rounded-panel border border-line-200 bg-surface shadow-modal">
         <div className="p-6 sm:p-8">
           <div className="flex items-start gap-4">
-            <div className="shrink-0 rounded-full bg-amber-100 p-3 ring-1 ring-amber-200">
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6 text-amber-600" aria-hidden="true">
-                <circle cx="12" cy="12" r="10" />
-                <polyline points="12 6 12 12 16 14" />
-              </svg>
+            <div className="shrink-0 rounded-full bg-warning-soft p-3 ring-1 ring-warning-line">
+              <Clock className="h-6 w-6 text-warning" aria-hidden="true" />
             </div>
             <div className="min-w-0 flex-1">
-              <h2 id={titleId} className="text-xl font-semibold text-gray-900">
+              <h2 id={titleId} className="text-section text-ink-900">
                 Your session is about to expire
               </h2>
-              <p id={descId} className="mt-2 text-sm text-gray-600">
+              <p id={descId} className="mt-2 text-body-sm text-ink-600">
                 For your security, you will be signed out shortly due to inactivity.
               </p>
               <div
                 id={countdownId}
                 aria-live="polite"
                 aria-atomic="true"
-                className="mt-4 inline-flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900"
+                className="mt-4 inline-flex items-center gap-3 rounded-control border border-warning-line bg-warning-soft px-4 py-3 text-warning"
               >
-                <span className="text-sm font-medium text-amber-800">Your session will expire in</span>
+                <span className="text-body-sm font-medium">Your session will expire in</span>
                 <span className="font-mono text-2xl font-bold tracking-widest tabular-nums" aria-hidden="false">
                   {timeText}
                 </span>
               </div>
               {stayError && (
-                <div
-                  role="alert"
-                  className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
-                >
+                <Alert tone="danger" className="mt-4">
                   {stayError}
-                </div>
+                </Alert>
               )}
             </div>
           </div>
           <div className="mt-6 flex flex-col-reverse sm:flex-row sm:justify-end sm:gap-3">
-            <button
+            <Button
               type="button"
+              variant="secondary"
               onClick={handleSignOut}
               disabled={staying}
-              className="mt-3 sm:mt-0 inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-gray-400 focus:ring-offset-1 disabled:opacity-60 disabled:cursor-not-allowed"
+              className="mt-3 sm:mt-0"
             >
               Sign Out Now
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               onClick={handleStay}
-              disabled={staying}
-              className="inline-flex items-center justify-center rounded-lg bg-[var(--brand-primary,#0e74cc)] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[var(--brand-primary-hover,#0b64b0)] focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-1 disabled:opacity-70 disabled:cursor-not-allowed shadow-sm"
+              loading={staying}
             >
-              {staying ? (
-                <span className="inline-flex items-center gap-2">
-                  <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" aria-hidden="true">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
-                  </svg>
-                  Renewing…
-                </span>
-              ) : (
-                'Stay Signed In'
-              )}
-            </button>
+              {staying ? 'Renewing…' : 'Stay Signed In'}
+            </Button>
           </div>
         </div>
       </div>

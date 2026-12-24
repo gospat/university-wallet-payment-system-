@@ -1,5 +1,5 @@
 import React, { Suspense } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useParams } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation, useParams } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import ForcePasswordChangeGate from './components/ForcePasswordChangeGate';
 import MfaEnrollmentGate from './components/security/MfaEnrollmentGate';
@@ -16,7 +16,10 @@ import PrivateRoute, {
   REPORTS_VIEW_PERMISSION_PREFIX,
 } from './components/PrivateRoute';
 import PortalShell from './components/PortalShell';
-import { FileQuestion, Home, ShieldAlert, Loader2 } from 'lucide-react';
+import { FileQuestion, Home, ShieldAlert, GraduationCap, Briefcase, ShieldCheck, ArrowRight } from 'lucide-react';
+import UniversityLogo from './components/ui/UniversityLogo';
+import { Alert, Card, Spinner, buttonClasses } from './components/ui';
+import { cn } from './lib/cn';
 import { StudentFeesPage, InvoiceDetailPage } from './pages/student/Fees';
 import PublicVerifyReceiptPage from './pages/public/PublicVerifyReceipt';
 import StudentProfilePage from './pages/student/Profile';
@@ -66,9 +69,9 @@ const BursaryScheduledReports = React.lazy(() => import('./pages/bursary/Schedul
 const StaffProfilePage = React.lazy(() => import('./pages/profile/StaffProfile'));
 
 const PageLoader: React.FC = () => (
-  <div className="min-h-[60vh] flex items-center justify-center">
-    <div className="inline-flex items-center gap-3 text-sm text-gray-500 bg-white rounded-xl px-5 py-3 border border-gray-200 shadow-sm">
-      <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
+  <div className="flex min-h-[60vh] items-center justify-center bg-page">
+    <div className="inline-flex items-center gap-3 text-body-sm text-ink-500">
+      <Spinner />
       <span className="font-medium">Loading page…</span>
     </div>
   </div>
@@ -77,50 +80,44 @@ const PageLoader: React.FC = () => (
 const UnauthorizedPage: React.FC = () => {
   const location = useLocation();
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-      <div className="max-w-md w-full bg-white rounded-2xl shadow-xl p-8 border border-gray-100 text-center">
-        <div className="bg-red-100 p-4 rounded-full w-20 h-20 flex items-center justify-center mx-auto mb-6">
-          <ShieldAlert className="h-10 w-10 text-red-600" />
-        </div>
-        <h1 className="text-2xl font-bold text-gray-900 mb-2">Unauthorized</h1>
-        <p className="text-gray-500 mb-2">
+    <div className="flex min-h-screen items-center justify-center bg-page px-4">
+      <Card className="w-full max-w-md p-8 text-center">
+        <span className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-danger-soft text-danger">
+          <ShieldAlert className="h-10 w-10" />
+        </span>
+        <h1 className="text-page-title text-ink-900">Unauthorized</h1>
+        <p className="mt-2 text-body-sm text-ink-500">
           You do not have permission to access this resource.
         </p>
         {location.state?.from && (
-          <p className="text-xs text-gray-400 mb-6 truncate">
+          <p className="mt-2 truncate text-caption text-ink-400">
             Requested: {location.state.from}
           </p>
         )}
-        <a
-          href="/"
-          className="inline-flex items-center justify-center gap-2 w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-lg"
-        >
-          <Home className="h-4 w-4" /> Return Home
-        </a>
-      </div>
+        <Link to="/" className={buttonClasses('primary', 'md', 'mt-6 w-full')}>
+          <Home className="h-4 w-4" aria-hidden="true" /> Return Home
+        </Link>
+      </Card>
     </div>
   );
 };
 
 const NotFoundPage: React.FC = () => {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-      <div className="max-w-md w-full bg-white rounded-2xl shadow-xl p-8 border border-gray-100 text-center">
-        <div className="bg-blue-100 p-4 rounded-full w-20 h-20 flex items-center justify-center mx-auto mb-6">
-          <FileQuestion className="h-10 w-10 text-blue-600" />
-        </div>
-        <p className="text-7xl font-black text-gray-200 mb-2">404</p>
-        <h1 className="text-2xl font-bold text-gray-900 mb-2">Page Not Found</h1>
-        <p className="text-gray-500 mb-6">
+    <div className="flex min-h-screen items-center justify-center bg-page px-4">
+      <Card className="w-full max-w-md p-8 text-center">
+        <span className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-brand-50 text-brand-600">
+          <FileQuestion className="h-10 w-10" />
+        </span>
+        <p className="mb-2 text-display text-ink-400">404</p>
+        <h1 className="text-page-title text-ink-900">Page Not Found</h1>
+        <p className="mt-2 text-body-sm text-ink-500">
           The page you are looking for does not exist or has been moved.
         </p>
-        <a
-          href="/"
-          className="inline-flex items-center justify-center gap-2 w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-3 rounded-lg"
-        >
-          <Home className="h-4 w-4" /> Return Home
-        </a>
-      </div>
+        <Link to="/" className={buttonClasses('primary', 'md', 'mt-6 w-full')}>
+          <Home className="h-4 w-4" aria-hidden="true" /> Return Home
+        </Link>
+      </Card>
     </div>
   );
 };
@@ -128,57 +125,80 @@ const NotFoundPage: React.FC = () => {
 const PortalChooser: React.FC = () => {
   const { brand, loading } = useBranding();
   const title = loading ? 'University Payment Platform' : (brand?.name || 'University Payment Platform');
-  const logoUrl = brand?.logoUrl ?? null;
-  const cards = [
+  const portals = [
     {
       title: 'Student Portal',
-      sub: 'Fees, payments, receipts',
+      sub: 'Pay fees, view invoices and download receipts.',
       to: '/student/login',
-      accent: 'from-blue-50 to-blue-100 border-blue-200 text-blue-700',
+      chip: 'bg-brand-50 text-brand-600',
+      accentText: 'text-brand-600',
+      icon: GraduationCap,
     },
     {
       title: 'Administrative Portal',
-      sub: 'System management',
+      sub: 'Manage students, users and platform settings.',
       to: '/admin/login',
-      accent: 'from-gray-50 to-gray-100 border-gray-300 text-gray-800',
+      chip: 'bg-line-100 text-navy-700',
+      accentText: 'text-navy-700',
+      icon: ShieldCheck,
     },
     {
       title: 'Bursary Portal',
-      sub: 'Finance & operations',
+      sub: 'Finance operations, reconciliation and reporting.',
       to: '/bursary/login',
-      accent: 'from-amber-50 to-amber-100 border-amber-200 text-amber-700',
+      chip: 'bg-gold-50 text-gold-600',
+      accentText: 'text-gold-600',
+      icon: Briefcase,
     },
   ];
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 flex items-center justify-center px-4 py-12">
-      <div className="max-w-4xl w-full">
-        <div className="text-center mb-12">
-          {logoUrl && (
-            <img
-              src={logoUrl}
-              alt={title}
-              className="h-20 w-auto mx-auto mb-6 object-contain"
-              onError={(e) => ((e.currentTarget as HTMLImageElement).style.display = 'none')}
-            />
-          )}
-          <h1 className="text-4xl font-black text-gray-900 mb-3 tracking-tight">
-            {title}
-          </h1>
-          <p className="text-lg text-gray-500">
+    <div className="flex min-h-screen items-center justify-center bg-page px-4 py-12">
+      <div className="w-full max-w-4xl">
+        <div className="mb-10 text-center">
+          <div className="mb-6 flex justify-center">
+            <UniversityLogo size="xl" showName nameVariant="brand" />
+          </div>
+          <h1 className="text-display text-ink-900">{title}</h1>
+          <p className="mt-2 text-body text-ink-500">
             Choose the portal you would like to access.
           </p>
         </div>
-        <div className="grid md:grid-cols-3 gap-6">
-          {cards.map((c) => (
-            <a
-              key={c.to}
-              href={c.to}
-              className={`block bg-gradient-to-br ${c.accent} rounded-2xl border p-8 shadow-lg hover:shadow-xl transition-all hover:-translate-y-1`}
-            >
-              <h2 className="text-xl font-bold mb-1">{c.title}</h2>
-              <p className="text-sm opacity-80">{c.sub}</p>
-            </a>
-          ))}
+        <div className="grid gap-5 md:grid-cols-3">
+          {portals.map((p) => {
+            const Icon = p.icon;
+            return (
+              <a
+                key={p.to}
+                href={p.to}
+                className={cn(
+                  'group flex flex-col rounded-card border border-line-200 bg-surface p-6 shadow-card',
+                  'transition-[box-shadow,transform,border-color] duration-[var(--dur-page)] ease-standard',
+                  'hover:-translate-y-0.5 hover:border-line-300 hover:shadow-dropdown',
+                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40',
+                )}
+              >
+                <span
+                  className={cn(
+                    'mb-4 flex h-11 w-11 items-center justify-center rounded-control',
+                    p.chip,
+                  )}
+                >
+                  <Icon className="h-5 w-5" />
+                </span>
+                <h2 className="text-section text-ink-900">{p.title}</h2>
+                <p className="mt-1 flex-1 text-body-sm text-ink-500">{p.sub}</p>
+                <span
+                  className={cn(
+                    'mt-4 inline-flex items-center gap-1.5 text-body-sm font-medium',
+                    p.accentText,
+                  )}
+                >
+                  Continue
+                  <ArrowRight className="h-4 w-4 transition-transform duration-[var(--dur-micro)] group-hover:translate-x-0.5" />
+                </span>
+              </a>
+            );
+          })}
         </div>
       </div>
     </div>
@@ -211,17 +231,17 @@ const PlaceholderPage: React.FC<PlaceholderProps> = ({ role, activePath, title, 
     : `${user?.firstName ?? ''} ${user?.lastName ?? ''}`.trim() || user?.email || '';
   const showGlobalSearch = role !== 'STUDENT';
   const content = (
-    <div className="min-h-[60vh] flex items-center justify-center">
-      <div className="max-w-2xl w-full text-center bg-white border border-gray-200 rounded-2xl p-10 shadow-sm">
-        <div className="bg-blue-50 p-5 rounded-full w-24 h-24 flex items-center justify-center mx-auto mb-6">
-          <FileQuestion className="h-12 w-12 text-blue-600" />
-        </div>
-        <h1 className="text-2xl font-bold text-gray-900 mb-2">{title}</h1>
-        {subtitle && <p className="text-gray-500 mb-4">{subtitle}</p>}
-        <div className="rounded-lg border border-amber-200 bg-amber-50 text-amber-800 px-5 py-4 text-sm">
+    <div className="flex min-h-[60vh] items-center justify-center">
+      <Card className="w-full max-w-2xl p-10 text-center">
+        <span className="mx-auto mb-6 flex h-24 w-24 items-center justify-center rounded-full bg-brand-50 text-brand-600">
+          <FileQuestion className="h-12 w-12" />
+        </span>
+        <h1 className="text-page-title text-ink-900">{title}</h1>
+        {subtitle && <p className="mt-2 text-body-sm text-ink-500">{subtitle}</p>}
+        <Alert tone="warning" className="mt-4 text-left">
           {message ?? 'This report is under construction.'}
-        </div>
-      </div>
+        </Alert>
+      </Card>
     </div>
   );
   return (
@@ -249,9 +269,10 @@ const SessionGate: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-0 inset-x-0 z-[90] bg-amber-50 border-b border-amber-200"
+          style={{ zIndex: 'var(--z-overlay-gate)' }}
+          className="fixed inset-x-0 top-0 border-b border-warning-line bg-warning-soft"
         >
-          <div className="max-w-6xl mx-auto px-4 py-2.5 text-sm text-amber-900 font-medium text-center">
+          <div className="mx-auto max-w-6xl px-4 py-2.5 text-center text-body-sm font-medium text-ink-700">
             {authNotice}
           </div>
         </div>
@@ -357,33 +378,36 @@ const App: React.FC = () => {
                     showGlobalSearch={showGlobalSearch}
                     navCounters={counters}
                   >
-                    <div className="py-10 px-6">
-                      <div className="max-w-4xl mx-auto">
-                        <p className="text-xs uppercase tracking-wider text-gray-500 mb-2">Sidebar preview · no auth required</p>
-                        <h1 className="text-3xl font-black text-gray-900 mb-2">
+                    <div className="px-6 py-10">
+                      <div className="mx-auto max-w-4xl">
+                        <p className="mb-2 text-caption uppercase tracking-wider text-ink-500">Sidebar preview · no auth required</p>
+                        <h1 className="mb-2 text-display text-ink-900">
                           {normalized} Portal — Sidebar Preview
                         </h1>
-                        <p className="text-gray-600 mb-8 leading-relaxed">
+                        <p className="mb-8 text-body leading-relaxed text-ink-600">
                           Left column shows the professional fixed-sidebar navigation for the <strong>{normalized}</strong> role.
                           Active item highlighted with role-tinted accent bar; nav-counter badges visible on key items; mobile drawer collapses for screens below 768px.
                         </p>
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
                           {[
-                            { to: '/_preview/sidebar/STUDENT', label: 'STUDENT Preview', accent: 'bg-blue-50 text-blue-700 border border-blue-200' },
-                            { to: '/_preview/sidebar/ADMIN', label: 'ADMIN Preview', accent: 'bg-gray-50 text-gray-800 border border-gray-300' },
-                            { to: '/_preview/sidebar/BURSARY', label: 'BURSARY Preview', accent: 'bg-amber-50 text-amber-700 border border-amber-200' },
+                            { to: '/_preview/sidebar/STUDENT', label: 'STUDENT Preview', accent: 'bg-brand-50 text-brand-700 border border-brand-200' },
+                            { to: '/_preview/sidebar/ADMIN', label: 'ADMIN Preview', accent: 'bg-line-100 text-navy-700 border border-line-300' },
+                            { to: '/_preview/sidebar/BURSARY', label: 'BURSARY Preview', accent: 'bg-gold-50 text-gold-600 border border-gold-100' },
                           ].map((c) => (
                             <a
                               key={c.to}
                               href={c.to}
-                              className={`block rounded-xl p-5 shadow-sm hover:-translate-y-0.5 transition-transform ${c.accent}`}
+                              className={cn(
+                                'block rounded-card p-5 shadow-card transition-transform duration-[var(--dur-page)] ease-standard hover:-translate-y-0.5',
+                                c.accent,
+                              )}
                             >
-                              <div className="text-xs uppercase tracking-wider mb-1 opacity-70">Switch role</div>
-                              <div className="text-lg font-bold">{c.label}</div>
+                              <div className="mb-1 text-caption uppercase tracking-wider opacity-70">Switch role</div>
+                              <div className="text-section">{c.label}</div>
                             </a>
                           ))}
                         </div>
-                        <div className="mt-10 bg-white border border-gray-200 rounded-2xl p-6 text-sm text-gray-700 space-y-2">
+                        <div className="mt-10 space-y-2 rounded-panel border border-line-200 bg-surface p-6 text-body text-ink-700">
                           <p><span className="font-semibold">Active role:</span> {normalized}</p>
                           <p><span className="font-semibold">User permissions granted:</span> {(permissions[normalized] ?? []).length}</p>
                           <p><span className="font-semibold">Nav counter badges:</span> 5 pending refunds · 2 failed webhooks · 12 successful payments today</p>

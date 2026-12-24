@@ -1,7 +1,10 @@
 import React from 'react';
 import api from '../../services/api';
-import { CheckCircle2, XCircle, Loader2, Building2, GraduationCap, CalendarClock, Hash, ArrowLeft, QrCode, Banknote, Search, Link as LinkIcon, AlertTriangle } from 'lucide-react';
+import { CheckCircle2, Building2, GraduationCap, CalendarClock, Hash, ArrowLeft, QrCode, Banknote, Search, Link as LinkIcon, AlertTriangle } from 'lucide-react';
 import { i18n } from '../../i18n/en';
+import UniversityLogo from '../../components/ui/UniversityLogo';
+import { Alert, Badge, Button, Card, Field, Input } from '../../components/ui';
+import { cn } from '../../lib/cn';
 
 type VerifyState =
   | { status: 'idle' }
@@ -47,7 +50,6 @@ const PublicVerifyReceiptPage: React.FC<{ initialToken?: string }> = ({ initialT
       setInput(tokenFromPath);
       void runVerify(tokenFromPath);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tokenFromPath]);
 
   const runVerify = async (token: string) => {
@@ -78,26 +80,27 @@ const PublicVerifyReceiptPage: React.FC<{ initialToken?: string }> = ({ initialT
   const verified = (state as any).verified;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50/40 to-indigo-50/40">
-      <div className="max-w-3xl mx-auto px-4 py-10 sm:py-14">
-        <div className="flex items-center justify-between mb-6">
-          <a href="/" className="inline-flex items-center gap-2 text-sm text-slate-600 hover:text-slate-900 font-medium">
+    <div className="min-h-screen bg-page">
+      <div className="mx-auto max-w-3xl px-4 py-10 sm:py-14">
+        <div className="mb-6 flex items-center justify-between">
+          <a href="/" className="inline-flex items-center gap-2 text-body-sm font-medium text-ink-600 transition-colors duration-[var(--dur-micro)] hover:text-ink-900">
             <ArrowLeft className="h-4 w-4" /> Back to portals
           </a>
         </div>
 
-        <div className="bg-white rounded-3xl shadow-xl border border-slate-100 overflow-hidden">
-          <div className="bg-gradient-to-r from-[#0a3d91] via-[#114fb3] to-[#0a3d91] text-white p-6 sm:p-8">
+        <Card className="overflow-hidden">
+          <div className="border-b border-line-100 bg-surface p-6 sm:p-8">
             <div className="flex items-start justify-between gap-6">
-              <div>
-                <h1 className="text-2xl sm:text-3xl font-black tracking-tight mb-2">
+              <div className="min-w-0">
+                <UniversityLogo size="lg" className="mb-4" />
+                <h1 className="text-page-title text-ink-900">
                   {brand.name || i18n.app.universityName || 'University Receipt Verification'}
                 </h1>
-                <p className="text-blue-100/90 text-sm sm:text-base">
+                <p className="mt-1.5 text-body-sm text-ink-500">
                   Verify that a university fee payment receipt is authentic and up-to-date.
                 </p>
                 {(brand.address || brand.phone || brand.website) ? (
-                  <div className="mt-3 text-xs text-blue-100/80 space-y-0.5">
+                  <div className="mt-3 space-y-0.5 text-caption text-ink-500">
                     {brand.address && <div>{brand.address}</div>}
                     {(brand.phone || brand.website) && (
                       <div>
@@ -109,181 +112,156 @@ const PublicVerifyReceiptPage: React.FC<{ initialToken?: string }> = ({ initialT
                   </div>
                 ) : null}
               </div>
-              <div className="hidden sm:block">
-                <div className="w-16 h-16 rounded-2xl bg-white/10 ring-1 ring-white/20 flex items-center justify-center backdrop-blur">
-                  <QrCode className="h-8 w-8 text-white" />
-                </div>
-              </div>
+              <span className="hidden h-14 w-14 shrink-0 items-center justify-center rounded-card bg-brand-50 text-brand-600 sm:flex">
+                <QrCode className="h-7 w-7" />
+              </span>
             </div>
           </div>
 
           <div className="p-6 sm:p-8">
             <form onSubmit={handleSubmit} className="space-y-3">
-              <label className="block">
-                <span className="text-sm font-semibold text-slate-800 flex items-center gap-2">
-                  <Hash className="h-4 w-4 text-slate-500" /> Verification token or receipt URL
-                </span>
-                <input
+              <Field
+                label={(
+                  <span className="flex items-center gap-2">
+                    <Hash className="h-4 w-4 text-ink-500" /> Verification token or receipt URL
+                  </span>
+                )}
+                htmlFor="verify-token"
+              >
+                <Input
+                  id="verify-token"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   placeholder="Paste the verification token or full URL from a receipt QR code"
-                  className="mt-2 w-full rounded-xl border border-slate-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 outline-none px-4 py-3 text-sm font-mono"
+                  className="font-mono"
                   autoFocus
                 />
-              </label>
-              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                <button
+              </Field>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <Button
                   type="submit"
-                  disabled={state.status === 'loading'}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0a3d91] hover:bg-[#0b46a8] active:bg-[#0a3d91] disabled:opacity-60 text-white font-semibold px-5 py-3 shadow-sm"
+                  loading={state.status === 'loading'}
+                  leadingIcon={<Search className="h-4 w-4" />}
                 >
-                  {state.status === 'loading' ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Search className="h-4 w-4" />
-                  )}
                   {state.status === 'loading' ? 'Verifying…' : 'Verify Receipt'}
-                </button>
-                <p className="text-xs text-slate-500 flex items-center gap-1.5">
+                </Button>
+                <p className="flex items-center gap-1.5 text-caption text-ink-500">
                   <LinkIcon className="h-3.5 w-3.5" />
-                  Example: <code className="px-1.5 py-0.5 bg-slate-100 rounded">/verify-receipt/REC-…TOKEN…</code>
+                  Example: <code className="rounded bg-surface-muted px-1.5 py-0.5">/verify-receipt/REC-…TOKEN…</code>
                 </p>
               </div>
             </form>
 
             <div className="mt-6">
               {state.status === 'idle' && (
-                <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/60 p-5 text-sm text-slate-600">
-                  <div className="flex items-start gap-3">
-                    <div className="shrink-0 w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                      <QrCode className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <p className="font-semibold text-slate-800 mb-1">How to verify a receipt</p>
-                      <p>
-                        Scan the QR code on an official receipt or paste its verification token above.
-                      </p>
-                    </div>
-                  </div>
-                </div>
+                <Alert tone="info" title="How to verify a receipt" icon={<QrCode className="h-5 w-5" />}>
+                  Scan the QR code on an official receipt or paste its verification token above.
+                </Alert>
               )}
 
               {state.status === 'error' && (
-                <div className="rounded-2xl border border-red-200 bg-red-50 p-5">
-                  <div className="flex items-start gap-3">
-                    <div className="shrink-0 w-9 h-9 rounded-xl bg-white border border-red-200 text-red-600 flex items-center justify-center">
-                      <XCircle className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <p className="font-bold text-red-800">Receipt not verified</p>
-                      <p className="text-red-700 text-sm mt-1">{state.message}</p>
-                      <p className="text-red-600/90 text-xs mt-2 flex items-center gap-1.5">
-                        <AlertTriangle className="h-3.5 w-3.5" /> If you believe this is an error, contact Bursary with
-                        a copy of the receipt.
-                      </p>
-                    </div>
-                  </div>
-                </div>
+                <Alert tone="danger" title="Receipt not verified">
+                  <p>{state.message}</p>
+                  <p className="mt-2 flex items-center gap-1.5">
+                    <AlertTriangle className="h-3.5 w-3.5" /> If you believe this is an error, contact Bursary with a copy of the receipt.
+                  </p>
+                </Alert>
               )}
 
               {state.status === 'ok' && (
                 <div
-                  className={`rounded-2xl border p-5 ${
-                    verified ? 'border-emerald-200 bg-emerald-50/60' : 'border-amber-200 bg-amber-50/60'
-                  }`}
+                  className={cn(
+                    'rounded-card border p-5',
+                    verified ? 'border-success-line bg-success-soft' : 'border-warning-line bg-warning-soft',
+                  )}
                 >
-                  <div className="flex items-start justify-between gap-4 mb-5">
+                  <div className="mb-5 flex items-start justify-between gap-4">
                     <div className="flex items-start gap-3">
-                      <div
-                        className={`shrink-0 w-10 h-10 rounded-xl flex items-center justify-center ${
-                          verified ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white'
-                        }`}
+                      <span
+                        className={cn(
+                          'flex h-10 w-10 shrink-0 items-center justify-center rounded-control text-white',
+                          verified ? 'bg-success' : 'bg-warning',
+                        )}
                       >
                         {verified ? <CheckCircle2 className="h-5 w-5" /> : <AlertTriangle className="h-5 w-5" />}
-                      </div>
+                      </span>
                       <div>
-                        <p className="font-black text-lg text-slate-900">
+                        <p className="text-card-title text-ink-900">
                           {verified ? 'Receipt verified and authentic' : 'Receipt found — but marked as VOIDED'}
                         </p>
-                        <p className="text-sm text-slate-600">
+                        <p className="mt-0.5 text-body-sm text-ink-600">
                           {verified
                             ? 'This is an official, non-voided receipt issued by the University Bursary.'
                             : 'This receipt was issued but has since been voided. It is no longer valid as proof of payment.'}
                         </p>
                       </div>
                     </div>
-                    <div
-                      className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-black tracking-wide ring-1 ${
-                        verified
-                          ? 'bg-emerald-600 text-white ring-emerald-700/20'
-                          : 'bg-amber-500 text-white ring-amber-600/20'
-                      }`}
-                    >
+                    <Badge tone={verified ? 'success' : 'warning'} className="shrink-0">
                       {verified ? 'VALID' : 'VOIDED'}
-                    </div>
+                    </Badge>
                   </div>
 
-                  <div className="grid sm:grid-cols-2 gap-3">
-                    <div className="rounded-xl bg-white border border-slate-100 p-4">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-card border border-line-200 bg-surface-muted p-4">
+                      <div className="mb-1.5 flex items-center gap-2 text-caption font-semibold uppercase tracking-wide text-ink-500">
                         <Banknote className="h-3.5 w-3.5" /> Amount paid
                       </div>
-                      <div className="text-2xl font-black text-slate-900">{naira(data.paidAmount)}</div>
+                      <div className="text-page-title text-ink-900">{naira(data.paidAmount)}</div>
                     </div>
-                    <div className="rounded-xl bg-white border border-slate-100 p-4">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
+                    <div className="rounded-card border border-line-200 bg-surface-muted p-4">
+                      <div className="mb-1.5 flex items-center gap-2 text-caption font-semibold uppercase tracking-wide text-ink-500">
                         <Hash className="h-3.5 w-3.5" /> Receipt number
                       </div>
-                      <div className="text-lg font-bold text-slate-900 font-mono">{data.receiptNumber ?? '—'}</div>
+                      <div className="font-mono text-section text-ink-900">{data.receiptNumber ?? '—'}</div>
                     </div>
                   </div>
 
-                  <div className="mt-3 grid sm:grid-cols-2 gap-3">
-                    <div className="rounded-xl bg-white border border-slate-100 p-4">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-card border border-line-200 bg-surface-muted p-4">
+                      <div className="mb-1.5 flex items-center gap-2 text-caption font-semibold uppercase tracking-wide text-ink-500">
                         <GraduationCap className="h-3.5 w-3.5" /> Student
                       </div>
-                      <div className="text-sm font-semibold text-slate-900">
+                      <div className="text-body-sm font-semibold text-ink-900">
                         {data.student?.fullName ?? ((`${data.student?.firstName ?? ''} ${data.student?.lastName ?? ''}`.trim()) || '—')}
                       </div>
-                      <div className="text-xs text-slate-500 font-mono mt-0.5">
+                      <div className="mt-0.5 font-mono text-caption text-ink-500">
                         {data.student?.matricNumber ?? '—'}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-white border border-slate-100 p-4">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
+                    <div className="rounded-card border border-line-200 bg-surface-muted p-4">
+                      <div className="mb-1.5 flex items-center gap-2 text-caption font-semibold uppercase tracking-wide text-ink-500">
                         <Building2 className="h-3.5 w-3.5" /> Fee / Purpose
                       </div>
-                      <div className="text-sm font-semibold text-slate-900">
+                      <div className="text-body-sm font-semibold text-ink-900">
                         {data.invoice?.feeName ?? '—'}
                       </div>
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        {data.invoice?.invoiceNumber && <span className="font-mono mr-2">#{data.invoice.invoiceNumber}</span>}
+                      <div className="mt-0.5 text-caption text-ink-500">
+                        {data.invoice?.invoiceNumber && <span className="mr-2 font-mono">#{data.invoice.invoiceNumber}</span>}
                         {data.invoice?.session && <span className="mr-2">{data.invoice.session}</span>}
                         {data.invoice?.semester && <span>{data.invoice.semester}</span>}
                       </div>
                     </div>
                   </div>
 
-                  <div className="mt-3 grid sm:grid-cols-2 gap-3">
-                    <div className="rounded-xl bg-white border border-slate-100 p-4">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div className="rounded-card border border-line-200 bg-surface-muted p-4">
+                      <div className="mb-1.5 flex items-center gap-2 text-caption font-semibold uppercase tracking-wide text-ink-500">
                         <CalendarClock className="h-3.5 w-3.5" /> Date / Time paid
                       </div>
-                      <div className="text-sm font-semibold text-slate-900">{fmtDate(data.paidAt)}</div>
+                      <div className="text-body-sm font-semibold text-ink-900">{fmtDate(data.paidAt)}</div>
                     </div>
-                    <div className="rounded-xl bg-white border border-slate-100 p-4">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1.5">
+                    <div className="rounded-card border border-line-200 bg-surface-muted p-4">
+                      <div className="mb-1.5 flex items-center gap-2 text-caption font-semibold uppercase tracking-wide text-ink-500">
                         <LinkIcon className="h-3.5 w-3.5" /> Verification URL
                       </div>
-                      <div className="text-xs text-slate-900 break-all font-mono bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-2">
+                      <div className="break-all rounded-control border border-line-200 bg-surface px-2.5 py-2 font-mono text-caption text-ink-900">
                         {data.qrUrl || window.location.href}
                       </div>
                     </div>
                   </div>
 
-                  <div className="mt-4 rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-600">
-                    <p className="font-semibold text-slate-700 mb-1">Disclaimer</p>
+                  <div className="mt-4 rounded-card border border-line-200 bg-surface p-4 text-caption text-ink-600">
+                    <p className="mb-1 font-semibold text-ink-700">Disclaimer</p>
                     <p>
                       This verification result is generated in real-time from the University Bursary system. Receipts
                       marked VOIDED are not valid proof of payment. For further confirmation contact{' '}
@@ -297,10 +275,10 @@ const PublicVerifyReceiptPage: React.FC<{ initialToken?: string }> = ({ initialT
             </div>
           </div>
 
-          <div className="border-t border-slate-100 bg-slate-50/60 px-6 py-4 sm:px-8 sm:py-5 text-xs text-slate-500 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-100 bg-surface-muted px-6 py-4 text-caption text-ink-500 sm:px-8 sm:py-5">
             <div>© {new Date().getFullYear()} {brand.name || 'University Payment Platform'}. All rights reserved.</div>
           </div>
-        </div>
+        </Card>
       </div>
     </div>
   );

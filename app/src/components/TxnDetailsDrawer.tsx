@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { X, Download, ExternalLink, RefreshCw, AlertTriangle, CheckCircle2, Clock, XCircle, HelpCircle } from 'lucide-react';
+import { Download, ExternalLink, RefreshCw } from 'lucide-react';
 import { i18n } from '../i18n/en';
 import studentFeeApi from '../services/studentFees';
+import { cn } from '../lib/cn';
+import { Alert, Badge, Button, Drawer, StatusBadge } from './ui';
 
 export interface TxnDetailsDrawerProps {
   isOpen: boolean;
@@ -50,22 +52,6 @@ const formatTime = (d: string | Date | null | undefined): string => {
   });
 };
 
-const statusClass = (status: string): string => {
-  const map: Record<string, string> = {
-    PAID: 'bg-emerald-100 text-emerald-800',
-    SUCCESS: 'bg-emerald-100 text-emerald-800',
-    PARTIALLY_PAID: 'bg-amber-100 text-amber-800',
-    UNPAID: 'bg-gray-100 text-gray-800',
-    OVERDUE: 'bg-red-100 text-red-800',
-    PENDING: 'bg-sky-100 text-sky-800',
-    FAILED: 'bg-red-100 text-red-800',
-    CANCELLED: 'bg-gray-200 text-gray-600',
-    REFUNDED: 'bg-purple-100 text-purple-800',
-    REVERSED: 'bg-rose-100 text-rose-800',
-  };
-  return map[status] ?? 'bg-gray-100 text-gray-800';
-};
-
 const statusLabel = (status: string): string => {
   const labels: Record<string, string> = i18n.statusLabels as any;
   return labels[status] ?? status;
@@ -77,10 +63,7 @@ type DrawerPendingPresentation =
   | {
       override: true;
       label: string;
-      pillClass: string;
       tone: 'sky' | 'amber-light' | 'amber-strong';
-      needsReview: boolean;
-      noUuid: boolean;
     };
 const drawerDerivePendingPresentation = (tx: any, nowEpoch = Date.now()): DrawerPendingPresentation => {
   if (!tx) return { override: false };
@@ -97,52 +80,41 @@ const drawerDerivePendingPresentation = (tx: any, nowEpoch = Date.now()): Drawer
     return {
       override: true,
       label: 'Awaiting Confirmation',
-      pillClass: 'bg-sky-100 text-sky-800 ring-1 ring-sky-200',
       tone: 'sky',
-      needsReview: false,
-      noUuid: !hasTrustedFinalUuid,
     };
   }
   if (!hasTrustedFinalUuid) {
     return {
       override: true,
       label: 'Confirmation Required',
-      pillClass: 'bg-amber-100 text-amber-900 ring-1 ring-amber-300 font-semibold',
       tone: 'amber-strong',
-      needsReview: true,
-      noUuid: true,
     };
   }
   return {
     override: true,
     label: 'Pending Review',
-    pillClass: 'bg-amber-50 text-amber-800 ring-1 ring-amber-200',
     tone: 'amber-light',
-    needsReview: true,
-    noUuid: false,
   };
 };
 
 const DetailRow: React.FC<{ label: string; value: React.ReactNode; mono?: boolean }> = ({ label, value, mono }) => (
-  <div className="flex items-start justify-between py-3 border-b border-gray-100 last:border-0 gap-4">
-    <span className="text-xs font-semibold uppercase tracking-wider text-gray-500 shrink-0 w-36">{label}</span>
-    <span className={`text-sm text-gray-900 text-right ${mono ? 'font-mono' : ''}`}>{value || 'N/A'}</span>
+  <div className="flex items-start justify-between gap-4 py-3">
+    <span className="w-32 shrink-0 text-label uppercase tracking-wider text-ink-500">{label}</span>
+    <span className={cn('break-all text-right text-body text-ink-900', mono && 'font-mono')}>{value || 'N/A'}</span>
   </div>
+);
+
+const Section: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => (
+  <section className="space-y-2">
+    <h3 className="text-caption font-semibold uppercase tracking-wider text-ink-400">{title}</h3>
+    <div className="divide-y divide-line-100 rounded-control border border-line-100 px-4">{children}</div>
+  </section>
 );
 
 const TxnDetailsDrawer: React.FC<TxnDetailsDrawerProps> = ({ isOpen, onClose, transaction, onStatusChanged }) => {
   const [reverifyUi, setReverifyUi] = useState<ReverifyUi>({ kind: 'idle' });
   const [cooldownTick, setCooldownTick] = useState<number>(0);
   const [downloadLoading, setDownloadLoading] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [isOpen, onClose]);
 
   useEffect(() => {
     setReverifyUi({ kind: 'idle' });
@@ -170,10 +142,11 @@ const TxnDetailsDrawer: React.FC<TxnDetailsDrawerProps> = ({ isOpen, onClose, tr
   //   1. useState(reverifyUi)
   //   2. useState(cooldownTick)
   //   3. useState(downloadLoading)
-  //   4. useEffect(Escape key listener)
-  //   5. useEffect(reset on isOpen/tx change)
-  //   6. useEffect(cooldown interval)
-  //   7. useMemo(cooldownSecondsLeft)   ← MOVED HERE from after L300
+  //   4. useEffect(reset on isOpen/tx change)
+  //   5. useEffect(cooldown interval)
+  //   6. useMemo(cooldownSecondsLeft)
+  // (Escape-to-close and focus trap / scroll lock are provided by the shared
+  // Drawer primitive.)
   const cooldownSecondsLeft = useMemo(() => {
     if (reverifyUi.kind !== 'cooldown') return 0;
     return Math.ceil(Math.max(0, cooldownTick) / 1000);
@@ -215,6 +188,7 @@ const TxnDetailsDrawer: React.FC<TxnDetailsDrawerProps> = ({ isOpen, onClose, tr
     typeof (tx as any).balance !== 'undefined';
   const txId = Number((tx as any).id ?? (tx as any).transactionId ?? NaN);
   const canShowReverify = !isTerminal && !isLikelyInvoice && isLikelyTransaction && Number.isFinite(txId) && txId > 0;
+  const derived = drawerDerivePendingPresentation(tx);
 
   const handleDownload = async () => {
     const rid = receiptId ?? tx.receipt?.id ?? null;
@@ -314,282 +288,189 @@ const TxnDetailsDrawer: React.FC<TxnDetailsDrawerProps> = ({ isOpen, onClose, tr
   };
 
   return (
-    <div className="fixed inset-0 z-50">
-      <div
-        className="absolute inset-0 bg-black/40 backdrop-blur-sm"
-        onClick={onClose}
-      />
-      <div className="absolute right-0 top-0 h-full w-full max-w-md bg-white shadow-2xl flex flex-col animate-[slideIn_0.2s_ease-out]">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 shrink-0">
-          <div>
-            <h2 className="text-lg font-bold text-gray-900">Transaction Details</h2>
-            <p className="text-xs text-gray-500 mt-0.5 font-mono truncate max-w-[240px]">{reference}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="p-2 rounded-lg hover:bg-gray-100 text-gray-500 hover:text-gray-700"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-1">
-          {receiptNumber ? (
-            receiptId ? (
-              <DetailRow
-                label="Receipt"
-                value={
+    <Drawer
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Transaction Details"
+      description={<span className="font-mono">{reference}</span>}
+      side="right"
+      size="md"
+    >
+      <div className="space-y-5">
+        <Section title="References">
+          <DetailRow
+            label="Receipt"
+            value={
+              receiptNumber ? (
+                receiptId ? (
                   <a
                     href={`/student/receipts/${encodeURIComponent(receiptId)}`}
-                    className="text-blue-700 hover:text-blue-900 inline-flex items-center gap-1 font-semibold"
+                    className="inline-flex items-center gap-1 font-semibold text-brand-600 hover:text-brand-700 hover:underline"
                   >
-                    {receiptNumber} <ExternalLink className="h-3.5 w-3.5" />
+                    {receiptNumber} <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                   </a>
-                }
-                mono
-              />
-            ) : (
-              <DetailRow label="Receipt" value={receiptNumber} mono />
-            )
-          ) : (
-            <DetailRow label="Receipt" value="N/A" />
-          )}
-
-          <DetailRow label="Payment Reference" value={reference} mono />
-
-          <DetailRow
-            label="Gateway Reference"
-            value={paystackReference || 'N/A'}
+                ) : (
+                  receiptNumber
+                )
+              ) : (
+                'N/A'
+              )
+            }
             mono
           />
+          <DetailRow label="Payment Reference" value={reference} mono />
+          <DetailRow label="Gateway Reference" value={paystackReference || 'N/A'} mono />
+        </Section>
 
+        <Section title="Payment Details">
           <DetailRow label="Date" value={formatDate(createdAt)} />
           <DetailRow label="Time" value={formatTime(createdAt)} />
-
           <DetailRow
             label="Channel"
             value={channel ? String(channel).charAt(0).toUpperCase() + String(channel).slice(1).replace(/_/g, ' ') : 'N/A'}
           />
+        </Section>
 
-          <div className="flex items-start justify-between py-3 border-b border-gray-100 gap-4">
-            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500 shrink-0 w-36">Status</span>
-            <span className="flex flex-wrap justify-end items-center gap-1.5 max-w-[60%]">
-              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold ${statusClass(status)}`}>
-                {statusLabel(status)}
-              </span>
-              {(() => {
-                const derived = drawerDerivePendingPresentation(tx);
-                if (derived.override) {
-                  return (
-                    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] ${derived.pillClass}`}>
-                      {derived.label}
-                    </span>
-                  );
-                }
-                return null;
-              })()}
+        <Section title="Status & Amount">
+          <div className="flex items-start justify-between gap-4 py-3">
+            <span className="w-32 shrink-0 text-label uppercase tracking-wider text-ink-500">Status</span>
+            <span className="flex max-w-[60%] flex-wrap items-center justify-end gap-1.5">
+              <StatusBadge status={status} label={statusLabel(status)} />
+              {derived.override && (
+                <Badge tone={derived.tone === 'sky' ? 'info' : 'warning'}>{derived.label}</Badge>
+              )}
             </span>
           </div>
-
-          <div className="flex items-start justify-between py-3 gap-4">
-            <span className="text-xs font-semibold uppercase tracking-wider text-gray-500 shrink-0 w-36">Amount (NGN)</span>
+          <div className="flex items-start justify-between gap-4 py-3">
+            <span className="w-32 shrink-0 text-label uppercase tracking-wider text-ink-500">Amount (NGN)</span>
             <div className="text-right">
-              <span className="text-base font-black text-gray-900 tabular-nums">{formatNgn(amount)}</span>
+              <span className="text-section font-semibold tabular-nums text-ink-900">{formatNgn(amount)}</span>
               {amountIsAttempt ? (
-                <div className="text-[10px] leading-none text-gray-500 mt-1">attempted amount (not yet confirmed)</div>
+                <div className="mt-1 text-caption text-ink-500">attempted amount (not yet confirmed)</div>
               ) : null}
             </div>
           </div>
+        </Section>
 
-          {canShowReverify && (
-            <div className="pt-4 mt-2 border-t border-gray-200 space-y-3">
-              {reverifyUi.kind !== 'idle' && (
-                <div className={(() => {
-                  switch (reverifyUi.kind) {
-                    case 'success':
-                      return 'rounded-lg border border-emerald-200 bg-emerald-50 p-3 space-y-2';
-                    case 'failed':
-                      return 'rounded-lg border border-red-200 bg-red-50 p-3 space-y-2';
-                    case 'pending':
-                      return 'rounded-lg border border-sky-200 bg-sky-50 p-3 space-y-2';
-                    case 'cooldown':
-                      return 'rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2';
-                    case 'conflict':
-                      return 'rounded-lg border border-amber-200 bg-amber-50 p-3 space-y-2';
-                    case 'unavailable':
-                    default:
-                      return 'rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2';
-                  }
-                })()}>
-                  {reverifyUi.kind === 'success' && (
-                    <>
-                      <div className="flex items-start gap-2">
-                        <CheckCircle2 className="h-4.5 w-4.5 mt-0.5 text-emerald-600 shrink-0" />
-                        <div className="text-sm text-emerald-900 font-medium">
-                          Payment Confirmed
-                        </div>
-                      </div>
-                      <p className="text-xs text-emerald-800 pl-6.5 ml-6">
-                        {reverifyUi.message || 'Your payment has been confirmed and a receipt has been generated.'}
-                      </p>
-                      {reverifyUi.receipt && (
-                        <div className="ml-6 text-xs">
-                          <a
-                            href={`/student/receipts/${encodeURIComponent(String(reverifyUi.receipt.id))}`}
-                            className="inline-flex items-center gap-1 text-emerald-800 font-semibold hover:text-emerald-900 underline"
-                          >
-                            {reverifyUi.receipt.receiptNumber} <ExternalLink className="h-3 w-3" />
-                          </a>
-                        </div>
-                      )}
-                      {reverifyUi.invoice && Number(reverifyUi.invoice.balance ?? 0) <= 0 && (
-                        <div className="ml-6 text-xs text-emerald-800/90">
-                          Invoice balance: <b className="font-semibold">₦0.00</b> (fully paid)
-                        </div>
-                      )}
-                    </>
+        {canShowReverify && (
+          <div className="space-y-3 border-t border-line-200 pt-4">
+            {reverifyUi.kind === 'success' && (
+              <Alert tone="success" title="Payment Confirmed">
+                <div className="space-y-2">
+                  <p>{reverifyUi.message || 'Your payment has been confirmed and a receipt has been generated.'}</p>
+                  {reverifyUi.receipt && (
+                    <a
+                      href={`/student/receipts/${encodeURIComponent(String(reverifyUi.receipt.id))}`}
+                      className="inline-flex items-center gap-1 font-semibold underline"
+                    >
+                      {reverifyUi.receipt.receiptNumber} <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
                   )}
-                  {reverifyUi.kind === 'pending' && (
-                    <>
-                      <div className="flex items-start gap-2">
-                        <Clock className="h-4.5 w-4.5 mt-0.5 text-sky-600 shrink-0" />
-                        <div className="text-sm text-sky-900 font-medium">Still Awaiting Confirmation</div>
-                      </div>
-                      <p className="text-xs text-sky-800 ml-6">
-                        {reverifyUi.message || 'The provider has not yet finalised this payment. Please check again later.'}
-                      </p>
-                      <p className="text-xs text-sky-700/90 ml-6">
-                        Do not make another payment yet. If debited, this payment can still be reconciled.
-                      </p>
-                    </>
-                  )}
-                  {reverifyUi.kind === 'failed' && (
-                    <>
-                      <div className="flex items-start gap-2">
-                        <XCircle className="h-4.5 w-4.5 mt-0.5 text-red-600 shrink-0" />
-                        <div className="text-sm text-red-900 font-medium">Payment Not Completed</div>
-                      </div>
-                      <p className="text-xs text-red-800 ml-6">
-                        {reverifyUi.message || 'This payment attempt was declined. You may initiate a new payment.'}
-                      </p>
-                    </>
-                  )}
-                  {reverifyUi.kind === 'cooldown' && (
-                    <>
-                      <div className="flex items-start gap-2">
-                        <Clock className="h-4.5 w-4.5 mt-0.5 text-amber-600 shrink-0" />
-                        <div className="text-sm text-amber-900 font-medium">Please Wait Before Checking Again</div>
-                      </div>
-                      <p className="text-xs text-amber-800 ml-6">
-                        {reverifyUi.message || `Please wait ${cooldownSecondsLeft} seconds before checking again.`}
-                      </p>
-                    </>
-                  )}
-                  {reverifyUi.kind === 'conflict' && (
-                    <>
-                      <div className="flex items-start gap-2">
-                        <HelpCircle className="h-4.5 w-4.5 mt-0.5 text-amber-700 shrink-0" />
-                        <div className="text-sm text-amber-900 font-medium">Confirmation Still Pending</div>
-                      </div>
-                      <p className="text-xs text-amber-800 ml-6">
-                        {reverifyUi.message || 'We have not yet received enough information from the payment provider to confirm the result automatically.'}
-                      </p>
-                      <p className="text-xs text-amber-700/90 ml-6">
-                        Do not make another payment. If you were debited, please contact <b>Bursary</b> with your reference for reconciliation.
-                      </p>
-                    </>
-                  )}
-                  {reverifyUi.kind === 'unavailable' && (
-                    <>
-                      <div className="flex items-start gap-2">
-                        <AlertTriangle className="h-4.5 w-4.5 mt-0.5 text-slate-600 shrink-0" />
-                        <div className="text-sm text-slate-900 font-medium">
-                          {reverifyUi.reason === 'receipt_download_failed' ? 'Receipt Download Failed' : 'Unable to Confirm Right Now'}
-                        </div>
-                      </div>
-                      <p className="text-xs text-slate-800 ml-6">
-                        {reverifyUi.message || 'The verification service is temporarily unavailable. Please try again later.'}
-                      </p>
-                      {reverifyUi.supportContact && (
-                        <p className="text-xs text-slate-700 ml-6">
-                          If the issue persists, contact <b>Bursary</b> with your payment reference.
-                        </p>
-                      )}
-                    </>
+                  {reverifyUi.invoice && Number(reverifyUi.invoice.balance ?? 0) <= 0 && (
+                    <p>
+                      Invoice balance: <b className="font-semibold">₦0.00</b> (fully paid)
+                    </p>
                   )}
                 </div>
-              )}
+              </Alert>
+            )}
+            {reverifyUi.kind === 'pending' && (
+              <Alert tone="info" title="Still Awaiting Confirmation">
+                <div className="space-y-2">
+                  <p>{reverifyUi.message || 'The provider has not yet finalised this payment. Please check again later.'}</p>
+                  <p>Do not make another payment yet. If debited, this payment can still be reconciled.</p>
+                </div>
+              </Alert>
+            )}
+            {reverifyUi.kind === 'failed' && (
+              <Alert tone="danger" title="Payment Not Completed">
+                {reverifyUi.message || 'This payment attempt was declined. You may initiate a new payment.'}
+              </Alert>
+            )}
+            {reverifyUi.kind === 'cooldown' && (
+              <Alert tone="warning" title="Please Wait Before Checking Again">
+                {reverifyUi.message || `Please wait ${cooldownSecondsLeft} seconds before checking again.`}
+              </Alert>
+            )}
+            {reverifyUi.kind === 'conflict' && (
+              <Alert tone="warning" title="Confirmation Still Pending">
+                <div className="space-y-2">
+                  <p>{reverifyUi.message || 'We have not yet received enough information from the payment provider to confirm the result automatically.'}</p>
+                  <p>
+                    Do not make another payment. If you were debited, please contact <b>Bursary</b> with your reference for
+                    reconciliation.
+                  </p>
+                </div>
+              </Alert>
+            )}
+            {reverifyUi.kind === 'unavailable' && (
+              <Alert
+                tone={reverifyUi.reason === 'receipt_download_failed' ? 'danger' : 'warning'}
+                title={reverifyUi.reason === 'receipt_download_failed' ? 'Receipt Download Failed' : 'Unable to Confirm Right Now'}
+              >
+                <div className="space-y-2">
+                  <p>{reverifyUi.message || 'The verification service is temporarily unavailable. Please try again later.'}</p>
+                  {reverifyUi.supportContact && (
+                    <p>If the issue persists, contact <b>Bursary</b> with your payment reference.</p>
+                  )}
+                </div>
+              </Alert>
+            )}
 
-              <button
-                type="button"
-                onClick={handleReverify}
-                disabled={reverifyUi.kind === 'loading' || reverifyUi.kind === 'cooldown'}
-                aria-disabled={reverifyUi.kind === 'loading' || reverifyUi.kind === 'cooldown'}
-                aria-busy={reverifyUi.kind === 'loading'}
-                className={
-                  'w-full inline-flex items-center justify-center gap-2 font-semibold px-4 py-2.5 rounded-lg shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-[#0a3d91] focus:ring-offset-2 ' +
-                  (reverifyUi.kind === 'loading' || reverifyUi.kind === 'cooldown'
-                    ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                    : 'bg-white hover:bg-slate-50 text-[#0a3d91] border border-[#0a3d91]/30')
+            <Button
+              variant="secondary"
+              fullWidth
+              loading={reverifyUi.kind === 'loading'}
+              disabled={reverifyUi.kind === 'loading' || reverifyUi.kind === 'cooldown'}
+              onClick={handleReverify}
+              leadingIcon={<RefreshCw className="h-4 w-4" />}
+            >
+              {reverifyUi.kind === 'loading'
+                ? 'Checking Payment Status…'
+                : reverifyUi.kind === 'cooldown'
+                ? `Check Again in ${cooldownSecondsLeft}s`
+                : 'Check Payment Status'}
+            </Button>
+          </div>
+        )}
+
+        {reverifyUi.kind === 'success' && reverifyUi.receipt && !receiptNumber && (
+          <div className="border-t border-line-200 pt-4">
+            <Button
+              fullWidth
+              loading={downloadLoading}
+              onClick={() => {
+                if (reverifyUi.kind === 'success' && reverifyUi.receipt) {
+                  setDownloadLoading(true);
+                  studentFeeApi
+                    .downloadReceiptPdf(reverifyUi.receipt.id)
+                    .catch((e) => {
+                      setReverifyUi({
+                        kind: 'unavailable',
+                        reason: 'receipt_download_failed',
+                        message: e?.message ?? 'Receipt download failed. Please try again or contact Bursary.',
+                        supportContact: true,
+                      });
+                    })
+                    .finally(() => setDownloadLoading(false));
                 }
-              >
-                <RefreshCw className={'h-4 w-4 ' + (reverifyUi.kind === 'loading' ? 'animate-spin' : '')} aria-hidden="true" />
-                {reverifyUi.kind === 'loading'
-                  ? 'Checking Payment Status…'
-                  : reverifyUi.kind === 'cooldown'
-                  ? `Check Again in ${cooldownSecondsLeft}s`
-                  : 'Check Payment Status'}
-              </button>
-            </div>
-          )}
+              }}
+              leadingIcon={<Download className="h-4 w-4" />}
+            >
+              {downloadLoading ? 'Preparing Receipt…' : 'Download Receipt'}
+            </Button>
+          </div>
+        )}
 
-          {(reverifyUi.kind === 'success' && reverifyUi.receipt && !receiptNumber) && (
-            <div className="pt-4 mt-2 border-t border-gray-200">
-              <button
-                type="button"
-                onClick={() => {
-                  if (reverifyUi.kind === 'success' && reverifyUi.receipt) {
-                    setDownloadLoading(true);
-                    studentFeeApi
-                      .downloadReceiptPdf(reverifyUi.receipt.id)
-                      .catch((e) => {
-                        setReverifyUi({
-                          kind: 'unavailable',
-                          reason: 'receipt_download_failed',
-                          message: e?.message ?? 'Receipt download failed. Please try again or contact Bursary.',
-                          supportContact: true,
-                        });
-                      })
-                      .finally(() => setDownloadLoading(false));
-                  }
-                }}
-                disabled={downloadLoading}
-                className="w-full inline-flex items-center justify-center gap-2 bg-[#0a3d91] hover:bg-[#0b46a8] disabled:opacity-60 text-white font-semibold px-4 py-2.5 rounded-lg shadow-sm"
-              >
-                <Download className={'h-4 w-4 ' + (downloadLoading ? 'animate-pulse' : '')} />
-                {downloadLoading ? 'Preparing Receipt…' : 'Download Receipt'}
-              </button>
-            </div>
-          )}
-
-          {receiptNumber && (
-            <div className="pt-4 mt-2 border-t border-gray-200">
-              <button
-                type="button"
-                onClick={handleDownload}
-                disabled={downloadLoading}
-                className="w-full inline-flex items-center justify-center gap-2 bg-[#0a3d91] hover:bg-[#0b46a8] disabled:opacity-60 text-white font-semibold px-4 py-2.5 rounded-lg shadow-sm"
-              >
-                <Download className={'h-4 w-4 ' + (downloadLoading ? 'animate-pulse' : '')} />
-                {downloadLoading ? 'Preparing Receipt…' : 'Download Receipt'}
-              </button>
-            </div>
-          )}
-        </div>
+        {receiptNumber && (
+          <div className="border-t border-line-200 pt-4">
+            <Button fullWidth loading={downloadLoading} onClick={handleDownload} leadingIcon={<Download className="h-4 w-4" />}>
+              {downloadLoading ? 'Preparing Receipt…' : 'Download Receipt'}
+            </Button>
+          </div>
+        )}
       </div>
-    </div>
+    </Drawer>
   );
 };
 

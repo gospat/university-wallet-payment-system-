@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, Link } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Loader2, CreditCard, Receipt, ShieldCheck, User, GraduationCap, Calculator } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Receipt, ShieldCheck } from 'lucide-react';
 import PortalShell from '../../components/PortalShell';
 import HostedCheckoutModal from '../../components/HostedCheckoutModal';
 import { useAuth } from '../../context/AuthContext';
 import { i18n } from '../../i18n/en';
 import { studentFeeApi } from '../../services/studentFees';
 import { launchAlatpayNativeModal } from '../../utils/alatpayCheckout';
+import { cn } from '../../lib/cn';
+import { Alert, Button, Card, ErrorState, PageHeader, Spinner, buttonClasses } from '../../components/ui';
 
 const formatNgn = (n: number | string | null | undefined): string => {
   const v = Number(n ?? 0);
@@ -331,113 +333,100 @@ const PaymentConfirmation: React.FC = () => {
     }
   };
 
+  const backTo = invoiceId ? `/student/invoices/${invoiceId}` : '/student/invoices';
+
   const content = (
     <div className="w-full space-y-6 py-2">
-      <div className="max-w-3xl mx-auto space-y-6">
-      <div>
-        <Link
-          to={invoiceId ? `/student/invoices/${invoiceId}` : '/student/invoices'}
-          className="inline-flex items-center gap-1.5 text-sm text-blue-700 hover:text-blue-900 font-medium"
-        >
-          <ArrowLeft className="h-4 w-4" /> Back to Invoice
-        </Link>
-      </div>
-
-      <div className="text-center sm:text-left">
-        <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight flex items-center justify-center sm:justify-start gap-2">
-          <CreditCard className="h-7 w-7 text-blue-600" /> {t.heroTitle}
-        </h1>
-      </div>
-
-      {loading ? (
-        <div className="bg-white border border-gray-100 rounded-2xl p-12 flex flex-col items-center gap-3">
-          <Loader2 className="h-7 w-7 animate-spin text-blue-600" />
-          <p className="text-gray-500">Loading invoice…</p>
-        </div>
-      ) : error ? (
-        <div className="bg-white border border-red-100 rounded-2xl p-8 text-center">
-          <ShieldCheck className="h-8 w-8 text-red-500 mx-auto mb-3" />
-          <p className="font-bold text-red-900">{error}</p>
-          <Link to="/student/invoices" className="mt-4 inline-block text-blue-700 hover:text-blue-900 font-medium">
-            ← Back to Invoices
+      <div className="mx-auto max-w-3xl space-y-6">
+        <div>
+          <Link
+            to={backTo}
+            className="inline-flex items-center gap-1.5 text-body-sm font-medium text-brand-600 transition-colors duration-[var(--dur-micro)] hover:text-brand-700"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to Invoice
           </Link>
         </div>
-      ) : payload ? (
-        <div className="space-y-6">
-          <section className="bg-white border border-gray-100 rounded-2xl shadow-sm overflow-hidden">
-            <div className="px-6 py-4 bg-blue-50/60 border-b border-blue-100 flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-blue-100 text-blue-700">
-                <Receipt className="h-5 w-5" />
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-lg font-bold text-gray-900">{t.feeLabel.replace('Name', ' & Session')}</h2>
-                {payload.invoiceNumber && (
-                  <p className="text-xs text-gray-500 font-mono mt-0.5">Invoice #{payload.invoiceNumber}</p>
-                )}
-              </div>
-            </div>
-            <dl className="divide-y divide-gray-100">
-              <div className="flex items-center justify-between px-6 py-4">
-                <dt className="text-sm text-gray-500 font-medium flex items-center gap-1.5">
-                  <Calculator className="h-4 w-4 text-gray-400" /> {t.feeLabel}
-                </dt>
-                <dd className="text-sm font-semibold text-gray-900">{payload.feeName}</dd>
-              </div>
-              <div className="flex items-center justify-between px-6 py-4">
-                <dt className="text-sm text-gray-500 font-medium">{t.sessionLabel}</dt>
-                <dd className="text-sm font-semibold text-gray-900">{payload.session}</dd>
-              </div>
-              <div className="flex items-center justify-between px-6 py-4">
-                <dt className="text-sm text-gray-500 font-medium">{t.studentLabel}</dt>
-                <dd className="text-sm font-semibold text-gray-900 flex items-center gap-1.5">
-                  <User className="h-3.5 w-3.5 text-gray-400" /> {payload.studentName}
-                </dd>
-              </div>
-              <div className="flex items-center justify-between px-6 py-4">
-                <dt className="text-sm text-gray-500 font-medium flex items-center gap-1.5">
-                  <GraduationCap className="h-4 w-4 text-gray-400" /> {t.matricLabel}
-                </dt>
-                <dd className="text-sm font-mono font-semibold text-gray-900">{payload.matricNumber}</dd>
-              </div>
-              <div className="flex items-center justify-between px-6 py-4">
-                <dt className="text-sm text-gray-500 font-medium">{i18n.payment.processingVia}</dt>
-                <dd className="text-sm font-semibold text-gray-900">{gatewayLabel || 'Secure Payment'}</dd>
-              </div>
-              <div className="flex items-center justify-between px-6 py-4 bg-emerald-50/60">
-                <dt className="text-sm font-bold text-emerald-900">{t.amountLabel}</dt>
-                <dd className="text-xl font-black text-emerald-700 tabular-nums">
-                  {formatNgn(payload.serverComputedAmount ?? payload.outstanding)}
-                </dd>
-              </div>
-            </dl>
-          </section>
 
-          {msg && (
-            <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-sm text-red-800 flex items-start gap-2">
-              <ShieldCheck className="h-5 w-5 text-red-600 mt-0.5 shrink-0" />
-              <span>{msg}</span>
-            </div>
-          )}
+        <PageHeader title={t.heroTitle} description={t.heroSubtitle} />
 
-          <div className="flex items-center justify-between gap-3 flex-wrap pt-2">
-            <Link
-              to={invoiceId ? `/student/invoices/${invoiceId}` : '/student/invoices'}
-              className="inline-flex items-center gap-1.5 text-sm border border-gray-200 bg-white hover:bg-gray-50 text-gray-800 font-semibold px-5 py-2.5 rounded-lg"
-            >
-              <ArrowLeft className="h-4 w-4" /> {t.ctaCancel}
-            </Link>
-            <button
-              type="button"
-              onClick={proceed}
-              disabled={proceeding || Number(payload.serverComputedAmount ?? payload.outstanding ?? 0) <= 0}
-              className="inline-flex items-center gap-2 bg-[#0a3d91] hover:bg-[#0b46a8] disabled:opacity-60 text-white font-bold px-6 py-3 rounded-lg shadow-sm"
-            >
-              {proceeding ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
-              {proceeding ? 'Preparing…' : (gatewayLabel ? `Pay with ${gatewayLabel}` : t.ctaProceed)}
-            </button>
+        {loading ? (
+          <Card className="flex flex-col items-center gap-3 px-6 py-12">
+            <Spinner className="h-7 w-7" />
+            <p className="text-body text-ink-500">Loading invoice…</p>
+          </Card>
+        ) : error ? (
+          <Card>
+            <ErrorState
+              title={error}
+              action={
+                <Link to="/student/invoices" className={buttonClasses('secondary')}>
+                  ← Back to Invoices
+                </Link>
+              }
+            />
+          </Card>
+        ) : payload ? (
+          <div className="space-y-6">
+            <Card className="overflow-hidden">
+              <div className="flex items-start gap-3 border-b border-line-100 px-5 py-4">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-brand-50 text-brand-600">
+                  <Receipt className="h-5 w-5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-card-title text-ink-900">{t.feeLabel.replace('Name', ' & Session')}</h2>
+                  {payload.invoiceNumber && (
+                    <p className="mt-0.5 font-mono text-caption text-ink-500">Invoice #{payload.invoiceNumber}</p>
+                  )}
+                </div>
+              </div>
+              <dl className="divide-y divide-line-100">
+                {[
+                  [t.feeLabel, payload.feeName, false],
+                  [t.sessionLabel, payload.session, false],
+                  [t.studentLabel, payload.studentName, false],
+                  [t.matricLabel, payload.matricNumber, true],
+                  [i18n.payment.processingVia, gatewayLabel || 'Secure Payment', false],
+                ].map(([label, value, mono]) => (
+                  <div key={String(label)} className="flex items-center justify-between gap-4 px-5 py-3">
+                    <dt className="text-body-sm text-ink-500">{label as string}</dt>
+                    <dd className={cn('break-all text-right text-body-sm font-medium text-ink-900', mono && 'font-mono')}>
+                      {value as string}
+                    </dd>
+                  </div>
+                ))}
+                <div className="flex items-center justify-between gap-4 bg-brand-50 px-5 py-4">
+                  <dt className="text-body-sm font-semibold text-brand-700">{t.amountLabel}</dt>
+                  <dd className="text-section font-semibold tabular-nums text-brand-700">
+                    {formatNgn(payload.serverComputedAmount ?? payload.outstanding)}
+                  </dd>
+                </div>
+              </dl>
+            </Card>
+
+            {msg && <Alert tone="danger">{msg}</Alert>}
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <Link to={backTo} className={buttonClasses('secondary')}>
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" /> {t.ctaCancel}
+              </Link>
+              <Button
+                onClick={proceed}
+                loading={proceeding}
+                disabled={proceeding || Number(payload.serverComputedAmount ?? payload.outstanding ?? 0) <= 0}
+                trailingIcon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
+              >
+                {proceeding ? 'Preparing…' : (gatewayLabel ? `Pay with ${gatewayLabel}` : t.ctaProceed)}
+              </Button>
+            </div>
+
+            <p className="inline-flex items-start gap-1.5 text-helper text-ink-500">
+              <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-ink-400" aria-hidden="true" />
+              <span>
+                Your payment is processed securely. Card and bank details are handled by the payment provider and are never stored on our servers.
+              </span>
+            </p>
           </div>
-        </div>
-      ) : null}
+        ) : null}
       </div>
     </div>
   );
