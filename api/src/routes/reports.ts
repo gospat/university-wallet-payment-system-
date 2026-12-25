@@ -467,10 +467,20 @@ router.post('/bill-collection-performance/export',
 
 // ---------- R8 OUTSTANDING_DEBTORS ----------
 const R8_PERM = 'REPORTS_VIEW_OUTSTANDING';
+// R8 lives on the INVOICE/debtor grain, not the transaction grain. The approved
+// Reports UI drives its All / Partial / Never tabs with the payment-status
+// vocabulary (`paymentStatus=PARTIAL` | `UNPAID`), so override the shared
+// TransactionStatus `paymentStatus` enum for THIS route and accept the
+// equivalent values alongside the canonical `tab` selector. The service maps
+// both to one canonical tab.
 const R8Query = BaseFilterSchema.merge(PagedSchema).merge(z.object({
   tab: z.enum(['ALL','PARTIAL','NEVER']).default('ALL').optional(),
+  paymentStatus: z.enum(['PARTIAL','UNPAID']).optional(),
   minOutstanding: z.coerce.number().min(0).optional(),
   maxOutstanding: z.coerce.number().min(0).optional(),
+}));
+const R8ExportBodySchema = ExportBodySchema.merge(z.object({
+  paymentStatus: z.enum(['PARTIAL','UNPAID']).optional(),
 }));
 router.get('/outstanding-debtors',
   requirePermission(R8_PERM),
@@ -478,13 +488,13 @@ router.get('/outstanding-debtors',
   catchAsync(async (req: any, res) => {
     const f = normalizeFilters(req.query);
     const data = await outstandingDebtors(f);
-    res.status(200).json({ status: 'success', data: { ...data, page: f.page, pageSize: f.pageSize, tab: f.tab ?? 'ALL' } });
+    res.status(200).json({ status: 'success', data: { ...data, page: f.page, pageSize: f.pageSize, tab: (data as any).tab ?? 'ALL' } });
   }),
 );
 router.post('/outstanding-debtors/export',
   requirePermission(R8_PERM),
   validateQuery(ExportQuerySchema),
-  validateBody(ExportBodySchema),
+  validateBody(R8ExportBodySchema),
   catchAsync(async (req: any, res) => {
     const format = coerceFormat(req.query.format);
     const requiredExportPerm = format === 'XLSX' ? 'REPORTS_EXPORT_EXCEL' : 'REPORTS_EXPORT_PDF';

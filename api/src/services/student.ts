@@ -1043,27 +1043,32 @@ export class StudentService {
     const { q, page, pageSize, sort, order, ...filters } = input;
     const skip = (page - 1) * pageSize;
 
+    // MySQL has no Prisma `mode: 'insensitive'` (QueryMode is a PostgreSQL-only
+    // feature; MySQL throws `Unknown argument 'mode'`). Case-insensitivity is
+    // provided by the column collation — every student text column is
+    // `utf8mb4_unicode_ci`, so a plain `contains` is already case-insensitive.
+    // This mirrors the established pattern at routes/admin.ts (user list search).
     const where: any = { role: Role.STUDENT };
-    if (filters.matricNumber) where.matricNumber = { contains: filters.matricNumber, mode: 'insensitive' };
-    if (filters.college) where.college = { contains: filters.college, mode: 'insensitive' };
-    if (filters.department) where.department = { contains: filters.department, mode: 'insensitive' };
-    if (filters.program) where.program = { contains: filters.program, mode: 'insensitive' };
+    if (filters.matricNumber) where.matricNumber = { contains: filters.matricNumber };
+    if (filters.college) where.college = { contains: filters.college };
+    if (filters.department) where.department = { contains: filters.department };
+    if (filters.program) where.program = { contains: filters.program };
     if (filters.level !== undefined && filters.level !== null) where.level = filters.level;
-    if (filters.academicSession) where.academicSession = { contains: filters.academicSession, mode: 'insensitive' };
+    if (filters.academicSession) where.academicSession = { contains: filters.academicSession };
     if (filters.studentType) where.studentType = filters.studentType;
     if (filters.studentCategoryId) where.studentCategoryId = filters.studentCategoryId;
     if (filters.accountStatus) where.accountStatus = filters.accountStatus;
 
     if (q) {
       where.OR = [
-        { firstName: { contains: q, mode: 'insensitive' } },
-        { middleName: { contains: q, mode: 'insensitive' } },
-        { lastName: { contains: q, mode: 'insensitive' } },
-        { email: { contains: q, mode: 'insensitive' } },
-        { matricNumber: { contains: q, mode: 'insensitive' } },
-        { admissionNumber: { contains: q, mode: 'insensitive' } },
-        { jambNumber: { contains: q, mode: 'insensitive' } },
-        { phoneNumber: { contains: q, mode: 'insensitive' } },
+        { firstName: { contains: q } },
+        { middleName: { contains: q } },
+        { lastName: { contains: q } },
+        { email: { contains: q } },
+        { matricNumber: { contains: q } },
+        { admissionNumber: { contains: q } },
+        { jambNumber: { contains: q } },
+        { phoneNumber: { contains: q } },
       ];
     }
 
