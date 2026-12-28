@@ -390,6 +390,14 @@ describeDb('P1 real-MySQL reporting regression (opt-in: P1_REAL_DB_REGRESSION=1)
     await mkInvElig(`${TAG}-INV-R1`, { due: 80000, paid: 50000, status: 'REFUNDED', dueDate: '2025-02-28', isActive: true }); // refunded + partial
     await mkInvElig(`${TAG}-INV-V1`, { due: 40000, paid: 20000, status: 'REVERSED', dueDate: '2025-02-28', isActive: true }); // reversed + partial
     await mkInvElig(`${TAG}-INV-I1`, { due: 60000, paid: 0, status: 'UNPAID', dueDate: '2025-03-31', isActive: false }); // deactivated / superseded
+    // R-5 (PAID edge): a PAID invoice whose PERSISTED amountDue (75000) exceeds
+    // its amountPaid (25000) — an inconsistent historical record leaving a
+    // POSITIVE stored outstanding (50000). The canonical payment gate
+    // (payment.ts L431) refuses any payment against a PAID invoice, so this must
+    // NOT be reported as collectible debt even though `outstanding > 0`. This
+    // record is PRESERVED (never mutated) and disclosed as a reconciliation
+    // anomaly; only the collectible-eligibility projection excludes it.
+    await mkInvElig(`${TAG}-INV-P1`, { due: 75000, paid: 25000, status: 'PAID', dueDate: '2025-04-30', isActive: true }); // PAID + inconsistent amounts
 
     // ---- R-1: GL imbalance fixture matrix ---------------------------------
     // A DEDICATED student owns every ledger leg so DEFECT-005's scoped
@@ -794,6 +802,7 @@ describeDb('P1 real-MySQL reporting regression (opt-in: P1_REAL_DB_REGRESSION=1)
       `${TAG}-INV-R1`, // REFUNDED, partial (outstanding 30000)
       `${TAG}-INV-V1`, // REVERSED, partial (outstanding 20000)
       `${TAG}-INV-I1`, // UNPAID but isActive=false (outstanding 60000)
+      `${TAG}-INV-P1`, // PAID but amountDue>amountPaid (outstanding 50000, inconsistent)
     ];
 
     // Pre-condition: each fixture genuinely carries a positive row-grain
@@ -803,13 +812,17 @@ describeDb('P1 real-MySQL reporting regression (opt-in: P1_REAL_DB_REGRESSION=1)
       where: { invoiceNumber: { in: nonCollectibleNumbers } },
       select: { invoiceNumber: true, status: true, isActive: true, amountDue: true, amountPaid: true },
     });
-    expect(nonCollectible).toHaveLength(5);
+    expect(nonCollectible).toHaveLength(6);
     for (const inv of nonCollectible as any[]) {
       expect(Number(inv.amountDue) - Number(inv.amountPaid)).toBeGreaterThan(0);
     }
     const active = (nonCollectible as any[]).filter((i) => i.invoiceNumber !== `${TAG}-INV-I1`);
-    expect(active.every((i) => ['CANCELLED', 'REFUNDED', 'REVERSED'].includes(i.status))).toBe(true);
+    expect(active.every((i) => ['CANCELLED', 'REFUNDED', 'REVERSED', 'PAID'].includes(i.status))).toBe(true);
     expect((nonCollectible as any[]).find((i) => i.invoiceNumber === `${TAG}-INV-I1`).isActive).toBe(false);
+    // The inconsistent PAID record is preserved verbatim (never mutated).
+    const paidInconsistent = (nonCollectible as any[]).find((i) => i.invoiceNumber === `${TAG}-INV-P1`);
+    expect(paidInconsistent.status).toBe('PAID');
+    expect(Number(paidInconsistent.amountDue) - Number(paidInconsistent.amountPaid)).toBe(50000);
 
     // The ineligible student must NOT surface on ANY tab, and no terminal-status
     // obligation may appear in the population.
@@ -817,7 +830,7 @@ describeDb('P1 real-MySQL reporting regression (opt-in: P1_REAL_DB_REGRESSION=1)
       const out = await aggregates.outstandingDebtors({ tab });
       expect(out.rows.some((r: any) => r.matricNumber === FX.s4Matric)).toBe(false);
       expect(out.rows.some((r: any) => r.studentId === IDS.s4)).toBe(false);
-      for (const terminal of ['CANCELLED', 'REFUNDED', 'REVERSED']) {
+      for (const terminal of ['PAID', 'CANCELLED', 'REFUNDED', 'REVERSED']) {
         expect(out.rows.some((r: any) => r.invoiceStatus === terminal)).toBe(false);
       }
       // S1/S2/S3 population is byte-for-byte the pre-R-5 baseline (no collateral
@@ -837,6 +850,39 @@ describeDb('P1 real-MySQL reporting regression (opt-in: P1_REAL_DB_REGRESSION=1)
     expect((exported.rows as any[]).some((r: any) => r.matricNumber === FX.s4Matric)).toBe(false);
     expect((exported.summary as any).totalOutstanding).toBe(EXPECT.ALL.outstanding);
     expect((exported.summary as any).debtorCount).toBe(EXPECT.ALL.debtorCount);
+  });
+
+  // -------------------------------------------------------------------------
+  // R-5 (PAID edge) — a PAID invoice is NEVER collectible debt, regardless of
+  // stored amount consistency, because the canonical payment gate refuses any
+  // payment against a PAID invoice. This pins the exact eligibility correction.
+  // -------------------------------------------------------------------------
+  it('R-5: PAID invoices are excluded from collectible debt (settled + inconsistent)', async () => {
+    // (a) FULLY SETTLED PAID (i2: due 100000 = paid 100000 → outstanding 0):
+    //     excluded. (b) INCONSISTENT PAID (INV-P1: due 75000 > paid 25000 →
+    //     positive stored outstanding 50000): excluded BY STATUS, not by amount.
+    const paidInvoices = await ownPrisma.invoice.findMany({
+      where: { invoiceNumber: { in: [`${TAG}-INV-2`, `${TAG}-INV-P1`] } },
+      select: { invoiceNumber: true, status: true, amountDue: true, amountPaid: true },
+    });
+    expect(paidInvoices).toHaveLength(2);
+    expect(paidInvoices.every((i: any) => i.status === 'PAID')).toBe(true);
+    const inconsistent = (paidInvoices as any[]).find((i) => i.invoiceNumber === `${TAG}-INV-P1`);
+    expect(Number(inconsistent.amountDue) - Number(inconsistent.amountPaid)).toBe(50000); // positive stored outstanding
+
+    const out = await aggregates.outstandingDebtors({ tab: 'ALL' });
+    // No PAID obligation appears anywhere in the collectible population.
+    expect(out.rows.some((r: any) => r.invoiceStatus === 'PAID')).toBe(false);
+    // The inconsistent PAID record (s4 / INV-P1) is not surfaced as debt on
+    // any tab — the record itself is preserved untouched (asserted above).
+    for (const tab of ['ALL', 'PARTIAL', 'NEVER'] as const) {
+      const t = await aggregates.outstandingDebtors({ tab });
+      expect(t.rows.some((r: any) => r.studentId === IDS.s4)).toBe(false);
+      expect(t.summary.totalOutstanding).toBe(EXPECT[tab].outstanding);
+    }
+    // Active unpaid / partially-paid obligations remain collectible (unchanged).
+    expect(out.total).toBe(EXPECT.ALL.total);
+    expect(out.summary.totalOutstanding).toBe(EXPECT.ALL.outstanding);
   });
 
   // -------------------------------------------------------------------------

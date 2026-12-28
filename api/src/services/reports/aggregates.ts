@@ -1183,14 +1183,19 @@ export async function outstandingDebtors(f: ReportFilterCtx & {
   // is payable when isActive !== false and status is not terminal) and the
   // student-fee terminal-status set: PAID / CANCELLED / REFUNDED / REVERSED.
   //   • isActive = 0  → administratively deactivated / superseded invoice.
-  //   • CANCELLED / REFUNDED / REVERSED → non-collectible terminal states.
-  // PAID needs no predicate: it is already excluded by `outstanding > 0`.
-  // Historical financial records are untouched — this only decides which
-  // obligations are reported as outstanding. Applied to the shared grouped
-  // projection so rows / count / distinct-debtor count / summary / pagination /
-  // XLSX / PDF all use one identical population.
+  //   • PAID / CANCELLED / REFUNDED / REVERSED → non-collectible terminal states.
+  // The terminal set is identical to the canonical payment gate
+  // (payment.ts L431/L621: `status IN (PAID, CANCELLED, REFUNDED, REVERSED)`).
+  // PAID MUST be excluded explicitly: an invoice may be stored as PAID while its
+  // persisted amountDue/amountPaid are inconsistent (amountDue > amountPaid),
+  // which would otherwise leak a positive `outstanding` into a report the
+  // gateway refuses to collect against. `outstanding > 0` alone is NOT a
+  // sufficient gate. Historical financial records are untouched — this only
+  // decides which obligations are reported as outstanding. Applied to the
+  // shared grouped projection so rows / count / distinct-debtor count / summary
+  // / pagination / XLSX / PDF all use one identical population.
   where.push(Prisma.sql`i.isActive = 1`);
-  where.push(Prisma.sql`i.status NOT IN ('CANCELLED','REFUNDED','REVERSED')`);
+  where.push(Prisma.sql`i.status NOT IN ('PAID','CANCELLED','REFUNDED','REVERSED')`);
   const whereSql = where.length > 0 ? Prisma.join(where, ' AND ') : Prisma.sql`1=1`;
 
   // ---- Single canonical grouped projection (one source of truth) -----------

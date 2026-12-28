@@ -1,0 +1,542 @@
+name: Isolated Release Validation
+
+# =============================================================================
+# CONSOLIDATED ISOLATED RELEASE VALIDATION
+# =============================================================================
+# Runs EXCLUSIVELY on a push to the authorized remediation feature branch.
+# It does NOT depend on a pull request, does NOT run on main/develop, performs
+# NO deployment, has NO SSH access and emits NO real payments or emails.
+#
+# · Ephemeral GitHub-hosted Linux runner (ubuntu-latest)
+# · Node.js 22.12.0
+# · MySQL 8.4 (disposable service container)
+# · Disposable Redis on a dedicated non-default port (16379)
+# · Read-only workflow token (contents: read)
+# · Synthetic credentials + synthetic records only — no production secrets
+# =============================================================================
+
+on:
+  push:
+    branches: [fix/staging-financial-reporting-blockers]
+
+permissions:
+  contents: read
+
+# GH Actions maps `shell: bash` to `bash --noprofile --norc -eo pipefail {0}`,
+# so `set -e` + `pipefail` apply to EVERY step: a genuine non-zero exit code is
+# preserved even when output is piped through `tee`.
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Never let puppeteer download its own browser during `npm ci`; the Linux PDF
+  # and browser-smoke jobs install an explicit, supported Chromium instead.
+  PUPPETEER_SKIP_DOWNLOAD: 'true'
+  NODE_OPTIONS: '--max-old-space-size=4096'
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. API quality gates — lint, type-check, production build, FULL Jest suite,
+  #    the previously-failing suites, and the runtime dependency audit.
+  # ---------------------------------------------------------------------------
+  api-quality-gates:
+    name: API quality gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Show toolchain versions
+        run: |
+          set -euo pipefail
+          node --version
+          npm --version
+
+      - name: Install API dependencies
+        working-directory: api
+        run: npm ci
+
+      - name: Lint API
+        working-directory: api
+        run: npm run lint
+
+      - name: Type-check API
+        working-directory: api
+        run: npx tsc --noEmit
+
+      - name: Build API (production)
+        working-directory: api
+        run: npm run build
+
+      - name: Full API Jest suite
+        working-directory: api
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/logs
+          # --testTimeout raises ONLY the per-test wall-clock budget for this
+          # shared runner. It does not disable, skip or weaken any assertion;
+          # the previously observed local failures were load-induced 5s
+          # timeouts, not logic failures. No --forceExit.
+          npx jest --silent --testTimeout=20000 --json --outputFile=/tmp/jest-api-full.json 2>&1 | tee /tmp/logs/api-full.log
+
+      - name: Assert the full API suite executed tests
+        working-directory: api
+        run: |
+          set -euo pipefail
+          node -e "
+            const r = require('/tmp/jest-api-full.json');
+            const p = r.numPassedTests||0, f = r.numFailedTests||0, s = r.numPendingTests||0, t = r.numTotalTests||0;
+            console.log('[api-full] total='+t+' passed='+p+' failed='+f+' skipped='+s);
+            if (p === 0) { console.error('[api-full] FAIL: zero tests executed'); process.exit(1); }
+            if (f !== 0) { console.error('[api-full] FAIL: '+f+' failing tests'); process.exit(1); }
+          "
+
+      - name: Previously-failing suites (security / rate-limit / student-deletion)
+        working-directory: api
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/logs
+          npx jest --silent --json --outputFile=/tmp/jest-api-targeted.json \
+            "security-hardening|rate-limit-startup|student-delete-financial-gate" 2>&1 | tee /tmp/logs/api-targeted.log
+
+      - name: Assert the targeted suites executed tests
+        working-directory: api
+        run: |
+          set -euo pipefail
+          node -e "
+            const r = require('/tmp/jest-api-targeted.json');
+            const p = r.numPassedTests||0, f = r.numFailedTests||0, s = r.numPendingTests||0;
+            console.log('[api-targeted] passed='+p+' failed='+f+' skipped='+s);
+            if (p === 0) { console.error('[api-targeted] FAIL: zero tests executed'); process.exit(1); }
+            if (f !== 0) { console.error('[api-targeted] FAIL: '+f+' failing tests'); process.exit(1); }
+          "
+
+      - name: Audit API runtime dependencies
+        working-directory: api
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Upload API logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-quality-logs
+          path: /tmp/logs
+          if-no-files-found: warn
+
+  # ---------------------------------------------------------------------------
+  # 2. Real MySQL 8.4 reporting regression + real Redis/BullMQ integration.
+  # ---------------------------------------------------------------------------
+  mysql-redis-integration:
+    name: MySQL 8.4 regression + BullMQ integration
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_synthetic_pw
+          # Required: the runner connects to the service from outside the
+          # container, so root must be reachable from a non-localhost host.
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci_root_synthetic_pw"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=30
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 16379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Install API dependencies
+        working-directory: api
+        run: npm ci
+
+      - name: Record exact server versions
+        run: |
+          set -euo pipefail
+          node --version
+          mysql --version
+          redis-cli -h 127.0.0.1 -p 16379 INFO server | grep -E 'redis_version|os:' || true
+          mysql -h 127.0.0.1 -P 3306 -uroot -p'ci_root_synthetic_pw' -N -e "SELECT VERSION();"
+
+      - name: Create disposable schemas and restricted accounts
+        run: |
+          set -euo pipefail
+          mysql -h 127.0.0.1 -P 3306 -uroot -p'ci_root_synthetic_pw' <<'SQL'
+          CREATE DATABASE IF NOT EXISTS bells_ci_app CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+          CREATE DATABASE IF NOT EXISTS bells_ci_regression CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+          CREATE USER IF NOT EXISTS 'bellsci_app'@'%' IDENTIFIED BY 'ci_synthetic_app_pw';
+          CREATE USER IF NOT EXISTS 'bellsci_reg'@'%' IDENTIFIED BY 'ci_synthetic_reg_pw';
+          GRANT ALL PRIVILEGES ON bells_ci_app.* TO 'bellsci_app'@'%';
+          GRANT ALL PRIVILEGES ON bells_ci_regression.* TO 'bellsci_reg'@'%';
+          FLUSH PRIVILEGES;
+          SQL
+
+      - name: Export synthetic DSNs
+        run: |
+          set -euo pipefail
+          echo "APP_DSN=mysql://bellsci_app:ci_synthetic_app_pw@127.0.0.1:3306/bells_ci_app" >> "$GITHUB_ENV"
+          echo "REG_DSN=mysql://bellsci_reg:ci_synthetic_reg_pw@127.0.0.1:3306/bells_ci_regression" >> "$GITHUB_ENV"
+
+      - name: Provision the historical baseline (app schema)
+        run: |
+          set -euo pipefail
+          TARGET_DATABASE_URL="$APP_DSN" bash scripts/ci/provision-baseline-db.sh
+
+      - name: Provision the historical baseline (regression schema)
+        run: |
+          set -euo pipefail
+          TARGET_DATABASE_URL="$REG_DSN" bash scripts/ci/provision-baseline-db.sh
+
+      - name: Real MySQL 8.4 reporting regression
+        working-directory: api
+        env:
+          DATABASE_URL: ${{ env.APP_DSN }}
+          P1_REAL_DB_REGRESSION: '1'
+          P1_REGRESSION_DB_DISPOSABLE: '1'
+          P1_REGRESSION_DATABASE_URL: ${{ env.REG_DSN }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/logs
+          npx jest --silent --runInBand --json --outputFile=/tmp/jest-mysql-regression.json \
+            p1-reporting-db-regression 2>&1 | tee /tmp/logs/mysql-regression.log
+
+      - name: Assert the regression suite executed tests
+        working-directory: api
+        run: |
+          set -euo pipefail
+          node -e "
+            const r = require('/tmp/jest-mysql-regression.json');
+            const p = r.numPassedTests||0, f = r.numFailedTests||0, s = r.numPendingTests||0;
+            console.log('[mysql-regression] passed='+p+' failed='+f+' skipped='+s);
+            if (p === 0) { console.error('[mysql-regression] FAIL: zero tests executed (suite skipped?)'); process.exit(1); }
+            if (f !== 0) { console.error('[mysql-regression] FAIL: '+f+' failing tests'); process.exit(1); }
+          "
+
+      - name: Real Redis/BullMQ integration suites
+        working-directory: api
+        env:
+          DATABASE_URL: ${{ env.APP_DSN }}
+          P1_ISOLATED_REDIS_URL: redis://127.0.0.1:16379
+          EMAIL_QUEUE_INTEGRATION: '1'
+          STUDENT_IMPORT_QUEUE_INTEGRATION: '1'
+        run: |
+          set -euo pipefail
+          npx jest --silent --runInBand --json --outputFile=/tmp/jest-bullmq.json \
+            email-queue-integration student-import-queue-integration 2>&1 | tee /tmp/logs/bullmq-integration.log
+
+      - name: Assert the BullMQ integration suites executed tests
+        working-directory: api
+        run: |
+          set -euo pipefail
+          node -e "
+            const r = require('/tmp/jest-bullmq.json');
+            const p = r.numPassedTests||0, f = r.numFailedTests||0, s = r.numPendingTests||0;
+            console.log('[bullmq] passed='+p+' failed='+f+' skipped='+s);
+            if (p === 0) { console.error('[bullmq] FAIL: zero tests executed (suite skipped?)'); process.exit(1); }
+            if (f !== 0) { console.error('[bullmq] FAIL: '+f+' failing tests'); process.exit(1); }
+          "
+
+      - name: Upload integration logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mysql-redis-integration-logs
+          path: /tmp/logs
+          if-no-files-found: warn
+
+  # ---------------------------------------------------------------------------
+  # 3. Authenticated browser smoke against the isolated development runtime.
+  # ---------------------------------------------------------------------------
+  browser-smoke:
+    name: Authenticated browser smoke
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_synthetic_pw
+          # Required: the runner connects to the service from outside the
+          # container, so root must be reachable from a non-localhost host.
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci_root_synthetic_pw"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=30
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 16379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=20
+    env:
+      SEED_ADMIN_PASSWORD: BellsCiAdmin!2026xyz
+      SEED_BURSARY_PASSWORD: BellsCiBursary!2026xyz
+      SEED_STUDENT_PASSWORD: BellsCiStudent!2026xyz
+      JWT_SECRET: ci_synthetic_jwt_secret_value_that_is_long_enough_0001
+      JWT_REFRESH_SECRET: ci_synthetic_refresh_secret_value_long_enough_0002
+      ENCRYPTION_KEY: 6f1b2c3d4e5f60718293a4b5c6d7e8f9091a2b3c4d5e6f708192a3b4c5d6e7f8
+      PAYSTACK_SECRET_KEY: sk_test_synthetic_ci_only_not_a_real_key
+      PAYSTACK_CALLBACK_URL: http://127.0.0.1:5173/student/callback
+      MFA_ENFORCEMENT: 'off'
+      METRICS_TOKEN: synthetic_metrics_token_ci_0001
+      CORS_ORIGIN: http://127.0.0.1:5173
+      FRONTEND_BASE_URL: http://127.0.0.1:5173
+      ALATPAY_MODE: sandbox
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Install API dependencies
+        working-directory: api
+        run: npm ci
+
+      - name: Install App dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Create disposable application schema + restricted account
+        run: |
+          set -euo pipefail
+          mysql -h 127.0.0.1 -P 3306 -uroot -p'ci_root_synthetic_pw' <<'SQL'
+          CREATE DATABASE IF NOT EXISTS bells_ci_app CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+          CREATE USER IF NOT EXISTS 'bellsci_app'@'%' IDENTIFIED BY 'ci_synthetic_app_pw';
+          GRANT ALL PRIVILEGES ON bells_ci_app.* TO 'bellsci_app'@'%';
+          FLUSH PRIVILEGES;
+          SQL
+          echo "APP_DSN=mysql://bellsci_app:ci_synthetic_app_pw@127.0.0.1:3306/bells_ci_app" >> "$GITHUB_ENV"
+
+      - name: Provision the historical baseline (app schema)
+        run: |
+          set -euo pipefail
+          TARGET_DATABASE_URL="$APP_DSN" bash scripts/ci/provision-baseline-db.sh
+
+      - name: Seed synthetic users (existing repository seed command)
+        working-directory: api
+        env:
+          DATABASE_URL: ${{ env.APP_DSN }}
+        run: npx prisma db seed
+
+      - name: Enable unprivileged user namespaces (Chromium sandbox)
+        run: |
+          set -euo pipefail
+          # Enables the kernel feature the renderer sandbox relies on. This does
+          # NOT weaken the browser sandbox — every sandbox-disabling Chromium
+          # switch remains prohibited by the application's hardened launcher.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo sysctl -w user.max_user_namespaces=28633 || true
+
+      - name: Set up Chromium
+        id: chrome
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+
+      - name: Build API
+        working-directory: api
+        run: npm run build
+
+      - name: Start API (isolated development runtime)
+        working-directory: api
+        env:
+          NODE_ENV: development
+          PORT: '3001'
+          DATABASE_URL: ${{ env.APP_DSN }}
+          REDIS_URL: redis://127.0.0.1:16379/0
+          QUEUE_DISABLE_WORKERS: 'true'
+        run: |
+          set -euo pipefail
+          nohup node dist/server.js > /tmp/api.log 2>&1 &
+          echo $! > /tmp/api.pid
+          echo "API pid $(cat /tmp/api.pid)"
+
+      - name: Start frontend dev server
+        working-directory: app
+        env:
+          VITE_API_URL: http://127.0.0.1:3001/api/v1
+        run: |
+          set -euo pipefail
+          nohup npm run dev -- --host 127.0.0.1 --port 5173 --strictPort > /tmp/vite.log 2>&1 &
+          echo $! > /tmp/vite.pid
+          echo "Vite pid $(cat /tmp/vite.pid)"
+
+      - name: Wait for API readiness
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3001/api/v1/health >/dev/null 2>&1; then
+              echo "API ready after ${i}s"; exit 0
+            fi
+            sleep 1
+          done
+          echo "API did not become ready"; cat /tmp/api.log; exit 1
+
+      - name: Wait for frontend readiness
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:5173/ >/dev/null 2>&1; then
+              echo "Frontend ready after ${i}s"; exit 0
+            fi
+            sleep 1
+          done
+          echo "Frontend did not become ready"; cat /tmp/vite.log; exit 1
+
+      - name: Run authenticated browser smoke
+        env:
+          SMOKE_APP_URL: http://127.0.0.1:5173
+          SMOKE_API_BASE: http://127.0.0.1:3001/api/v1
+          SMOKE_OUT_DIR: artifacts/browser-smoke
+          PUPPETEER_EXECUTABLE_PATH: ${{ steps.chrome.outputs.chrome-path }}
+        run: node scripts/ci/browser-smoke.mjs
+
+      - name: Dump runtime logs
+        if: always()
+        run: |
+          echo "===== /tmp/api.log =====";  cat /tmp/api.log  || true
+          echo "===== /tmp/vite.log ====="; cat /tmp/vite.log || true
+
+      - name: Upload browser smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-smoke-evidence
+          path: artifacts/browser-smoke
+          if-no-files-found: warn
+
+  # ---------------------------------------------------------------------------
+  # 4. Real Linux PDF render validation (real Chromium, hardened pipeline).
+  # ---------------------------------------------------------------------------
+  linux-pdf-validation:
+    name: Real Linux PDF validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Install API dependencies
+        working-directory: api
+        run: npm ci
+
+      - name: Install poppler-utils (PDF text extraction)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq poppler-utils
+
+      - name: Enable unprivileged user namespaces (Chromium sandbox)
+        run: |
+          set -euo pipefail
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo sysctl -w user.max_user_namespaces=28633 || true
+
+      - name: Set up Chromium
+        id: chrome
+        uses: browser-actions/setup-chrome@v1
+        with:
+          chrome-version: stable
+
+      - name: Build API
+        working-directory: api
+        run: npm run build
+
+      - name: Validate real PDF rendering
+        env:
+          NODE_ENV: development
+          PUPPETEER_EXECUTABLE_PATH: ${{ steps.chrome.outputs.chrome-path }}
+          PDF_OUT_DIR: artifacts/linux-pdf
+        run: node scripts/ci/linux-pdf-validation.mjs
+
+      - name: Upload Linux PDF sample
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-pdf-sample
+          path: artifacts/linux-pdf
+          if-no-files-found: warn
+
+  # ---------------------------------------------------------------------------
+  # 5. Frontend quality gates — lint, type-check, tests, production build, audit.
+  # ---------------------------------------------------------------------------
+  frontend-quality-gates:
+    name: Frontend quality gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install App dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Lint App
+        working-directory: app
+        run: npm run lint
+
+      - name: Type-check App
+        working-directory: app
+        run: npx tsc --noEmit
+
+      - name: Test App
+        working-directory: app
+        run: npm run test
+
+      - name: Build App (production)
+        working-directory: app
+        run: npm run build
+
+      - name: Audit App runtime dependencies
+        working-directory: app
+        run: npm audit --omit=dev --audit-level=high
