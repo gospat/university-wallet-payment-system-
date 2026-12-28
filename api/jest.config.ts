@@ -37,6 +37,10 @@ const config: Config = {
   clearMocks: true,
   maxWorkers: 1,
   setupFiles: ['dotenv/config'],
+  // Disposes the shared Redis/BullMQ connections each suite created so the
+  // worker process exits naturally (no `--forceExit` concealment). See the
+  // helper for the full rationale. (Section 9 — resource isolation.)
+  setupFilesAfterEnv: ['<rootDir>/src/__tests__/helpers/jestAfterEnv.ts'],
 };
 
 export default config;

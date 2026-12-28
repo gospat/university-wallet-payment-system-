@@ -15,9 +15,9 @@
 //   a REAL Redis, with only Prisma doubled in-memory.
 //
 // SAFETY / ISOLATION
-//   · It NEVER uses the app's configured REDIS_URL host. It hard-codes an
-//     explicitly LOCAL endpoint (redis://127.0.0.1:6379/14) and asserts the
-//     host is loopback before doing anything.
+//   · It NEVER uses the app's configured REDIS_URL or the shared/default
+//     localhost:6379 listener. An explicit P1_ISOLATED_REDIS_URL is required;
+//     only a credential-free loopback endpoint on a non-default port is allowed.
 //   · It uses a dedicated Redis logical DB (14) and OBLITERATES the `emails`
 //     queue before/after, so it cannot disturb app data.
 //   · Prisma is mocked in-memory — NO real database is touched.
@@ -29,16 +29,19 @@
 //   Gate OFF ⇒ the whole suite is SKIPPED (never reported as passing). Gate ON
 //   but Redis unreachable ⇒ the specs FAIL loudly. Opting in without the
 //   infrastructure must never look like a successful proof. Run locally with:
-//     EMAIL_QUEUE_INTEGRATION=1 npx jest email-queue-integration
+//     P1_ISOLATED_REDIS_URL=redis://127.0.0.1:16379 EMAIL_QUEUE_INTEGRATION=1 npx jest email-queue-integration
 // =============================================================================
 
 import { Queue, Worker } from 'bullmq';
 import Redis from 'ioredis';
+import { resolveIsolatedRedisUrl } from './helpers/isolatedRedis';
 
 const enabled =
   process.env.EMAIL_QUEUE_INTEGRATION === '1' && process.env.NODE_ENV !== 'production';
 
-const LOCAL_REDIS_URL = 'redis://127.0.0.1:6379/14';
+const LOCAL_REDIS_URL = enabled
+  ? resolveIsolatedRedisUrl(14)
+  : 'redis://127.0.0.1:16379/14';
 const QUEUE_NAME = 'emails';
 
 /** Gate OFF ⇒ the suite is skipped (never counted as a pass). */

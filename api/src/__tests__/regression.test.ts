@@ -1939,10 +1939,13 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
       const { Queue } = require('bullmq');
       const topic = `__tr32_bull_safe_${Date.now().toString(36)}`;
       let q: any = null;
+      // Redis resource isolation: BullMQ does NOT take ownership of an ioredis
+      // instance supplied via `connection`, so `q.close()` alone leaves this
+      // socket open (the "Jest did not exit one second after the test run"
+      // open-handle leak). Hold the reference and disconnect it explicitly.
+      const qConn = new Redis(REDIS_URL, { maxRetriesPerRequest: 1, commandTimeout: 1500, lazyConnect: true });
       try {
-        q = new Queue(topic, {
-          connection: new Redis(REDIS_URL, { maxRetriesPerRequest: 1, commandTimeout: 1500, lazyConnect: true }),
-        });
+        q = new Queue(topic, { connection: qConn });
 
         // ------- SAFE jobId (from helper) -------
         let safeErr: Error | null = null;
@@ -1985,6 +1988,7 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
         expect(isBullmqSafeJobId(unsafeJobId)).toBe(false);
       } finally {
         try { if (q) { await q.obliterate({ force: true }).catch(() => {}); await q.close().catch(() => {}); } } catch {}
+        try { qConn.disconnect(false); } catch { /* ignore */ }
       }
     }, 15000);
 
@@ -2151,9 +2155,10 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
 
       // Attempt real Queue.add via installed queue if Redis reachable (else skip gracefully).
       let realRedisOk = false;
+      let probeClient: any = null;
       try {
         const Redis = require('ioredis');
-        const client = new Redis({
+        probeClient = new Redis({
           host: process.env.REDIS_HOST || '127.0.0.1',
           port: Number(process.env.REDIS_PORT || 6379),
           maxRetriesPerRequest: 1,
@@ -2162,24 +2167,33 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
           commandTimeout: 800,
         });
         try {
-          await client.connect();
-          await client.ping();
+          await probeClient.connect();
+          await probeClient.ping();
           realRedisOk = true;
         } catch { /* Redis unavailable → skip */ }
-        try { await client.quit().catch(() => {}); } catch { /* ignore */ }
-      } catch { /* ioredis load fail */ }
+      } catch { /* ioredis load fail */ } finally {
+        // Resource isolation: ALWAYS hard-close the probe socket. quit() can
+        // reject (leaving the socket open) when the QUIT reply is not received
+        // within the 800 ms commandTimeout; disconnect(false) guarantees closure
+        // so Jest can exit naturally (no --forceExit concealment).
+        try { if (probeClient) probeClient.disconnect(false); } catch { /* ignore */ }
+      }
 
       if (!realRedisOk) {
         return console.warn('SKIP: Redis not available; Queue.add skipped (safe ID pattern verified).');
       }
       const { Queue } = require('bullmq');
-      const connection = {
+      const RedisCtor = require('ioredis');
+      // Resource isolation: BullMQ does NOT take ownership of an ioredis instance
+      // passed via `connection`, so `q.close()` alone leaves this socket open.
+      // Hold the reference and disconnect it explicitly.
+      const qConn = new RedisCtor({
         host: process.env.REDIS_HOST || '127.0.0.1',
         port: Number(process.env.REDIS_PORT || 6379),
         maxRetriesPerRequest: null,
-      } as const;
+      });
       const q = new (Queue as any)('tr34_recon_safe_id_' + Math.floor(Math.random() * 1e6), {
-        connection,
+        connection: qConn,
         defaultJobOptions: { removeOnComplete: true, removeOnFail: 1 },
       });
       try {
@@ -2188,6 +2202,7 @@ describe('Task 20 — Regression Suite (core flows + new endpoints)', () => {
         try { await job.remove().catch(() => {}); } catch { /* ignore */ }
       } finally {
         try { await q.close().catch(() => {}); await q.disconnect().catch(() => {}); } catch { /* ignore */ }
+        try { qConn.disconnect(false); } catch { /* ignore */ }
       }
     }, 15000);
   });

@@ -304,6 +304,32 @@ let _workerRef = createWorker();
 void _workerRef;
 
 /**
+ * Close a module-owned ioredis client without arming ioredis's 2-second
+ * socket-destroy timer.
+ *
+ * ioredis `AbstractConnector.disconnect()` unconditionally arms a NON-`unref`'d
+ * `setTimeout(..., disconnectTimeout /* 2000ms *\/)` whenever the connector
+ * still holds a `stream` reference, and relies on the socket's `close` event to
+ * clear it. When a client has ALREADY ended (`status === 'end'`) its socket is
+ * closed — but ioredis never nulls `connector.stream`, so the `close` listener
+ * registered by the new `disconnect()` call never fires again and the timer
+ * stays armed for the full 2s, needlessly keeping the event loop alive (seen as
+ * Jest's "Jest did not exit one second after the test run has completed.").
+ *
+ * An already-ended client therefore needs NO further action; skipping the
+ * redundant `quit()`/`disconnect()` is correct and avoids the stray timer.
+ */
+async function closeRedisQuietly(client: InstanceType<typeof Redis>): Promise<void> {
+  const status: string = (client as unknown as { status?: string }).status ?? '';
+  if (status === 'end') return;
+  try {
+    await client.quit();
+  } catch {
+    try { client.disconnect(false); } catch { /* ignore */ }
+  }
+}
+
+/**
  * Graceful shutdown hook for the student-import worker + its two Redis
  * connections. Idempotent, never throws. Called on SIGTERM/SIGINT in server.ts.
  */
@@ -326,13 +352,13 @@ export async function shutdownStudentImportQueue(): Promise<void> {
   if (_importWorkerRedis) {
     const c = _importWorkerRedis;
     _importWorkerRedis = null;
-    try { await c.quit(); } catch { try { c.disconnect(false); } catch { /* ignore */ } }
+    await closeRedisQuietly(c);
   }
 
   // (4) producer redis (import-private producer — separate from shared singleton)
   if (_importProducerRedis) {
     const c = _importProducerRedis;
     _importProducerRedis = null;
-    try { await c.quit(); } catch { try { c.disconnect(false); } catch { /* ignore */ } }
+    await closeRedisQuietly(c);
   }
 }

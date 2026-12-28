@@ -1149,12 +1149,17 @@ export async function billCollectionPerformance(f: ReportFilterCtx) {
 export async function outstandingDebtors(f: ReportFilterCtx & {
   tab?: 'ALL' | 'PARTIAL' | 'NEVER'; minOutstanding?: number; maxOutstanding?: number;
 }) {
-  const tab = f.tab ?? 'ALL';
-  const havingConds: Prisma.Sql[] = [Prisma.sql`outstanding > 0`];
-  if (tab === 'PARTIAL') havingConds.push(Prisma.sql`paid > 0 AND paid < expected`);
-  else if (tab === 'NEVER') havingConds.push(Prisma.sql`paid = 0`);
-  if (f.minOutstanding) havingConds.push(Prisma.sql`outstanding >= ${f.minOutstanding}`);
-  if (f.maxOutstanding) havingConds.push(Prisma.sql`outstanding <= ${f.maxOutstanding}`);
+  // ---- Canonical tab resolution -------------------------------------------
+  // `tab` (ALL|PARTIAL|NEVER) is the backend's designed selector. The approved
+  // Reports UI sends the equivalent payment-status vocabulary instead
+  // (`paymentStatus=PARTIAL` / `paymentStatus=UNPAID`). Accept BOTH and resolve
+  // to one canonical tab so a single predicate set is used everywhere. An
+  // explicit non-ALL `tab` always wins; otherwise paymentStatus is honoured.
+  const explicitTab = f.tab && f.tab !== 'ALL' ? f.tab : undefined;
+  const ps = String((f as any).paymentStatus ?? '');
+  const tab: 'ALL' | 'PARTIAL' | 'NEVER' =
+    explicitTab ?? (ps === 'PARTIAL' ? 'PARTIAL' : ps === 'UNPAID' ? 'NEVER' : 'ALL');
+
   const page = Math.max(1, Number(f.page ?? 1));
   const pageSize = Math.min(AGGREGATE_MAX_PAGE_SIZE, Math.max(1, Number(f.pageSize ?? 50)));
   const skip = (page - 1) * pageSize;
@@ -1172,77 +1177,127 @@ export async function outstandingDebtors(f: ReportFilterCtx & {
     const q = `%${String(f.q).trim()}%`;
     where.push(Prisma.sql`(u.matricNumber LIKE ${q} OR CONCAT(u.firstName,' ',u.lastName) LIKE ${q})`);
   }
+  // ---- Collectible-invoice eligibility (authoritative, applied once) -------
+  // Outstanding Debtors measures COLLECTIBLE student debt. The canonical
+  // eligibility rule mirrors the payment gateway gate (payment.ts: an invoice
+  // is payable when isActive !== false and status is not terminal) and the
+  // student-fee terminal-status set: PAID / CANCELLED / REFUNDED / REVERSED.
+  //   • isActive = 0  → administratively deactivated / superseded invoice.
+  //   • PAID / CANCELLED / REFUNDED / REVERSED → non-collectible terminal states.
+  // The terminal set is identical to the canonical payment gate
+  // (payment.ts L431/L621: `status IN (PAID, CANCELLED, REFUNDED, REVERSED)`).
+  // PAID MUST be excluded explicitly: an invoice may be stored as PAID while its
+  // persisted amountDue/amountPaid are inconsistent (amountDue > amountPaid),
+  // which would otherwise leak a positive `outstanding` into a report the
+  // gateway refuses to collect against. `outstanding > 0` alone is NOT a
+  // sufficient gate. Historical financial records are untouched — this only
+  // decides which obligations are reported as outstanding. Applied to the
+  // shared grouped projection so rows / count / distinct-debtor count / summary
+  // / pagination / XLSX / PDF all use one identical population.
+  where.push(Prisma.sql`i.isActive = 1`);
+  where.push(Prisma.sql`i.status NOT IN ('PAID','CANCELLED','REFUNDED','REVERSED')`);
   const whereSql = where.length > 0 ? Prisma.join(where, ' AND ') : Prisma.sql`1=1`;
 
-  const rowsSql = Prisma.sql`
+  // ---- Single canonical grouped projection (one source of truth) -----------
+  // ONE row per (student, bill, session, invoice status, due date) obligation
+  // group. rows / count / summary ALL wrap this IDENTICAL grouped projection, so
+  //   * the pagination count can never diverge from the displayed row grain;
+  //   * the summary totals follow exactly the displayed population.
+  // Aggregation aliases (`dueAmount`/`paidAmount`/`outstanding`) live in this
+  // projection, so the HAVING predicate references real, projected columns on
+  // strict MySQL (ONLY_FULL_GROUP_BY) — never an alias that is absent from the
+  // select list.
+  const groupedSql = Prisma.sql`
     SELECT
       u.id                                                           AS studentId,
-      u.matricNumber,
+      u.matricNumber                                                 AS matricNumber,
       CONCAT(u.firstName, ' ', IF(u.middleName IS NULL OR u.middleName='', '', CONCAT(u.middleName, ' ')), u.lastName) AS studentName,
-      u.college, u.department, u.program, u.level,
+      u.college AS college, u.department AS department, u.program AS programme, u.level AS level,
       COUNT(DISTINCT i.id)                                           AS billCount,
       fe.id                                                          AS billId,
       fe.name                                                        AS billName,
-      i.session,
-      COALESCE(SUM(i.amountDue),0)                                   AS expected,
-      COALESCE(SUM(i.amountPaid),0)                                  AS paid,
+      i.session                                                      AS session,
+      COALESCE(SUM(i.amountDue),0)                                   AS dueAmount,
+      COALESCE(SUM(i.amountPaid),0)                                  AS paidAmount,
       COALESCE(SUM(i.amountDue - i.amountPaid),0)                    AS outstanding,
       i.status                                                       AS invoiceStatus,
-      i.dueDate
+      i.dueDate                                                      AS dueDate
     FROM invoices i
       INNER JOIN users u ON u.id = i.studentId
       LEFT  JOIN fees fe ON fe.id = i.feeId
     WHERE ${whereSql}
     GROUP BY u.id, fe.id, i.session, i.status, i.dueDate
-    HAVING ${Prisma.join(havingConds, ' AND ')}
-    ORDER BY outstanding DESC, u.id ASC, fe.id ASC, i.session ASC, i.status ASC, i.dueDate ASC
+  `;
+
+  // Tab / range predicates applied uniformly on the grouped projection.
+  const having: Prisma.Sql[] = [Prisma.sql`g.outstanding > 0`];
+  if (tab === 'PARTIAL') having.push(Prisma.sql`g.paidAmount > 0 AND g.paidAmount < g.dueAmount`);
+  else if (tab === 'NEVER') having.push(Prisma.sql`g.paidAmount = 0`);
+  // Explicit presence checks (NOT truthiness): a caller-supplied boundary of
+  // exactly 0 is a valid filter — `maxOutstanding = 0` must select nothing —
+  // and must never be silently discarded as if it were "unset".
+  if (f.minOutstanding !== undefined && f.minOutstanding !== null) having.push(Prisma.sql`g.outstanding >= ${f.minOutstanding}`);
+  if (f.maxOutstanding !== undefined && f.maxOutstanding !== null) having.push(Prisma.sql`g.outstanding <= ${f.maxOutstanding}`);
+  const havingSql = Prisma.join(having, ' AND ');
+
+  const rowsSql = Prisma.sql`
+    SELECT g.* FROM (${groupedSql}) g
+    WHERE ${havingSql}
+    ORDER BY g.outstanding DESC, g.studentId ASC, g.billId ASC, g.session ASC, g.invoiceStatus ASC, g.dueDate ASC
     LIMIT ${pageSize} OFFSET ${skip}
   `;
-  const countSql = Prisma.sql`SELECT COUNT(*) AS cnt FROM (
-      SELECT u.id, fe.id, i.session, i.status FROM invoices i INNER JOIN users u ON u.id=i.studentId LEFT JOIN fees fe ON fe.id=i.feeId
-      WHERE ${whereSql}
-      GROUP BY u.id, fe.id, i.session, i.status
-      HAVING ${Prisma.join(havingConds, ' AND ')}
-    ) X`;
+  const countSql = Prisma.sql`SELECT COUNT(*) AS cnt FROM (${groupedSql}) g WHERE ${havingSql}`;
+  // debtorCount = DISTINCT STUDENTS with at least one outstanding obligation in
+  // the filtered population (deliberately different from `total`, which is the
+  // obligation/row count of the displayed grain). Totals sum the SAME displayed
+  // obligation population so the footer equals the sum of the visible rows.
   const summarySql = Prisma.sql`SELECT
-      COUNT(*) AS debtorCount,
-      COALESCE(SUM(expected),0) AS totalExpected,
-      COALESCE(SUM(paid),0) AS totalPaid,
-      COALESCE(SUM(outstanding),0) AS totalOutstanding
-    FROM (
-      SELECT u.id,
-        SUM(i.amountDue) AS expected,
-        SUM(i.amountPaid) AS paid,
-        SUM(i.amountDue - i.amountPaid) AS outstanding
-      FROM invoices i INNER JOIN users u ON u.id=i.studentId LEFT JOIN fees fe ON fe.id=i.feeId
-      WHERE ${whereSql}
-      GROUP BY u.id HAVING ${Prisma.join(havingConds, ' AND ')}
-    ) D`;
+      COUNT(DISTINCT g.studentId)   AS debtorCount,
+      COALESCE(SUM(g.dueAmount),0)  AS totalExpected,
+      COALESCE(SUM(g.paidAmount),0) AS totalPaid,
+      COALESCE(SUM(g.outstanding),0) AS totalOutstanding
+    FROM (${groupedSql}) g
+    WHERE ${havingSql}`;
 
   const [rowsRaw, cntRaw, sumRaw] = await Promise.all([
     prisma.$queryRaw<any[]>(rowsSql),
     prisma.$queryRaw<[{cnt:any}][]>(countSql),
     prisma.$queryRaw<Array<{debtorCount:any;totalExpected:any;totalPaid:any;totalOutstanding:any}>>(summarySql),
   ]);
-  const rows = (Array.isArray(rowsRaw) ? rowsRaw : []).map((r: any) => ({
-    studentId: Number(r.studentId),
-    matricNumber: r.matricNumber ?? '',
-    studentName: String(r.studentName ?? ''),
-    college: r.college ?? '', department: r.department ?? '', program: r.program ?? '', level: r.level ?? null,
-    billCount: Number(r.billCount ?? 0),
-    billId: r.billId ? Number(r.billId) : null,
-    billName: r.billName ?? '',
-    session: r.session ?? '',
-    expected: d(r.expected),
-    paid: d(r.paid),
-    outstanding: d(r.outstanding),
-    invoiceStatus: r.invoiceStatus ?? '',
-    dueDate: r.dueDate ? new Date(r.dueDate).toISOString() : null,
-  }));
+  const rows = (Array.isArray(rowsRaw) ? rowsRaw : []).map((r: any) => {
+    const dueAmount = d(r.dueAmount);
+    const paidAmount = d(r.paidAmount);
+    const outstanding = d(r.outstanding);
+    return {
+      studentId: Number(r.studentId),
+      matricNumber: r.matricNumber ?? '',
+      studentName: String(r.studentName ?? ''),
+      college: r.college ?? '', department: r.department ?? '', programme: r.programme ?? '', level: r.level ?? null,
+      billCount: Number(r.billCount ?? 0),
+      billId: r.billId ? Number(r.billId) : null,
+      billName: r.billName ?? '',
+      session: r.session ?? '',
+      // UI/export contract field names (Reports columns + XLSX/PDF catalog).
+      dueAmount,
+      paidAmount,
+      outstanding,
+      // Section 8 — backward-compatible aliases (identical values, canonical
+      // names above). Legacy consumers that read `expected`/`paid`/`program`
+      // receive the SAME amounts/strings; no value is recomputed, so no
+      // inconsistent amount can arise.
+      expected: dueAmount,
+      paid: paidAmount,
+      program: r.programme ?? '',
+      // Derived at the row grain and consistent with the ALL/PARTIAL/NEVER tabs.
+      paymentStatus: outstanding <= 0 ? 'PAID' : (paidAmount > 0 ? 'PARTIAL' : 'UNPAID'),
+      invoiceStatus: r.invoiceStatus ?? '',
+      dueDate: r.dueDate ? new Date(r.dueDate).toISOString() : null,
+    };
+  });
   const total = Number(Array.isArray(cntRaw) && cntRaw.length > 0 ? (cntRaw as any)[0]?.cnt ?? 0 : 0);
   const s0 = Array.isArray(sumRaw) && sumRaw.length > 0 ? sumRaw[0] : {} as any;
   return {
-    rows, total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    rows, total, page, pageSize, tab, totalPages: Math.max(1, Math.ceil(total / pageSize)),
     summary: {
       debtorCount: Number(s0.debtorCount ?? 0),
       totalExpected: d(s0.totalExpected),
@@ -1682,19 +1737,36 @@ export async function reconciliationExceptions(f: ReportFilterCtx & { kind?: Exc
       AND (${dateTo   ? Prisma.sql`t.createdAt < ${dateTo}`   : Prisma.sql`1=1`})
     LIMIT 500
   `;
-  // (k) general-ledger-imbalance: per transactionId, sum(debits) - sum(credits) != 0
+  // (k) general-ledger-imbalance: per transactionId, debitTotal - creditTotal != 0.
+  //     Debit/Credit come from the AUTHORITATIVE ledger side stored in
+  //     meta.side (written by every posting leg as DEBIT/CREDIT), NOT from
+  //     account-name heuristics. The former heuristic misclassified
+  //     CASH_CLEARING (side DEBIT, matches no name pattern → silently dropped)
+  //     and STUDENT_RECEIVABLE (side CREDIT, matched '%RECEIVABLE%' → counted as
+  //     a debit), producing both false-positive and false-negative imbalances.
+  //     Entries whose side is missing/malformed/unknown are NEVER silently
+  //     treated as balanced: they are excluded from debit/credit totals and
+  //     surfaced through unknownSideCount so the transaction still raises an
+  //     exception for investigation.
   const k = Prisma.sql`
     SELECT transactionId,
-           SUM(CASE WHEN account LIKE '%EXPENSE%' OR account LIKE '%RECEIVABLE%' THEN amount ELSE 0 END)
-           - SUM(CASE WHEN account LIKE '%INCOME%' OR account LIKE '%REVENUE%' OR account LIKE '%PAYABLE%' THEN amount ELSE 0 END)
-             AS imbalance,
+           SUM(CASE WHEN side = 'DEBIT'  THEN amount ELSE 0 END)  AS debitTotal,
+           SUM(CASE WHEN side = 'CREDIT' THEN amount ELSE 0 END)  AS creditTotal,
+           SUM(CASE WHEN side = 'DEBIT'  THEN amount ELSE 0 END)
+           - SUM(CASE WHEN side = 'CREDIT' THEN amount ELSE 0 END) AS imbalance,
+           SUM(CASE WHEN side NOT IN ('DEBIT','CREDIT') THEN 1 ELSE 0 END)      AS unknownSideCount,
+           SUM(CASE WHEN side NOT IN ('DEBIT','CREDIT') THEN amount ELSE 0 END) AS unknownSideTotal,
            COUNT(*) AS entryCount
-    FROM GeneralLedger
-    WHERE transactionId IS NOT NULL
-      AND (${dateFrom ? Prisma.sql`transactionDate >= ${dateFrom}` : Prisma.sql`1=1`})
-      AND (${dateTo   ? Prisma.sql`transactionDate < ${dateTo}`   : Prisma.sql`1=1`})
+    FROM (
+      SELECT transactionId, amount, transactionDate,
+             UPPER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(meta, '\$.side')), '')) AS side
+      FROM GeneralLedger
+      WHERE transactionId IS NOT NULL
+        AND (${dateFrom ? Prisma.sql`transactionDate >= ${dateFrom}` : Prisma.sql`1=1`})
+        AND (${dateTo   ? Prisma.sql`transactionDate < ${dateTo}`   : Prisma.sql`1=1`})
+    ) se
     GROUP BY transactionId
-    HAVING ABS(imbalance) > 0.02
+    HAVING ABS(imbalance) > 0.02 OR unknownSideCount > 0
     LIMIT 500
   `;
   // (l) CANCELLED_INVOICE_LATE_SUCCESS — audit log entries where provider
@@ -1713,7 +1785,7 @@ export async function reconciliationExceptions(f: ReportFilterCtx & { kind?: Exc
            JSON_UNQUOTE(JSON_EXTRACT(a.details, '\$.paidAt'))                       AS paidAt,
            CAST(JSON_UNQUOTE(JSON_EXTRACT(a.details, '\$.paidNaira')) AS DECIMAL(20,2)) AS paidNaira,
            JSON_UNQUOTE(JSON_EXTRACT(a.details, '\$.note'))                         AS note
-    FROM AuditLog a
+    FROM audit_logs a
     WHERE a.action='PAYMENT_SUCCESS_ON_CANCELLED_INVOICE'
       AND (${dateFrom ? Prisma.sql`a.createdAt >= ${dateFrom}` : Prisma.sql`1=1`})
       AND (${dateTo   ? Prisma.sql`a.createdAt < ${dateTo}`   : Prisma.sql`1=1`})
@@ -1982,14 +2054,17 @@ export async function generalLedger(f: ReportFilterCtx & { entryType?: GeneralLe
     provider: r.provider ?? '',
   }));
   const total = Number(Array.isArray(cntRaw) && cntRaw.length > 0 ? (cntRaw as any)[0]?.cnt ?? 0 : 0);
-  // Summary totals per entryType — ensure all 6 enums always present even if 0
-  const sumSql = Prisma.sql`SELECT entryType, COALESCE(SUM(amount),0) AS total, COUNT(*) AS cnt
+  // Summary totals per entryType — ensure all 6 enums always present even if 0.
+  // `amount` exists on GeneralLedger, transactions AND fees, so it MUST be
+  // qualified by the authoritative GL alias (unqualified => MySQL error 1052).
+  // `entryType` is likewise qualified for consistency under ONLY_FULL_GROUP_BY.
+  const sumSql = Prisma.sql`SELECT gl.entryType, COALESCE(SUM(gl.amount),0) AS total, COUNT(*) AS cnt
     FROM GeneralLedger gl
       LEFT JOIN transactions t ON t.id = gl.transactionId
       LEFT JOIN users u ON u.id = gl.userId
       LEFT JOIN invoices i ON i.id = gl.invoiceId
       LEFT JOIN fees fe ON fe.id = i.feeId
-    WHERE ${whereSql} GROUP BY entryType`;
+    WHERE ${whereSql} GROUP BY gl.entryType`;
   const sumRows = await prisma.$queryRaw<any[]>(sumSql);
   const totalsByEntry: Record<string, { total: number; count: number }> = {};
   const sixEnums: string[] = ['PAYMENT_SUCCESS','REFUND_ISSUED','CONVENIENCE_FEE_INCOME','SERVICE_CHARGE_INCOME','GATEWAY_FEE_EXPENSE','WALLET_CREDIT'];

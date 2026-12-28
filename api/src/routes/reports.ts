@@ -467,10 +467,20 @@ router.post('/bill-collection-performance/export',
 
 // ---------- R8 OUTSTANDING_DEBTORS ----------
 const R8_PERM = 'REPORTS_VIEW_OUTSTANDING';
+// R8 lives on the INVOICE/debtor grain, not the transaction grain. The approved
+// Reports UI drives its All / Partial / Never tabs with the payment-status
+// vocabulary (`paymentStatus=PARTIAL` | `UNPAID`), so override the shared
+// TransactionStatus `paymentStatus` enum for THIS route and accept the
+// equivalent values alongside the canonical `tab` selector. The service maps
+// both to one canonical tab.
 const R8Query = BaseFilterSchema.merge(PagedSchema).merge(z.object({
   tab: z.enum(['ALL','PARTIAL','NEVER']).default('ALL').optional(),
+  paymentStatus: z.enum(['PARTIAL','UNPAID']).optional(),
   minOutstanding: z.coerce.number().min(0).optional(),
   maxOutstanding: z.coerce.number().min(0).optional(),
+}));
+const R8ExportBodySchema = ExportBodySchema.merge(z.object({
+  paymentStatus: z.enum(['PARTIAL','UNPAID']).optional(),
 }));
 router.get('/outstanding-debtors',
   requirePermission(R8_PERM),
@@ -478,13 +488,13 @@ router.get('/outstanding-debtors',
   catchAsync(async (req: any, res) => {
     const f = normalizeFilters(req.query);
     const data = await outstandingDebtors(f);
-    res.status(200).json({ status: 'success', data: { ...data, page: f.page, pageSize: f.pageSize, tab: f.tab ?? 'ALL' } });
+    res.status(200).json({ status: 'success', data: { ...data, page: f.page, pageSize: f.pageSize, tab: (data as any).tab ?? 'ALL' } });
   }),
 );
 router.post('/outstanding-debtors/export',
   requirePermission(R8_PERM),
   validateQuery(ExportQuerySchema),
-  validateBody(ExportBodySchema),
+  validateBody(R8ExportBodySchema),
   catchAsync(async (req: any, res) => {
     const format = coerceFormat(req.query.format);
     const requiredExportPerm = format === 'XLSX' ? 'REPORTS_EXPORT_EXCEL' : 'REPORTS_EXPORT_PDF';
@@ -730,7 +740,11 @@ router.get('/general-ledger',
     const f = normalizeFilters(req.query);
     const { sortKey, order } = resolveSortR15(req.query.sort, req.query.order);
     const data = await generalLedger({ ...f, sort: sortKey, order });
-    res.status(200).json({ status: 'success', data: { rows: data.rows, total: data.rows.length, page: f.page, pageSize: f.pageSize, totalsByEntry: data.totalsByEntry } });
+    // R-4: the authoritative filtered record count and derived page count come
+    // from the service (COUNT(*) over the SAME filtered population). The route
+    // previously sent `total: data.rows.length` (the current page size only) and
+    // omitted totalPages, so the UI could never page past the first page.
+    res.status(200).json({ status: 'success', data: { rows: data.rows, total: data.total, page: data.page, pageSize: data.pageSize, totalPages: data.totalPages, totalsByEntry: data.totalsByEntry } });
   }),
 );
 router.post('/general-ledger/export',

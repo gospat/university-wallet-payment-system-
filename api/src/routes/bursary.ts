@@ -621,20 +621,23 @@ router.get(
       if (q.dateTo) where.createdAt.lte = new Date(q.dateTo + 'T23:59:59.999Z');
     }
     if (q.q) {
+      // R-3: `mode: 'insensitive'` is a PostgreSQL-only Prisma option and is
+      // REJECTED by the MySQL client (PrismaClientValidationError). Columns are
+      // utf8mb4_unicode_ci, so `contains` stays case-insensitive without it.
       where.OR = [
-        { reference: { contains: q.q, mode: 'insensitive' } },
-        { paystackReference: { contains: q.q, mode: 'insensitive' } },
+        { reference: { contains: q.q } },
+        { paystackReference: { contains: q.q } },
         { user: { OR: [
-          { firstName: { contains: q.q, mode: 'insensitive' } },
-          { lastName: { contains: q.q, mode: 'insensitive' } },
-          { email: { contains: q.q, mode: 'insensitive' } },
-          { matricNumber: { contains: q.q, mode: 'insensitive' } },
+          { firstName: { contains: q.q } },
+          { lastName: { contains: q.q } },
+          { email: { contains: q.q } },
+          { matricNumber: { contains: q.q } },
         ]}},
         { invoice: { OR: [
-          { invoiceNumber: { contains: q.q, mode: 'insensitive' } },
+          { invoiceNumber: { contains: q.q } },
           { fee: { OR: [
-            { name: { contains: q.q, mode: 'insensitive' } },
-            { feeCode: { contains: q.q, mode: 'insensitive' } },
+            { name: { contains: q.q } },
+            { feeCode: { contains: q.q } },
           ]}},
         ]}},
       ];
@@ -748,20 +751,21 @@ router.get(
       if (q.dateTo) where.paidAt.lte = new Date(q.dateTo + 'T23:59:59.999Z');
     }
     if (q.q) {
+      // R-3: MySQL-compatible search (see bursary transactions handler above).
       where.OR = [
-        { receiptNumber: { contains: q.q, mode: 'insensitive' } },
-        { verificationToken: { contains: q.q, mode: 'insensitive' } },
+        { receiptNumber: { contains: q.q } },
+        { verificationToken: { contains: q.q } },
         { student: { OR: [
-          { firstName: { contains: q.q, mode: 'insensitive' } },
-          { lastName: { contains: q.q, mode: 'insensitive' } },
-          { email: { contains: q.q, mode: 'insensitive' } },
-          { matricNumber: { contains: q.q, mode: 'insensitive' } },
+          { firstName: { contains: q.q } },
+          { lastName: { contains: q.q } },
+          { email: { contains: q.q } },
+          { matricNumber: { contains: q.q } },
         ]}},
         { invoice: { OR: [
-          { invoiceNumber: { contains: q.q, mode: 'insensitive' } },
+          { invoiceNumber: { contains: q.q } },
           { fee: { OR: [
-            { name: { contains: q.q, mode: 'insensitive' } },
-            { feeCode: { contains: q.q, mode: 'insensitive' } },
+            { name: { contains: q.q } },
+            { feeCode: { contains: q.q } },
           ]}},
         ]}},
       ];
@@ -831,20 +835,21 @@ router.get(
       if (q.dateTo) where.paidAt.lte = new Date(q.dateTo + 'T23:59:59.999Z');
     }
     if (q.q) {
+      // R-3: MySQL-compatible search (see bursary transactions handler above).
       where.OR = [
-        { receiptNumber: { contains: q.q, mode: 'insensitive' } },
-        { verificationToken: { contains: q.q, mode: 'insensitive' } },
+        { receiptNumber: { contains: q.q } },
+        { verificationToken: { contains: q.q } },
         { student: { OR: [
-          { firstName: { contains: q.q, mode: 'insensitive' } },
-          { lastName: { contains: q.q, mode: 'insensitive' } },
-          { email: { contains: q.q, mode: 'insensitive' } },
-          { matricNumber: { contains: q.q, mode: 'insensitive' } },
+          { firstName: { contains: q.q } },
+          { lastName: { contains: q.q } },
+          { email: { contains: q.q } },
+          { matricNumber: { contains: q.q } },
         ]}},
         { invoice: { OR: [
-          { invoiceNumber: { contains: q.q, mode: 'insensitive' } },
+          { invoiceNumber: { contains: q.q } },
           { fee: { OR: [
-            { name: { contains: q.q, mode: 'insensitive' } },
-            { feeCode: { contains: q.q, mode: 'insensitive' } },
+            { name: { contains: q.q } },
+            { feeCode: { contains: q.q } },
           ]}},
         ]}},
       ];
