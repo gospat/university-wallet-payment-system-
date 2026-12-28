@@ -204,7 +204,15 @@ ${signatureBlockHtml}
     const buf = await page.pdf(pdfOpts);
     await page.close();
 
-    const buffer: Buffer = 'buffer' in buf ? buf : Buffer.from(buf as any);
+    // Normalise to a real Node Buffer. Puppeteer ≥23 returns a Uint8Array from
+    // page.pdf(); earlier versions returned a Buffer. The previous shape sniff
+    // (`'buffer' in buf`) was always TRUE for a Uint8Array — TypedArrays expose a
+    // `.buffer` property — so it silently accepted the raw Uint8Array and broke
+    // the declared `buffer: Buffer` contract. Express `res.send()` does not treat
+    // a Uint8Array as binary: it falls through to `res.json()`, so the report
+    // download returned a JSON body under an application/pdf header. Mirrors the
+    // already-correct `Buffer.from(pdfBuffer)` in services/receipt.ts.
+    const buffer: Buffer = Buffer.isBuffer(buf) ? buf : Buffer.from(buf as any);
     return {
       buffer,
       reportUuid,
