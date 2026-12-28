@@ -179,10 +179,13 @@ jobs:
       - name: Record exact server versions
         run: |
           set -euo pipefail
-          node --version
-          mysql --version
-          redis-cli -h 127.0.0.1 -p 16379 INFO server | grep -E 'redis_version|os:' || true
-          mysql -h 127.0.0.1 -P 3306 -uroot -p'ci_root_synthetic_pw' -N -e "SELECT VERSION();"
+          mkdir -p /tmp/logs
+          {
+            echo "== node =="; node --version; npm --version
+            echo "== mysql client =="; mysql --version
+            echo "== mysql server =="; mysql -h 127.0.0.1 -P 3306 -uroot -p'ci_root_synthetic_pw' -N -e "SELECT VERSION();"
+            echo "== redis =="; redis-cli -h 127.0.0.1 -p 16379 INFO server | grep -E 'redis_version|os:|redis_mode' || true
+          } 2>&1 | tee /tmp/logs/versions.log
 
       - name: Create disposable schemas and restricted accounts
         run: |
@@ -432,7 +435,10 @@ jobs:
           SMOKE_API_BASE: http://127.0.0.1:3001/api/v1
           SMOKE_OUT_DIR: artifacts/browser-smoke
           PUPPETEER_EXECUTABLE_PATH: ${{ steps.chrome.outputs.chrome-path }}
-        run: node scripts/ci/browser-smoke.mjs
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/logs
+          node scripts/ci/browser-smoke.mjs 2>&1 | tee /tmp/logs/browser-smoke.log
 
       - name: Dump runtime logs
         if: always()
@@ -445,7 +451,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: browser-smoke-evidence
-          path: artifacts/browser-smoke
+          path: |
+            artifacts/browser-smoke
+            /tmp/logs
           if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
@@ -497,19 +505,34 @@ jobs:
         working-directory: api
         run: npm run build
 
+      - name: Record browser version
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/logs
+          {
+            echo "== node =="; node --version
+            echo "== chrome-path =="; echo "${{ steps.chrome.outputs.chrome-path }}"
+            echo "== chrome version =="; "${{ steps.chrome.outputs.chrome-path }}" --version || true
+          } 2>&1 | tee /tmp/logs/linux-pdf-versions.log
+
       - name: Validate real PDF rendering
         env:
           NODE_ENV: development
           PUPPETEER_EXECUTABLE_PATH: ${{ steps.chrome.outputs.chrome-path }}
           PDF_OUT_DIR: artifacts/linux-pdf
-        run: node scripts/ci/linux-pdf-validation.mjs
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/logs
+          node scripts/ci/linux-pdf-validation.mjs 2>&1 | tee /tmp/logs/linux-pdf.log
 
       - name: Upload Linux PDF sample
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: linux-pdf-sample
-          path: artifacts/linux-pdf
+          path: |
+            artifacts/linux-pdf
+            /tmp/logs
           if-no-files-found: warn
 
   # ---------------------------------------------------------------------------
