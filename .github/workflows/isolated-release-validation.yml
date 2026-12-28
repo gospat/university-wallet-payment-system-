@@ -369,6 +369,12 @@ jobs:
         uses: browser-actions/setup-chrome@v1
         with:
           chrome-version: stable
+          # Install Chrome's Linux shared-library dependencies (libnss3, libatk,
+          # libgbm, …). Without these the downloaded Chrome cannot launch on a
+          # clean runner. This installs OS packages ONLY — it does NOT weaken the
+          # renderer sandbox: every sandbox-preserving control in pdfLauncher and
+          # the smoke script is unchanged and the prohibited switches stay banned.
+          install-dependencies: true
 
       - name: Build API
         working-directory: api
@@ -480,6 +486,12 @@ jobs:
         uses: browser-actions/setup-chrome@v1
         with:
           chrome-version: stable
+          # Install Chrome's Linux shared-library dependencies (libnss3, libatk,
+          # libgbm, …). Without these the downloaded Chrome cannot launch on a
+          # clean runner. This installs OS packages ONLY — it does NOT weaken the
+          # renderer sandbox: every sandbox-preserving control in pdfLauncher and
+          # the smoke script is unchanged and the prohibited switches stay banned.
+          install-dependencies: true
 
       - name: Build API
         working-directory: api
