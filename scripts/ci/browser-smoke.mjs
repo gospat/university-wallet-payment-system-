@@ -183,7 +183,13 @@ async function login(page, account, passwordOverride) {
   await page.type(account.identifierSelector, account.identifier, { delay: 5 });
   await page.click('input[type="password"]');
   await page.type('input[type="password"]', passwordOverride || account.password, { delay: 5 });
-  await clickByText(page, 'Access Portal');
+  // Each portal's primary action is a form submit button, but the visible label
+  // differs per portal (Admin: "Secure Login", Bursary: "Login to Finance",
+  // Student: "Access Portal"). Target the submit control directly so the smoke
+  // is not coupled to any single portal's copy.
+  const submitSelector = 'form button[type="submit"]';
+  await page.waitForSelector(submitSelector, { timeout: 30000 });
+  await page.click(submitSelector);
   await waitForPath(page, account.landing, 45000);
 }
 
