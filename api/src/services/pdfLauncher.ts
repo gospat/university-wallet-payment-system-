@@ -270,15 +270,21 @@ export function resolveChromiumExecutable(): string | null {
             try {
               const subFiles = fs.readdirSync(binDir);
               const exe = subFiles.find((f: string) => f === 'chrome-headless-shell' || f.endsWith('/chrome-headless-shell'));
+              // R-2: collect the containing DIRECTORY (binDir), not the executable
+              // file. The copy step below does fs.cpSync(src, dst, {recursive:true})
+              // then fs.readdirSync(dst) to chmod the sibling .dylib files. Passing
+              // the executable FILE made cpSync place a file at dst and the
+              // subsequent readdirSync(dst) fail with ENOTDIR. The X_OK check still
+              // validates the binary itself before the directory is accepted.
               if (exe) {
                 const fullBin = `${binDir}/${exe}`;
-                try { fs.accessSync(fullBin, fs.constants.X_OK); macCandidates.push(fullBin); } catch {
+                try { fs.accessSync(fullBin, fs.constants.X_OK); macCandidates.push(binDir); } catch {
                   const canonical = `${binDir}/chrome-headless-shell`;
-                  try { fs.accessSync(canonical, fs.constants.X_OK); macCandidates.push(canonical); } catch { /* skip */ }
+                  try { fs.accessSync(canonical, fs.constants.X_OK); macCandidates.push(binDir); } catch { /* skip */ }
                 }
               } else {
                 const canonical = `${binDir}/chrome-headless-shell`;
-                try { fs.accessSync(canonical, fs.constants.X_OK); macCandidates.push(canonical); } catch { /* skip */ }
+                try { fs.accessSync(canonical, fs.constants.X_OK); macCandidates.push(binDir); } catch { /* skip */ }
               }
             } catch { /* not a directory */ }
           }

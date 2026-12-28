@@ -109,6 +109,14 @@ const FX = {
   s1Matric: `${TAG}-S1`,
   s2Matric: `${TAG}-S2`,
   s3Matric: `${TAG}-S3`,
+  // R-5: dedicated student whose ONLY invoices are non-collectible (their
+  // obligation grain would otherwise register as outstanding).
+  s4Matric: `${TAG}-S4`,
+  // R-1: dedicated student that owns the GL-imbalance fixture matrix, so the
+  // baseline ledger stays isolated for the DEFECT-005 summary assertions.
+  sGlMatric: `${TAG}-SGL`,
+  // R-4: dedicated student that owns the GL-pagination fixture set.
+  sGlPageMatric: `${TAG}-SGLP`,
   inv: {
     i1: { due: 300000, paid: 0, status: 'UNPAID', dueDate: '2025-01-31' }, // g1 S1/F1  → NEVER
     i2: { due: 100000, paid: 100000, status: 'PAID', dueDate: '2025-01-31' }, // fully paid → EXCLUDED (0 outstanding)
@@ -118,6 +126,12 @@ const FX = {
     i6: { due: 1000.55, paid: 0.25, status: 'UNPAID', dueDate: null }, // g5 S3/F1 (NULL dueDate + decimal money) → PARTIAL
   },
   gl: { paymentSuccess: 200000, gatewayFeeExpense: 3000, totalRows: 4 },
+  // R-4: GL-pagination fixture set — 8 balanced legs (4 Dr + 4 Cr, net 0 so it
+  // never registers as a GL_IMBALANCE exception) on a dedicated student.
+  // `sum` = SUM(gl.amount) over ALL legs (both sides): 4×1000..4000 Dr + the
+  // matching Cr = 2 × 10000 = 20000 (the summary total is a gross leg sum, not
+  // a net).
+  glPage: { rows: 8, sum: 20000 },
   cancelledInvoiceNumber: `${TAG}-CANCELLED`,
   cancelledPaidNaira: 12345.67,
 } as const;
@@ -131,6 +145,33 @@ const EXPECT = {
   PARTIAL: { total: 2, debtorCount: 2, expected: 151000.55, paid: 50000.25, outstanding: 101000.3 },
   NEVER: { total: 3, debtorCount: 2, expected: 555000, paid: 0, outstanding: 555000 },
 } as const;
+
+// R-1: independently hand-computed debit/credit/imbalance expectations for the
+// GL-imbalance fixture matrix (all amounts are absolute naira values).
+const IMBALANCE_EXPECT = {
+  // Balanced multi-leg that the FORMER account-name heuristic mis-flagged: the
+  // Dr CASH_CLEARING leg matched no name pattern (silently dropped) and the Cr
+  // STUDENT_RECEIVABLE leg matched '%RECEIVABLE%' (counted as a debit). Truth: 0.
+  BALANCED: { debit: 100000, credit: 100000, imbalance: 0, unknownSideCount: 0 },
+  // True imbalance, caught under both schemes.
+  IMB: { debit: 50000, credit: 40000, imbalance: 10000, unknownSideCount: 0 },
+  // True imbalance the FORMER heuristic MISSED (both accounts match no pattern).
+  FALSE_NEG: { debit: 30000, credit: 20000, imbalance: 10000, unknownSideCount: 0 },
+  // KNOWN legs balance exactly; a single side-less entry must still raise.
+  MISSING: { debit: 20000, credit: 20000, imbalance: 0, unknownSideCount: 1 },
+  // KNOWN legs balance exactly; a single malformed side must still raise.
+  MALFORMED: { debit: 30000, credit: 30000, imbalance: 0, unknownSideCount: 1 },
+} as const;
+
+/** Fixture ids captured in beforeAll for use across tests. */
+const IDS: {
+  s1?: number;
+  s4?: number;
+  /** R-4 GL-pagination fixture student. */
+  sGlPage?: number;
+  /** R-1 GL-imbalance matrix transaction ids, keyed by expectation scenario. */
+  glTx?: { bal: number; imb: number; fn: number; missing: number; malformed: number };
+} = {};
 
 const describeDb = ENABLED ? describe : describe.skip;
 
@@ -218,6 +259,7 @@ describeDb('P1 real-MySQL reporting regression (opt-in: P1_REAL_DB_REGRESSION=1)
         program: 'B.Sc. Computer Science', level: 300, role: 'STUDENT',
       },
     });
+    IDS.s1 = s1.id;
     const s2 = await ownPrisma.user.create({
       data: {
         email: `${EMAIL_PREFIX}s2@regression.test`, password: 'x', firstName: 'P1Student', lastName: 'Beta',
@@ -318,6 +360,113 @@ describeDb('P1 real-MySQL reporting regression (opt-in: P1_REAL_DB_REGRESSION=1)
       },
     });
 
+    // ---- R-5: non-collectible invoice fixtures ----------------------------
+    // A DEDICATED student whose ONLY obligations are non-collectible. Each has
+    // outstanding > 0 at the row grain, so pre-fix they would register as debt;
+    // the collectible-eligibility gate (isActive + non-terminal status) must
+    // exclude ALL of them — without excluding the still-collectible S1/S2/S3.
+    const s4 = await ownPrisma.user.create({
+      data: {
+        email: `${EMAIL_PREFIX}s4@regression.test`, password: 'x', firstName: 'P1Ineligible', lastName: 'Delta',
+        matricNumber: FX.s4Matric, college: 'Management', department: 'Accounting',
+        program: 'B.Sc. Accounting', level: 100, role: 'STUDENT',
+      },
+    });
+    IDS.s4 = s4.id;
+    const mkInvElig = (
+      n: string,
+      v: { due: number; paid: number; status: string; dueDate: string | null; isActive: boolean },
+    ) =>
+      ownPrisma.invoice.create({
+        data: {
+          invoiceNumber: n, studentId: s4.id, feeId: fee1.id, amountDue: v.due, amountPaid: v.paid,
+          status: v.status as any, session: '2024/2025',
+          dueDate: v.dueDate ? new Date(`${v.dueDate}T00:00:00.000Z`) : null,
+          isActive: v.isActive,
+        },
+      });
+    await mkInvElig(`${TAG}-INV-C1`, { due: 120000, paid: 0, status: 'CANCELLED', dueDate: '2025-01-31', isActive: true }); // cancelled + unpaid
+    await mkInvElig(`${TAG}-INV-C2`, { due: 90000, paid: 30000, status: 'CANCELLED', dueDate: '2025-01-31', isActive: true }); // cancelled + partial
+    await mkInvElig(`${TAG}-INV-R1`, { due: 80000, paid: 50000, status: 'REFUNDED', dueDate: '2025-02-28', isActive: true }); // refunded + partial
+    await mkInvElig(`${TAG}-INV-V1`, { due: 40000, paid: 20000, status: 'REVERSED', dueDate: '2025-02-28', isActive: true }); // reversed + partial
+    await mkInvElig(`${TAG}-INV-I1`, { due: 60000, paid: 0, status: 'UNPAID', dueDate: '2025-03-31', isActive: false }); // deactivated / superseded
+
+    // ---- R-1: GL imbalance fixture matrix ---------------------------------
+    // A DEDICATED student owns every ledger leg so DEFECT-005's scoped
+    // generalLedger({ studentId: s1 }) assertion keeps its baseline population.
+    const sGl = await ownPrisma.user.create({
+      data: {
+        email: `${EMAIL_PREFIX}sgl@regression.test`, password: 'x', firstName: 'P1Ledger', lastName: 'Epsilon',
+        matricNumber: FX.sGlMatric, college: 'Management', department: 'Finance',
+        program: 'B.Sc. Finance', level: 300, role: 'STUDENT',
+      },
+    });
+    // status FAILED: exercises the GL-imbalance branch without registering as a
+    // SUCCESS_WITHOUT_RECEIPT / AWAITING_SETTLEMENT exception (keeps DEFECT-004
+    // assertions exact).
+    const mkTxFailed = (ref: string) =>
+      ownPrisma.transaction.create({
+        data: { reference: ref, userId: sGl.id, amount: 100000, type: 'FEE_PAYMENT', status: 'FAILED', gateway: 'PAYSTACK' },
+      });
+    const glLeg = (
+      txId: number, entryType: string, account: string, amount: number, meta: any, userId: number = sGl.id,
+    ) =>
+      ownPrisma.generalLedger.create({
+        data: { entryType: entryType as any, amount, account, transactionId: txId, userId, meta },
+      });
+    const txBal = await mkTxFailed(`${TAG}-TXN-BAL`);
+    const txImb = await mkTxFailed(`${TAG}-TXN-IMB`);
+    const txFn = await mkTxFailed(`${TAG}-TXN-FN`);
+    const txMissing = await mkTxFailed(`${TAG}-TXN-MISS`);
+    const txMalformed = await mkTxFailed(`${TAG}-TXN-MALF`);
+    ownedTxnIds.push(txBal.id, txImb.id, txFn.id, txMissing.id, txMalformed.id);
+    IDS.glTx = {
+      bal: txBal.id, imb: txImb.id, fn: txFn.id, missing: txMissing.id, malformed: txMalformed.id,
+    };
+
+    // (1) BALANCED multi-leg the OLD account-name heuristic mis-flagged.
+    await glLeg(txBal.id, 'PAYMENT_SUCCESS', 'CASH_CLEARING', 98500, { side: 'DEBIT' });
+    await glLeg(txBal.id, 'GATEWAY_FEE_EXPENSE', 'GATEWAY_FEE_EXPENSE', 1500, { side: 'DEBIT' });
+    await glLeg(txBal.id, 'PAYMENT_SUCCESS', 'STUDENT_RECEIVABLE', 100000, { side: 'CREDIT' });
+    // (2) TRUE imbalance (Dr 50000 vs Cr 40000).
+    await glLeg(txImb.id, 'PAYMENT_SUCCESS', 'STUDENT_RECEIVABLE', 50000, { side: 'DEBIT' });
+    await glLeg(txImb.id, 'PAYMENT_SUCCESS', 'CASH_CLEARING', 40000, { side: 'CREDIT' });
+    // (3) TRUE imbalance the OLD heuristic MISSED (both accounts match no pattern).
+    await glLeg(txFn.id, 'PAYMENT_SUCCESS', 'CASH_CLEARING', 30000, { side: 'DEBIT' });
+    await glLeg(txFn.id, 'PAYMENT_SUCCESS', 'CASH_CLEARING', 20000, { side: 'CREDIT' });
+    // (4) KNOWN legs balance exactly; a side-less entry must still raise.
+    await glLeg(txMissing.id, 'PAYMENT_SUCCESS', 'STUDENT_RECEIVABLE', 20000, { side: 'DEBIT' });
+    await glLeg(txMissing.id, 'PAYMENT_SUCCESS', 'CASH_CLEARING', 20000, { side: 'CREDIT' });
+    await glLeg(txMissing.id, 'GATEWAY_FEE_EXPENSE', 'GATEWAY_FEE_EXPENSE', 20000, {});
+    // (5) KNOWN legs balance exactly; a malformed side must still raise.
+    await glLeg(txMalformed.id, 'PAYMENT_SUCCESS', 'STUDENT_RECEIVABLE', 30000, { side: 'DEBIT' });
+    await glLeg(txMalformed.id, 'PAYMENT_SUCCESS', 'CASH_CLEARING', 30000, { side: 'CREDIT' });
+    await glLeg(txMalformed.id, 'GATEWAY_FEE_EXPENSE', 'GATEWAY_FEE_EXPENSE', 30000, { side: 'SIDEWAYS' });
+
+    // ---- R-4: GL pagination fixture set (dedicated student) ---------------
+    // 8 balanced legs (4 Dr + 4 Cr, net 0) so the set exercises multi-page
+    // pagination WITHOUT registering as a GL_IMBALANCE exception.
+    const sGlPage = await ownPrisma.user.create({
+      data: {
+        email: `${EMAIL_PREFIX}sglp@regression.test`, password: 'x', firstName: 'P1Ledger', lastName: 'Zeta',
+        matricNumber: FX.sGlPageMatric, college: 'Management', department: 'Finance',
+        program: 'B.Sc. Finance', level: 200, role: 'STUDENT',
+      },
+    });
+    IDS.sGlPage = sGlPage.id;
+    const txPage = await ownPrisma.transaction.create({
+      data: {
+        reference: `${TAG}-TXN-PAGE`, userId: sGlPage.id, amount: 10000,
+        type: 'FEE_PAYMENT', status: 'FAILED', gateway: 'PAYSTACK',
+      },
+    });
+    ownedTxnIds.push(txPage.id);
+    const pageAmounts = [1000, 2000, 3000, 4000];
+    for (const a of pageAmounts) {
+      await glLeg(txPage.id, 'PAYMENT_SUCCESS', `ACCT_PAGE_DR_${a}`, a, { side: 'DEBIT' }, sGlPage.id);
+      await glLeg(txPage.id, 'PAYMENT_SUCCESS', `ACCT_PAGE_CR_${a}`, a, { side: 'CREDIT' }, sGlPage.id);
+    }
+
     // Bind the app singleton PrismaClient (module-eval time) to the disposable
     // DB, then import the services that use it.
     originalDatabaseUrl = process.env.DATABASE_URL;
@@ -411,7 +560,10 @@ describeDb('P1 real-MySQL reporting regression (opt-in: P1_REAL_DB_REGRESSION=1)
   // DEFECT-005 — generalLedger() summary SUM must be alias-qualified
   // -------------------------------------------------------------------------
   it('DEFECT-005: general ledger rows + entryType summary compute on MySQL', async () => {
-    const out = await aggregates.generalLedger({});
+    // SCOPED to the baseline student: the R-1 matrix deliberately owns its own
+    // ledger legs (on a dedicated student), so the DEFECT-005 population must be
+    // isolated to s1's four balanced legs to stay meaningful.
+    const out = await aggregates.generalLedger({ studentId: IDS.s1 });
     expect(out.rows).toHaveLength(FX.gl.totalRows);
     expect(out.total).toBe(FX.gl.totalRows);
 
@@ -630,5 +782,199 @@ describeDb('P1 real-MySQL reporting regression (opt-in: P1_REAL_DB_REGRESSION=1)
     sumWs.eachRow((row: any) => { labels.push(String(row.getCell(1).value ?? '')); });
     expect(labels.join('|')).toContain('totalOutstanding');
     expect(labels.join('|')).toContain('debtorCount');
+  });
+
+  // -------------------------------------------------------------------------
+  // R-5 — Outstanding Debtors must report ONLY collectible obligations
+  // -------------------------------------------------------------------------
+  it('R-5: cancelled / refunded / reversed / deactivated invoices are excluded from every tab and the export', async () => {
+    const nonCollectibleNumbers = [
+      `${TAG}-INV-C1`, // CANCELLED, unpaid (outstanding 120000)
+      `${TAG}-INV-C2`, // CANCELLED, partial (outstanding 60000)
+      `${TAG}-INV-R1`, // REFUNDED, partial (outstanding 30000)
+      `${TAG}-INV-V1`, // REVERSED, partial (outstanding 20000)
+      `${TAG}-INV-I1`, // UNPAID but isActive=false (outstanding 60000)
+    ];
+
+    // Pre-condition: each fixture genuinely carries a positive row-grain
+    // outstanding, so its exclusion can only be the eligibility gate — never
+    // because the obligation is already zero.
+    const nonCollectible = await ownPrisma.invoice.findMany({
+      where: { invoiceNumber: { in: nonCollectibleNumbers } },
+      select: { invoiceNumber: true, status: true, isActive: true, amountDue: true, amountPaid: true },
+    });
+    expect(nonCollectible).toHaveLength(5);
+    for (const inv of nonCollectible as any[]) {
+      expect(Number(inv.amountDue) - Number(inv.amountPaid)).toBeGreaterThan(0);
+    }
+    const active = (nonCollectible as any[]).filter((i) => i.invoiceNumber !== `${TAG}-INV-I1`);
+    expect(active.every((i) => ['CANCELLED', 'REFUNDED', 'REVERSED'].includes(i.status))).toBe(true);
+    expect((nonCollectible as any[]).find((i) => i.invoiceNumber === `${TAG}-INV-I1`).isActive).toBe(false);
+
+    // The ineligible student must NOT surface on ANY tab, and no terminal-status
+    // obligation may appear in the population.
+    for (const tab of ['ALL', 'PARTIAL', 'NEVER'] as const) {
+      const out = await aggregates.outstandingDebtors({ tab });
+      expect(out.rows.some((r: any) => r.matricNumber === FX.s4Matric)).toBe(false);
+      expect(out.rows.some((r: any) => r.studentId === IDS.s4)).toBe(false);
+      for (const terminal of ['CANCELLED', 'REFUNDED', 'REVERSED']) {
+        expect(out.rows.some((r: any) => r.invoiceStatus === terminal)).toBe(false);
+      }
+      // S1/S2/S3 population is byte-for-byte the pre-R-5 baseline (no collateral
+      // exclusion of still-collectible obligations).
+      expect(out.total).toBe(EXPECT[tab].total);
+      expect(out.summary.debtorCount).toBe(EXPECT[tab].debtorCount);
+      expect(out.summary.totalExpected).toBe(EXPECT[tab].expected);
+      expect(out.summary.totalPaid).toBe(EXPECT[tab].paid);
+      expect(out.summary.totalOutstanding).toBe(EXPECT[tab].outstanding);
+    }
+
+    // The XLSX/PDF export path draws from the SAME grouped projection, so it
+    // must exclude the ineligible obligations identically.
+    const { fetchReportDataForExport } = await import('../services/reportExport');
+    const exported = await fetchReportDataForExport('OUTSTANDING_DEBTORS', { tab: 'ALL' });
+    expect(exported.rows).toHaveLength(EXPECT.ALL.total);
+    expect((exported.rows as any[]).some((r: any) => r.matricNumber === FX.s4Matric)).toBe(false);
+    expect((exported.summary as any).totalOutstanding).toBe(EXPECT.ALL.outstanding);
+    expect((exported.summary as any).debtorCount).toBe(EXPECT.ALL.debtorCount);
+  });
+
+  // -------------------------------------------------------------------------
+  // Section 8 — Outstanding Debtors response must stay backward compatible:
+  // legacy aliases (expected/paid/program) equal the canonical fields
+  // (dueAmount/paidAmount/programme) so no consumer sees an inconsistent amount.
+  // -------------------------------------------------------------------------
+  it('Section 8: debtors rows expose backward-compatible aliases identical to the canonical fields', async () => {
+    const out = await aggregates.outstandingDebtors({ tab: 'ALL' });
+    expect(out.rows.length).toBeGreaterThan(0);
+    for (const r of out.rows as any[]) {
+      expect(r.expected).toBe(r.dueAmount);
+      expect(r.paid).toBe(r.paidAmount);
+      expect(r.program).toBe(r.programme);
+    }
+    // Aliases must not be reintroduced as a source of truth for the summary:
+    // the summary totals remain keyed on the canonical summary contract.
+    expect(out.summary).toHaveProperty('totalExpected');
+    expect(out.summary).toHaveProperty('totalPaid');
+  });
+
+  // -------------------------------------------------------------------------
+  // R-1 — GL imbalance must use the AUTHORITATIVE meta.side, never account names
+  // -------------------------------------------------------------------------
+  it('R-1: GL imbalance classifies known / unknown side exactly, verified independently', async () => {
+    const glTx = IDS.glTx!;
+
+    // ---- Independent recomputation straight from the persisted ledger legs ---
+    // (never from account-name heuristics) — this is what makes the expectations
+    // meaningful rather than a restatement of the service's own SQL.
+    const legs = await ownPrisma.generalLedger.findMany({
+      where: { transactionId: { in: [glTx.bal, glTx.imb, glTx.fn, glTx.missing, glTx.malformed] } },
+      select: { transactionId: true, amount: true, meta: true },
+    });
+    const recomputed = new Map<number, { debit: number; credit: number; unknown: number }>();
+    for (const l of legs as any[]) {
+      const side = String((l.meta as any)?.side ?? '').toUpperCase();
+      const acc = recomputed.get(Number(l.transactionId)) ?? { debit: 0, credit: 0, unknown: 0 };
+      if (side === 'DEBIT') acc.debit += Number(l.amount);
+      else if (side === 'CREDIT') acc.credit += Number(l.amount);
+      else acc.unknown += 1;
+      recomputed.set(Number(l.transactionId), acc);
+    }
+    const scenarioOf: Array<[number, keyof typeof IMBALANCE_EXPECT]> = [
+      [glTx.bal, 'BALANCED'], [glTx.imb, 'IMB'], [glTx.fn, 'FALSE_NEG'],
+      [glTx.missing, 'MISSING'], [glTx.malformed, 'MALFORMED'],
+    ];
+    for (const [id, scenario] of scenarioOf) {
+      const acc = recomputed.get(id)!;
+      const exp = IMBALANCE_EXPECT[scenario];
+      expect(acc.debit).toBeCloseTo(exp.debit, 2);
+      expect(acc.credit).toBeCloseTo(exp.credit, 2);
+      expect(acc.debit - acc.credit).toBeCloseTo(exp.imbalance, 2);
+      expect(acc.unknown).toBe(exp.unknownSideCount);
+    }
+
+    // ---- Service output must match the independent recomputation ------------
+    const out = await aggregates.reconciliationExceptions({ kind: 'GL_IMBALANCE' });
+    const cat = out.categories.find((c: any) => c.kind === 'GL_IMBALANCE');
+    expect(cat).toBeTruthy();
+    const byTx = new Map<number, any>();
+    for (const r of cat.rows as any[]) byTx.set(Number(r.transactionId), r);
+
+    const check = (id: number, exp: { debit: number; credit: number; imbalance: number; unknownSideCount: number }) => {
+      const r = byTx.get(id);
+      expect(r).toBeTruthy();
+      expect(Number(r.debitTotal)).toBeCloseTo(exp.debit, 2);
+      expect(Number(r.creditTotal)).toBeCloseTo(exp.credit, 2);
+      expect(Number(r.imbalance)).toBeCloseTo(exp.imbalance, 2);
+      expect(Number(r.unknownSideCount)).toBe(exp.unknownSideCount);
+    };
+    check(glTx.imb, IMBALANCE_EXPECT.IMB);
+    check(glTx.fn, IMBALANCE_EXPECT.FALSE_NEG);
+    check(glTx.missing, IMBALANCE_EXPECT.MISSING);
+    check(glTx.malformed, IMBALANCE_EXPECT.MALFORMED);
+
+    // Exactly the four genuinely-imbalanced / unknown-side fixtures raise; the
+    // BALANCED multi-leg (the former heuristic's false positive) never does.
+    const flaggedOwned = [glTx.bal, glTx.imb, glTx.fn, glTx.missing, glTx.malformed]
+      .filter((id) => byTx.has(id))
+      .sort((a, b) => a - b);
+    expect(flaggedOwned).toEqual(
+      [glTx.imb, glTx.fn, glTx.missing, glTx.malformed].sort((a, b) => a - b),
+    );
+    expect(byTx.has(glTx.bal)).toBe(false);
+  });
+
+  // -------------------------------------------------------------------------
+  // R-4 — General Ledger must page the AUTHORITATIVE population
+  // -------------------------------------------------------------------------
+  it('R-4: generalLedger paginates the authoritative population (total/totalPages/partition/summary independent of page)', async () => {
+    const pageSize = 3;
+    // Pre-condition: the pagination fixture set is present and owned by the
+    // dedicated student (guards against a silent fixture failure).
+    const legCount = await ownPrisma.generalLedger.count({ where: { userId: IDS.sGlPage } });
+    expect(legCount).toBe(FX.glPage.rows);
+    const first = await aggregates.generalLedger({ studentId: IDS.sGlPage, page: 1, pageSize });
+    // Authoritative service total + derived page count (never the page row count).
+    expect(first.total).toBe(FX.glPage.rows);
+    expect(first.totalPages).toBe(Math.ceil(FX.glPage.rows / pageSize));
+    expect(first.page).toBe(1);
+    expect(first.pageSize).toBe(pageSize);
+    expect(first.rows).toHaveLength(pageSize);
+
+    // Summary totals are computed over the WHOLE filtered population and are
+    // therefore identical on every page.
+    expect(first.totalsByEntry.PAYMENT_SUCCESS.count).toBe(FX.glPage.rows);
+    expect(first.totalsByEntry.PAYMENT_SUCCESS.total).toBe(FX.glPage.sum);
+
+    const seenIds: number[] = [];
+    for (let p = 1; p <= first.totalPages; p++) {
+      const pg = await aggregates.generalLedger({ studentId: IDS.sGlPage, page: p, pageSize });
+      expect(pg.total).toBe(first.total);
+      expect(pg.page).toBe(p);
+      expect(pg.pageSize).toBe(pageSize);
+      expect(pg.totalsByEntry.PAYMENT_SUCCESS.count).toBe(FX.glPage.rows);
+      for (const r of pg.rows as any[]) seenIds.push(r.id);
+    }
+    // Exact partition of the population across pages: no duplicate / missing rows.
+    expect(seenIds).toHaveLength(FX.glPage.rows);
+    expect(new Set(seenIds).size).toBe(FX.glPage.rows);
+
+    // Stable ordering (transactionDate DESC, id DESC) is identical paged vs unpaged.
+    const full = await aggregates.generalLedger({ studentId: IDS.sGlPage, page: 1, pageSize: 50 });
+    const fullIds = (full.rows as any[]).map((r) => r.id);
+    expect(fullIds).toEqual([...fullIds].sort((a, b) => b - a));
+    expect(seenIds).toEqual(fullIds);
+
+    // Out-of-range page returns no rows yet a truthful authoritative total.
+    const beyond = await aggregates.generalLedger({ studentId: IDS.sGlPage, page: 99, pageSize });
+    expect(beyond.rows).toHaveLength(0);
+    expect(beyond.total).toBe(FX.glPage.rows);
+    expect(beyond.page).toBe(99);
+
+    // A different pageSize partitions the same population (2 pages of 5+3).
+    const ps5 = await aggregates.generalLedger({ studentId: IDS.sGlPage, page: 1, pageSize: 5 });
+    expect(ps5.total).toBe(FX.glPage.rows);
+    expect(ps5.totalPages).toBe(2);
+    expect(ps5.rows).toHaveLength(5);
   });
 });

@@ -1177,6 +1177,20 @@ export async function outstandingDebtors(f: ReportFilterCtx & {
     const q = `%${String(f.q).trim()}%`;
     where.push(Prisma.sql`(u.matricNumber LIKE ${q} OR CONCAT(u.firstName,' ',u.lastName) LIKE ${q})`);
   }
+  // ---- Collectible-invoice eligibility (authoritative, applied once) -------
+  // Outstanding Debtors measures COLLECTIBLE student debt. The canonical
+  // eligibility rule mirrors the payment gateway gate (payment.ts: an invoice
+  // is payable when isActive !== false and status is not terminal) and the
+  // student-fee terminal-status set: PAID / CANCELLED / REFUNDED / REVERSED.
+  //   • isActive = 0  → administratively deactivated / superseded invoice.
+  //   • CANCELLED / REFUNDED / REVERSED → non-collectible terminal states.
+  // PAID needs no predicate: it is already excluded by `outstanding > 0`.
+  // Historical financial records are untouched — this only decides which
+  // obligations are reported as outstanding. Applied to the shared grouped
+  // projection so rows / count / distinct-debtor count / summary / pagination /
+  // XLSX / PDF all use one identical population.
+  where.push(Prisma.sql`i.isActive = 1`);
+  where.push(Prisma.sql`i.status NOT IN ('CANCELLED','REFUNDED','REVERSED')`);
   const whereSql = where.length > 0 ? Prisma.join(where, ' AND ') : Prisma.sql`1=1`;
 
   // ---- Single canonical grouped projection (one source of truth) -----------
@@ -1262,6 +1276,13 @@ export async function outstandingDebtors(f: ReportFilterCtx & {
       dueAmount,
       paidAmount,
       outstanding,
+      // Section 8 — backward-compatible aliases (identical values, canonical
+      // names above). Legacy consumers that read `expected`/`paid`/`program`
+      // receive the SAME amounts/strings; no value is recomputed, so no
+      // inconsistent amount can arise.
+      expected: dueAmount,
+      paid: paidAmount,
+      program: r.programme ?? '',
       // Derived at the row grain and consistent with the ALL/PARTIAL/NEVER tabs.
       paymentStatus: outstanding <= 0 ? 'PAID' : (paidAmount > 0 ? 'PARTIAL' : 'UNPAID'),
       invoiceStatus: r.invoiceStatus ?? '',
@@ -1711,19 +1732,36 @@ export async function reconciliationExceptions(f: ReportFilterCtx & { kind?: Exc
       AND (${dateTo   ? Prisma.sql`t.createdAt < ${dateTo}`   : Prisma.sql`1=1`})
     LIMIT 500
   `;
-  // (k) general-ledger-imbalance: per transactionId, sum(debits) - sum(credits) != 0
+  // (k) general-ledger-imbalance: per transactionId, debitTotal - creditTotal != 0.
+  //     Debit/Credit come from the AUTHORITATIVE ledger side stored in
+  //     meta.side (written by every posting leg as DEBIT/CREDIT), NOT from
+  //     account-name heuristics. The former heuristic misclassified
+  //     CASH_CLEARING (side DEBIT, matches no name pattern → silently dropped)
+  //     and STUDENT_RECEIVABLE (side CREDIT, matched '%RECEIVABLE%' → counted as
+  //     a debit), producing both false-positive and false-negative imbalances.
+  //     Entries whose side is missing/malformed/unknown are NEVER silently
+  //     treated as balanced: they are excluded from debit/credit totals and
+  //     surfaced through unknownSideCount so the transaction still raises an
+  //     exception for investigation.
   const k = Prisma.sql`
     SELECT transactionId,
-           SUM(CASE WHEN account LIKE '%EXPENSE%' OR account LIKE '%RECEIVABLE%' THEN amount ELSE 0 END)
-           - SUM(CASE WHEN account LIKE '%INCOME%' OR account LIKE '%REVENUE%' OR account LIKE '%PAYABLE%' THEN amount ELSE 0 END)
-             AS imbalance,
+           SUM(CASE WHEN side = 'DEBIT'  THEN amount ELSE 0 END)  AS debitTotal,
+           SUM(CASE WHEN side = 'CREDIT' THEN amount ELSE 0 END)  AS creditTotal,
+           SUM(CASE WHEN side = 'DEBIT'  THEN amount ELSE 0 END)
+           - SUM(CASE WHEN side = 'CREDIT' THEN amount ELSE 0 END) AS imbalance,
+           SUM(CASE WHEN side NOT IN ('DEBIT','CREDIT') THEN 1 ELSE 0 END)      AS unknownSideCount,
+           SUM(CASE WHEN side NOT IN ('DEBIT','CREDIT') THEN amount ELSE 0 END) AS unknownSideTotal,
            COUNT(*) AS entryCount
-    FROM GeneralLedger
-    WHERE transactionId IS NOT NULL
-      AND (${dateFrom ? Prisma.sql`transactionDate >= ${dateFrom}` : Prisma.sql`1=1`})
-      AND (${dateTo   ? Prisma.sql`transactionDate < ${dateTo}`   : Prisma.sql`1=1`})
+    FROM (
+      SELECT transactionId, amount, transactionDate,
+             UPPER(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(meta, '\$.side')), '')) AS side
+      FROM GeneralLedger
+      WHERE transactionId IS NOT NULL
+        AND (${dateFrom ? Prisma.sql`transactionDate >= ${dateFrom}` : Prisma.sql`1=1`})
+        AND (${dateTo   ? Prisma.sql`transactionDate < ${dateTo}`   : Prisma.sql`1=1`})
+    ) se
     GROUP BY transactionId
-    HAVING ABS(imbalance) > 0.02
+    HAVING ABS(imbalance) > 0.02 OR unknownSideCount > 0
     LIMIT 500
   `;
   // (l) CANCELLED_INVOICE_LATE_SUCCESS — audit log entries where provider

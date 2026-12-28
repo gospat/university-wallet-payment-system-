@@ -740,7 +740,11 @@ router.get('/general-ledger',
     const f = normalizeFilters(req.query);
     const { sortKey, order } = resolveSortR15(req.query.sort, req.query.order);
     const data = await generalLedger({ ...f, sort: sortKey, order });
-    res.status(200).json({ status: 'success', data: { rows: data.rows, total: data.rows.length, page: f.page, pageSize: f.pageSize, totalsByEntry: data.totalsByEntry } });
+    // R-4: the authoritative filtered record count and derived page count come
+    // from the service (COUNT(*) over the SAME filtered population). The route
+    // previously sent `total: data.rows.length` (the current page size only) and
+    // omitted totalPages, so the UI could never page past the first page.
+    res.status(200).json({ status: 'success', data: { rows: data.rows, total: data.total, page: data.page, pageSize: data.pageSize, totalPages: data.totalPages, totalsByEntry: data.totalsByEntry } });
   }),
 );
 router.post('/general-ledger/export',

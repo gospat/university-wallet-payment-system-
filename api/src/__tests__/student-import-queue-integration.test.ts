@@ -214,9 +214,33 @@ describeLive('Student-import queue — REAL BullMQ/Redis integration (opt-in: ST
     try { await obliterate(); } catch { /* ignore */ }
     try { await control?.close(); } catch { /* ignore */ }
     try { await queueMod?.shutdownStudentImportQueue?.(); } catch { /* ignore */ }
-    for (const c of conns) {
-      try { c.disconnect(false); } catch { /* ignore */ }
-    }
+    // Close every connection this suite opened and AWAIT its terminal event so
+    // the TCP socket is fully released before the worker process is asked to
+    // exit — otherwise a socket that is still finishing its close keeps the
+    // event loop alive and Jest reports "Jest did not exit" (Section 9). A
+    // graceful `quit()` lets Redis end the session; `disconnect(false)` is the
+    // fallback and also clears any pending ioredis reconnect timer.
+    await Promise.all(
+      conns.map(
+        (c) =>
+          new Promise<void>((resolve) => {
+            if (c.status === 'end') return resolve();
+            let settled = false;
+            const done = () => {
+              if (settled) return;
+              settled = true;
+              try { c.removeListener('end', done); c.removeListener('close', done); } catch { /* ignore */ }
+              resolve();
+            };
+            try { c.once('end', done); c.once('close', done); } catch { /* ignore */ }
+            try {
+              void c.quit().catch(() => { try { c.disconnect(false); } catch { /* ignore */ } });
+            } catch {
+              try { c.disconnect(false); } catch { /* ignore */ }
+            }
+          }),
+      ),
+    );
     // Restore env for the next Jest file in this worker process.
     for (const [k, v] of Object.entries(savedEnv)) {
       if (v === undefined) delete process.env[k];
@@ -579,6 +603,12 @@ describeLive('Student-import queue — REAL BullMQ/Redis integration (opt-in: ST
         const deadMod = require('../queues/studentImportQueue');
         duringOutage = await deadMod.enqueueStudentImport({ importRunId, strategy: 'SKIP', actorId: 1 });
         await deadMod.shutdownStudentImportQueue();
+        // The isolated registry owns SEPARATE copies of the shared infra
+        // (config/redis singleton, config/queue producer/worker). Dispose them
+        // too — otherwise a socket from the isolated module graph can outlive
+        // the run and keep the worker process's event loop alive (§9).
+        try { require('../config/redis').shutdownProducerRedis?.(); } catch { /* ignore */ }
+        try { await require('../config/queue').shutdownQueue?.(); } catch { /* ignore */ }
       } finally {
         process.env.REDIS_URL = prevUrl;
         process.env.NODE_ENV = prevNodeEnv;
